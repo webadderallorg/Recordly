@@ -14,6 +14,9 @@
 		"cycleBackward": "Chuyển chú thích trước đó",
 		"deleteSelectedAlt": "Xóa mục đã chọn (phím phụ)",
 		"panTimeline": "Di chuyển dòng thời gian",
-		"zoomTimeline": "Thu phóng dòng thời gian"
+		"zoomTimeline": "Thu phóng dòng thời gian",
+		"openExportMenu": "Mở menu xuất",
+		"trimStart": "Cắt từ đầu đến đầu phát",
+		"trimEnd": "Cắt từ đầu phát đến cuối"
 	}
 }

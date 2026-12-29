@@ -1,4 +1,5 @@
 import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
+import type { RenderedEditedAudio } from "./audioEncoder";
 import {
 	hasClipSourceAudioOverrides,
 	hasNonDefaultSourceTrackSettings,
@@ -38,6 +39,7 @@ export type NativeAudioPlan =
 	| {
 			audioMode: "edited-track";
 			strategy: "offline-render-fallback";
+			renderedAudio?: RenderedEditedAudio;
 			sourceAudioFallbackPaths?: string[];
 	  }
 	| {

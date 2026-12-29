@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const webcam of [false, true]) {
 	test(`dragging the ${webcam ? "docked" : "standalone"} pill moves smoothly without stealing button clicks`, async ({
@@ -32,7 +33,7 @@ for (const webcam of [false, true]) {
 			},
 			webcam,
 		);
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		await expect(page.getByRole("group", { name: "Recording setup", exact: true })).toBeVisible(
 			{ timeout: 20000 },
 		);

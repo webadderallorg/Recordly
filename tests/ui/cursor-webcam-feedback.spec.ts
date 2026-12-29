@@ -279,7 +279,7 @@ test("large custom galleries stay bounded without creating an oversized empty vi
 	await expect.poll(() => images.evaluate((el) => el.scrollTop)).toBe(0);
 	await expect(images.locator("[data-background-panel=image]")).toHaveCSS(
 		"animation-name",
-		"editor-section-enter",
+		"motion-enter",
 	);
 	await checkScrollFade(images, 12);
 });

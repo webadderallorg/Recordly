@@ -1,4 +1,4 @@
-import { Application } from "pixi.js";
+import { Application, isWebGLSupported } from "pixi.js";
 import {
 	destroyPixiApplication,
 	initializePixiApplicationWithTimeout,
@@ -18,10 +18,25 @@ export function summarizeRendererAttempts(attempts: readonly PixiRendererAttempt
 	return `No supported Pixi preview renderer was available. Attempted: ${details}`;
 }
 export const initializePixiRenderer = async (container: HTMLDivElement): Promise<Application> => {
-	const backendOrder: PixiPreviewBackend[] = ["webgl", "webgpu"];
 	const attempts: PixiRendererAttempt[] = [];
+	// Pixi probes a plain stencil context. A driver can pass that probe but
+	// refuse multisampling. Share the WebGL timeout across both modes.
+	const webglAvailable = isWebGLSupported(false);
+	const webglDeadline = performance.now() + PIXI_RENDERER_INIT_TIMEOUT_MS;
+	if (!webglAvailable) {
+		attempts.push({ backend: "webgl", message: "WebGL context probe failed." });
+	}
 
-	for (const backend of backendOrder) {
+	for (const { backend, antialias } of [
+		{ backend: "webgl", antialias: true },
+		{ backend: "webgl", antialias: false },
+		{ backend: "webgpu", antialias: true },
+	] as const) {
+		let timeout = PIXI_RENDERER_INIT_TIMEOUT_MS;
+		if (backend === "webgl") {
+			timeout = Math.ceil(webglDeadline - performance.now());
+			if (!webglAvailable || timeout <= 0) continue;
+		}
 		if (backend === "webgpu" && !(typeof navigator !== "undefined" && "gpu" in navigator)) {
 			attempts.push({
 				backend,
@@ -39,7 +54,7 @@ export const initializePixiRenderer = async (container: HTMLDivElement): Promise
 					width: container.clientWidth,
 					height: container.clientHeight,
 					backgroundAlpha: 0,
-					antialias: true,
+					antialias,
 					failIfMajorPerformanceCaveat: false,
 					resolution: window.devicePixelRatio || 1,
 					autoDensity: true,
@@ -47,7 +62,7 @@ export const initializePixiRenderer = async (container: HTMLDivElement): Promise
 					autoStart: false,
 					sharedTicker: false,
 				},
-				PIXI_RENDERER_INIT_TIMEOUT_MS,
+				timeout,
 				backend,
 			);
 			return rendererApp;
@@ -55,7 +70,7 @@ export const initializePixiRenderer = async (container: HTMLDivElement): Promise
 			const elapsed = Math.round(performance.now() - initStarted);
 			attempts.push({
 				backend,
-				message: `${toRendererErrorMessage(error)} (after ${elapsed}ms)`,
+				message: `${antialias ? "" : "without antialiasing: "}${toRendererErrorMessage(error)} (after ${elapsed}ms)`,
 			});
 
 			destroyPixiApplication(rendererApp, `${backend} preview renderer initialization`);

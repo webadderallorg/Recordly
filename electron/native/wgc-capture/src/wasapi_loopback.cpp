@@ -442,6 +442,7 @@ void WasapiCapture::captureThread() {
         channels > 0 ? static_cast<WORD>(sourceBlockAlign / channels) : 0;
 
     std::vector<int16_t> pcmBuffer;
+    AudioClockBridge clockBridge(channels);
 
     DWORD sleepMs = static_cast<DWORD>((static_cast<double>(bufferFrameCount_) / mixFormat_->nSamplesPerSec) * 500.0);
     if (sleepMs < 5) sleepMs = 5;
@@ -492,20 +493,22 @@ void WasapiCapture::captureThread() {
                 qpcPosition > 0 &&
                 qpcPosition <= static_cast<UINT64>((std::numeric_limits<int64_t>::max)()) &&
                 (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) == 0;
+            const auto pausedHns = accumulatedPausedQpcHns_.load();
+            const bool isSilentPacket = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+            const bool continuousMic = (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) == 0 &&
+                !isSilentPacket && clockBridge.continuous(devicePosition, pausedHns, hasDataDiscontinuity);
             const auto placement = planAudioSamplePlacement(
                 firstPacketQpcHns_.load(),
                 hasReliableTimestamp ? static_cast<int64_t>(qpcPosition) : 0,
-                accumulatedPausedQpcHns_.load(),
+                pausedHns,
                 framesWritten_.load(),
                 numFrames,
                 mixFormat_->nSamplesPerSec,
-                hasReliableTimestamp);
+                hasReliableTimestamp, continuousMic);
             firstPacketQpcHns_ = placement.originQpcHns;
             if (placement.rejectedTimestamp) timestampErrorCount_.fetch_add(1);
-            if (placement.silenceFrames > 0) writeSilenceFrames(placement.silenceFrames, channels);
 
             UINT32 totalSamples = numFrames * channels;
-            const bool isSilentPacket = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
 
             if (isSilentPacket) {
                 pcmBuffer.assign(totalSamples, 0);
@@ -563,6 +566,18 @@ void WasapiCapture::captureThread() {
             }
 
             captureClient_->ReleaseBuffer(numFrames);
+
+            const bool validPcm = hasReliableTimestamp && !placement.rejectedTimestamp &&
+                !isSilentPacket && placement.trimFrames < numFrames;
+            if (placement.silenceFrames > 0) {
+                const auto* bridge = clockBridge.interpolate(
+                    placement.silenceFrames, devicePosition, pausedHns,
+                    hasDataDiscontinuity || !validPcm, pcmBuffer.data());
+                if (bridge) writePcmFrames(bridge, 1, channels);
+                else writeSilenceFrames(placement.silenceFrames, channels);
+            }
+            clockBridge.remember(devicePosition, numFrames, pausedHns,
+                                 validPcm ? pcmBuffer.data() : nullptr);
 
             if (placement.trimFrames < numFrames) {
                 writePcmFrames(

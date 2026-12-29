@@ -1,8 +1,19 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { app, BrowserWindow, desktopCapturer, ipcMain, systemPreferences } from "electron";
+import {
+	app,
+	BrowserWindow,
+	desktopCapturer,
+	dialog,
+	ipcMain,
+	shell,
+	systemPreferences,
+} from "electron";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
-import { createRecordingEditorNavigation } from "../../recordingEditorNavigation";
+import {
+	createRecordingEditorNavigation,
+	type RecordingEditorOptions,
+} from "../../recordingEditorNavigation";
 import { createSourceListPicker } from "../../sourceListPicker";
 import {
 	cancelHiddenHudRestoreOnActivation,
@@ -25,7 +36,9 @@ import { getDisplayBoundsForSource, getDisplayWorkAreaForSource } from "../recor
 import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
 import {
+	currentProjectPath,
 	isCursorCaptureActive,
+	retainEditorSavePath,
 	selectedSource,
 	setCurrentProjectPath,
 	setSelectedSource,
@@ -428,17 +441,22 @@ export async function getDesktopSources(
 
 export function registerSourceHandlers({
 	createEditorWindow,
+	recordingEditor,
 	createSourceSelectorWindow,
 	getSourceSelectorWindow,
 }: {
 	createEditorWindow: () => void;
+	recordingEditor: RecordingEditorOptions;
 	createSourceSelectorWindow: () => BrowserWindow;
 	getSourceSelectorWindow: () => BrowserWindow | null;
 }) {
-	const recordingNavigation = createRecordingEditorNavigation(createEditorWindow);
+	const recordingNavigation = createRecordingEditorNavigation(
+		createEditorWindow,
+		recordingEditor,
+	);
 	function openRecordingEditor(reload = true) {
 		cancelHiddenHudRestoreOnActivation();
-		recordingNavigation.open(reload);
+		return recordingNavigation.open(reload);
 	}
 	const sourceListPicker = createSourceListPicker(
 		() => getSourceSelectorWindow() ?? createSourceSelectorWindow(),
@@ -723,10 +741,17 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		}
 		createSourceSelectorWindow();
 	});
-	ipcMain.handle("show-recording-hud", (event) => {
+	ipcMain.handle("show-recording-hud", (event, options?: { hideEditor?: boolean }) => {
 		recordingEditorLoading.clearError();
-		setHudRecordingPreparationActive(true);
-		recordingNavigation.setReturnWindow(BrowserWindow.fromWebContents(event.sender));
+		const origin = BrowserWindow.fromWebContents(event.sender);
+		recordingNavigation.setReturnWindow(origin);
+		// Keep the originating editor visible until the HUD has usable controls.
+		setHudRecordingPreparationActive(
+			true,
+			options?.hideEditor === true && origin && origin === recordingEditor.findEditor()
+				? origin
+				: undefined,
+		);
 		const hud = getHudOverlayWindow();
 		if (hud && !hud.isDestroyed()) {
 			hud.show();
@@ -758,11 +783,21 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		void recordingEditorLoading.wait().finally(() => {
 			if (!sender.isDestroyed()) sender.removeListener("destroyed", disconnected);
 		});
-		setCurrentProjectPath(null);
+		const previousProject = currentProjectPath;
 		setHudRecordingPreparationActive(false);
 		getHudOverlayWindow()?.hide();
 		try {
-			openRecordingEditor();
+			if (openRecordingEditor() === "blocked") {
+				recordingEditorLoading.blockHandoff(owner);
+				const frame = recordingEditor.findEditor()?.webContents.mainFrame;
+				if (frame && previousProject) retainEditorSavePath(frame, previousProject);
+				// Preserve unsaved edits and exports. Reveal the file only after the
+				// HUD finishes writing it, when the editor cannot hydrate the session.
+				void recordingEditorLoading.wait().then(({ error, videoPath }) => {
+					if (error) dialog.showErrorBox("Recordly", error);
+					else if (videoPath) shell.showItemInFolder(videoPath);
+				});
+			} else setCurrentProjectPath(null);
 			return { success: true };
 		} catch (error) {
 			recordingEditorLoading.finish(owner, "Could not open the editor.");

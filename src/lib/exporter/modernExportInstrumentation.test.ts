@@ -3,11 +3,11 @@ import { ModernExportProgress } from "./modernExportProgress";
 import { ModernExportSession } from "./modernExportSession";
 import { encodeRenderedFrameNative } from "./modernNativeStreamFrames";
 
-const create = (onProgress = vi.fn()) =>
+const create = (onProgress = vi.fn(), width = 640, height = 360) =>
 	new ModernExportSession({
 		videoUrl: "file:///source.mp4",
-		width: 640,
-		height: 360,
+		width,
+		height,
 		frameRate: 60,
 		bitrate: 8_000_000,
 		onProgress,
@@ -41,12 +41,15 @@ it("keeps completed rendering FPS stable during finalization and clears it for a
 	expect(onProgress.mock.lastCall?.[0].renderFps).toBe(30);
 });
 
-it("measures native H264 queue pressure and capacity wait time", async () => {
+it.each([
+	[640, 360, 64],
+	[3840, 2160, 16],
+])("measures native H264 queue pressure at %ix%i with a limit of %i", async (width, height, limit) => {
 	let now = 100;
 	vi.spyOn(performance, "now").mockImplementation(() => now);
-	const session = create();
+	const session = create(undefined, width, height);
 	const encoder = {
-		encodeQueueSize: 64,
+		encodeQueueSize: limit,
 		encode: vi.fn(() => {
 			encoder.encodeQueueSize++;
 		}),
@@ -54,7 +57,7 @@ it("measures native H264 queue pressure and capacity wait time", async () => {
 	session.native.nativeExportSessionId = "session";
 	session.native.nativeInputMode = "h264-stream";
 	session.native.nativeH264Encoder = encoder as unknown as VideoEncoder;
-	session.browser.renderer = { getCanvas: () => ({ width: 640, height: 360 }) } as never;
+	session.browser.renderer = { getCanvas: () => ({ width, height }) } as never;
 	vi.stubGlobal(
 		"VideoFrame",
 		class {
@@ -63,11 +66,11 @@ it("measures native H264 queue pressure and capacity wait time", async () => {
 	);
 	vi.spyOn(session.flow, "waitForEncodeCapacity").mockImplementation(async () => {
 		now += 25;
-		encoder.encodeQueueSize = 63;
+		encoder.encodeQueueSize = limit - 1;
 	});
 	await encodeRenderedFrameNative(session, {}, 0, 16667, 0);
-	expect(session.metrics.peakEncodeQueueSize).toBe(64);
-	expect(session.flow.getCurrentEncodeBacklog()).toBe(64);
+	expect(session.metrics.peakEncodeQueueSize).toBe(limit);
+	expect(session.flow.getCurrentEncodeBacklog()).toBe(limit);
 	expect(session.metrics.encodeWaitEvents).toBe(1);
 	expect(session.metrics.encodeWaitTimeMs).toBe(25);
 	expect(session.metrics.nativeCaptureTimeMs).toBe(0);

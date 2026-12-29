@@ -189,6 +189,39 @@ describe("waitForWindowsCaptureStop", () => {
 		expect(proc.kill).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		true,
+		false,
+	])("allows one fresh finalization deadline, completes=%s", async (completes) => {
+		vi.useFakeTimers();
+		try {
+			const proc = new FakeCaptureProcess();
+			const stopped = waitForWindowsCaptureStop(
+				proc as unknown as Parameters<typeof waitForWindowsCaptureStop>[0],
+				1000,
+			);
+			await vi.advanceTimersByTimeAsync(900);
+			setWindowsCaptureOutputBuffer("WGC_STAGE: finalizing video\n");
+			proc.stderr.emit("data", Buffer.from("WGC_STAGE: finalizing video\n"));
+			await vi.advanceTimersByTimeAsync(200);
+			expect(proc.kill).not.toHaveBeenCalled();
+			expect(proc.stderr.listenerCount("data")).toBe(0);
+			if (completes) {
+				setWindowsCaptureOutputBuffer("Recording stopped. Output path: capture.mp4\n");
+				proc.emit("close", 0);
+				await expect(stopped).resolves.toBe("capture.mp4");
+			} else {
+				proc.stderr.emit("data", Buffer.from("WGC_STAGE: finalizing video\n"));
+				const failure = expect(stopped).rejects.toThrow("finalizing video");
+				await vi.advanceTimersByTimeAsync(800);
+				await failure;
+				expect(proc.kill).toHaveBeenCalledOnce();
+			}
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("kills the helper and rejects when stop never completes", async () => {
 		const proc = new FakeCaptureProcess();
 

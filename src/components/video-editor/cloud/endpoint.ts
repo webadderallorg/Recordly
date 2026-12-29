@@ -1,13 +1,14 @@
-export const PUBLIC_BILLING_ENDPOINT = "https://videos.recordly.dev/api/upload";
-
-const PUBLIC_BILLING_HOST = new URL(PUBLIC_BILLING_ENDPOINT).hostname;
+export const PUBLIC_BILLING_ENDPOINT =
+	URL.parse(import.meta.env.VITE_CLOUD_SHARE_ENDPOINT)?.href === "https://recordly.dev/api/upload"
+		? "https://recordly.dev/api/upload"
+		: "https://videos.recordly.dev/api/upload";
 
 export function isSelfHostedShareEndpoint(endpoint: string): boolean {
 	const url = URL.parse(endpoint);
 	return (
 		url !== null &&
 		(url.protocol === "https:" || url.protocol === "http:") &&
-		url.hostname.replace(/\.$/, "") !== PUBLIC_BILLING_HOST
+		!["videos.recordly.dev", "recordly.dev"].includes(url.hostname.replace(/\.$/, ""))
 	);
 }
 

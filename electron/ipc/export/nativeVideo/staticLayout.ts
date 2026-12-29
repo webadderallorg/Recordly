@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app } from "electron";
@@ -14,6 +15,8 @@ import {
 	normalizeNativeStaticLayoutBackground,
 	shouldUsePrecompositedStaticLayout,
 } from "./layout";
+import { renderMetalLayout, supportsMetalLayout } from "./metal";
+import { createMetalValidation } from "./metalValidation";
 import { validateNativeVideoOutputFile } from "./probe";
 import { nativeStaticLayoutExportSessions } from "./sessions";
 import { prepareNativeStaticLayoutSourceInput } from "./sourceProxy";
@@ -32,6 +35,7 @@ export async function exportNativeStaticLayoutVideo(
 	options: NativeStaticLayoutExportOptions,
 	onProgress?: (progress: NativeStaticLayoutExportProgress) => void,
 	onOutputFile?: (filePath: string) => void,
+	watchOwner?: (session: NativeStaticLayoutExportSession) => () => void,
 ) {
 	if (options.width % 2 !== 0 || options.height % 2 !== 0) {
 		throw new Error("Native static layout export requires even output dimensions");
@@ -45,15 +49,24 @@ export async function exportNativeStaticLayoutVideo(
 	if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(sessionId)) {
 		throw new Error("Native static layout export requires a safe session ID");
 	}
+	const metal =
+		process.platform === "darwin" &&
+		process.arch === "arm64" &&
+		process.env.RECORDLY_METAL_EXPORT !== "0" &&
+		options.metalFrames !== undefined;
+	if (options.metalFrames && !metal) throw new Error("Metal export unavailable");
+	if (metal && !supportsMetalLayout(options)) throw new Error("Unsupported Metal layout");
 	options = await normalizeNativeStaticLayoutBackground(options);
 	if (
 		options.webcamInputPath &&
+		!metal &&
 		!(options.experimentalWindowsGpuCompositor && process.platform === "win32")
 	) {
 		throw new Error("Native webcam overlay requires the Windows GPU compositor");
 	}
 	if (
 		options.zoomTelemetry?.length &&
+		!metal &&
 		!(options.experimentalWindowsGpuCompositor && process.platform === "win32")
 	) {
 		throw new Error("Native zoom telemetry requires the Windows GPU compositor");
@@ -75,15 +88,25 @@ export async function exportNativeStaticLayoutVideo(
 	const cleanupComplete = new Promise<void>((resolve) => {
 		signalCleanupComplete = resolve;
 	});
+	const probe = new AbortController();
+	let validation: ReturnType<typeof createMetalValidation>;
 	const session: NativeStaticLayoutExportSession = {
+		cancelValidation() {
+			probe.abort();
+			validation?.cancel();
+		},
 		terminating: false,
 		currentProcess: null,
 		cleanupComplete,
 	};
-	const chunkDirectory = path.join(app.getPath("temp"), sessionId);
+	// Session IDs correlate IPC only. A later job may reuse one while a
+	// completed output is still waiting for the user to choose a save location.
+	if (nativeStaticLayoutExportSessions.has(sessionId))
+		throw Error("Static export session already active");
+	const chunkDirectory = path.join(app.getPath("temp"), "recordly-static-layout-" + randomUUID());
 	const concatListPath = path.join(chunkDirectory, "chunks.txt");
-	const videoOnlyPath = path.join(app.getPath("temp"), `${sessionId}.mp4`);
-	onOutputFile?.(videoOnlyPath);
+	const videoOnlyPath = chunkDirectory + ".mp4";
+	const detachOwner = watchOwner?.(session);
 	let outputPathToKeep: string | null = null;
 	let videoOutputValidated = false;
 	const metrics: NativeStaticLayoutExportMetrics = {
@@ -95,35 +118,41 @@ export async function exportNativeStaticLayoutVideo(
 	};
 	try {
 		nativeStaticLayoutExportSessions.set(sessionId, session);
+		onOutputFile?.(videoOnlyPath);
 		const ffprobePath = await getFfprobeBinaryPath();
 		if (session.terminating) throw new Error("Native static layout export was cancelled");
 		const validateRenderedVideoOutput = async () => {
 			await validateNativeVideoOutputFile(ffprobePath, videoOnlyPath, {
+				...(metal ? { parallelDecode: true } : {}),
+				signal: probe.signal,
 				durationSec: options.durationSec,
 				targetFrames: Math.ceil(options.durationSec * options.frameRate),
 			});
 			videoOutputValidated = true;
 		};
 		await fs.mkdir(chunkDirectory, { recursive: true });
-		const sourceInput = await prepareNativeStaticLayoutSourceInput(
-			ffmpegPath,
-			options,
-			path.join(chunkDirectory, "source-proxy.mp4"),
-			session,
-		);
-		if (sourceInput.elapsedMs > 0) {
-			metrics.staticAssetExecMs = (metrics.staticAssetExecMs ?? 0) + sourceInput.elapsedMs;
-		}
-		if (sourceInput.inputPath !== options.inputPath) {
-			console.info("[native-static-layout-export] Prepared H.264 source proxy", {
-				sourceCodec: sourceInput.sourceCodec,
-				proxyCodec: sourceInput.proxyCodec,
-				elapsedMs: sourceInput.elapsedMs,
-			});
-			options = {
-				...options,
-				inputPath: sourceInput.inputPath,
-			};
+		if (!metal) {
+			const sourceInput = await prepareNativeStaticLayoutSourceInput(
+				ffmpegPath,
+				options,
+				path.join(chunkDirectory, "source-proxy.mp4"),
+				session,
+			);
+			if (sourceInput.elapsedMs > 0) {
+				metrics.staticAssetExecMs =
+					(metrics.staticAssetExecMs ?? 0) + sourceInput.elapsedMs;
+			}
+			if (sourceInput.inputPath !== options.inputPath) {
+				console.info("[native-static-layout-export] Prepared H.264 source proxy", {
+					sourceCodec: sourceInput.sourceCodec,
+					proxyCodec: sourceInput.proxyCodec,
+					elapsedMs: sourceInput.elapsedMs,
+				});
+				options = {
+					...options,
+					inputPath: sourceInput.inputPath,
+				};
+			}
 		}
 		const timelineMapPath = await prepareNativeStaticLayoutTimelineMap(
 			options,
@@ -163,7 +192,17 @@ export async function exportNativeStaticLayoutVideo(
 		};
 		const usePrecompositedLayout = shouldUsePrecompositedStaticLayout(options);
 
-		const { didRenderVideo, didMuxAudioInline } = await tryNativeStaticGpuExport({
+		if (metal) {
+			validation = createMetalValidation(
+				ffprobePath,
+				videoOnlyPath,
+				options.durationSec,
+				options.frameRate,
+			);
+		}
+		const renderGpu = metal ? renderMetalLayout : tryNativeStaticGpuExport;
+		const { didRenderVideo, didMuxAudioInline } = await renderGpu({
+			validation,
 			ffmpegPath,
 			options,
 			session,
@@ -198,7 +237,8 @@ export async function exportNativeStaticLayoutVideo(
 
 		const videoOnlyStat = await fs.stat(videoOnlyPath);
 		metrics.videoOnlyBytes = videoOnlyStat.size;
-		if (!videoOutputValidated) {
+		if (!videoOutputValidated && !(await validation?.finish())) {
+			if (session.terminating) throw new Error("Native static layout export was cancelled");
 			await validateRenderedVideoOutput();
 		}
 		if (session.terminating) throw new Error("Native static layout export was cancelled");
@@ -242,6 +282,7 @@ export async function exportNativeStaticLayoutVideo(
 			outputPathToKeep = finalized.outputPath;
 		}
 	} catch (error) {
+		validation?.cancel();
 		await removeTemporaryExportFile(videoOnlyPath);
 		throw error;
 	} finally {
@@ -257,8 +298,10 @@ export async function exportNativeStaticLayoutVideo(
 				outputPathToKeep = null;
 			}
 		} finally {
-			nativeStaticLayoutExportSessions.delete(sessionId);
+			if (nativeStaticLayoutExportSessions.get(sessionId) === session)
+				nativeStaticLayoutExportSessions.delete(sessionId);
 			signalCleanupComplete();
+			detachOwner?.();
 		}
 	}
 	if (!outputPathToKeep) throw new Error("Native static layout export was cancelled");

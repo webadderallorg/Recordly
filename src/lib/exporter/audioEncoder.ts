@@ -259,12 +259,7 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 		}
 
 		// No speed edits or audio regions: keep the original demux/decode/encode path with trim timestamp remap.
-		if (!demuxer) {
-			console.warn("[AudioProcessor] No demuxer available, skipping audio");
-			return;
-		}
-
-		if (sortedTrims.length === 0) {
+		if (demuxer && sortedTrims.length === 0) {
 			let audioConfig: AudioDecoderConfig | undefined;
 			try {
 				audioConfig = (await demuxer.getDecoderConfig("audio")) as AudioDecoderConfig;
@@ -289,12 +284,8 @@ export class AudioProcessor extends AudioTranscodeProcessor {
 		}
 
 		if (this.cancelled) return;
-		const transcodedAudio = await this.processTrimOnlyAudio(
-			demuxer,
-			muxer,
-			sortedTrims,
-			readEndSec,
-		);
+		const transcodedAudio =
+			demuxer && (await this.processTrimOnlyAudio(demuxer, muxer, sortedTrims, readEndSec));
 		if (transcodedAudio || this.cancelled) return;
 
 		// Only add a replacement when the fast path wrote no audio. A failed

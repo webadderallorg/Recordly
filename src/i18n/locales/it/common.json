@@ -39,7 +39,7 @@
 		"allowReply": "Rispondi al mio feedback (condivide l’indirizzo email)",
 		"sentTitle": "Richiesta di assistenza inviata",
 		"sentDescription": "La tua richiesta è stata registrata per Recordly.",
-		"replyConfirmation": "Ti contatterò dall’indirizzo {{senderEmail}}.",
+		"replyConfirmation": "Il supporto di Recordly può rispondere all’indirizzo email del tuo account.",
 		"replyUnavailable": "Non è stato possibile condividere il tuo indirizzo email.",
 		"signInRequired": "Accedi per inviare commenti.",
 		"openHome": "Apri Home per accedere.",
@@ -82,6 +82,8 @@
 	},
 	"updates": {
 		"download": "Scarica aggiornamento",
+		"updateAndRestart": "Aggiorna e riavvia",
+		"preparing": "Preparazione dell’aggiornamento…",
 		"actionFailed": "Impossibile aggiornare. Riprova.",
 		"notification": "Aggiornamento dell’app",
 		"backgroundProgress": "Download di Recordly {{version}} in background · {{progress}}",

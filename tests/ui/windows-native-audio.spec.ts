@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test("resolves the chosen microphone and warns when native desktop audio is unavailable", async ({
 	page,
@@ -59,7 +60,7 @@ test("resolves the chosen microphone and warns when native desktop audio is unav
 		});
 	});
 
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Audio settings", exact: true }).click();
 	await page.getByRole("button", { name: /^USB microphone\b/ }).click();
 	await page.keyboard.press("Escape");

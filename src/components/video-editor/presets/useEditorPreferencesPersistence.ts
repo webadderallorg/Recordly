@@ -6,6 +6,7 @@ import {
 	type EditorPreferencesPatch,
 	saveEditorPreferences,
 } from "../editorPreferences";
+import { isWindowsWindowRecording } from "../projectPersistenceUtils";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { CaptureSourceKind } from "../types";
 
@@ -64,12 +65,14 @@ export function useEditorPreferencesPersistence({
 			cursorMotionBlur: appearance.cursorMotionBlur,
 			cursorClickEffect: appearance.cursorClickEffect,
 			cursorClickEffectColor: appearance.cursorClickEffectColor,
+			cursorPerButtonClickEffects: appearance.cursorPerButtonClickEffects,
 			cursorClickEffectScale: appearance.cursorClickEffectScale,
 			cursorClickEffectOpacity: appearance.cursorClickEffectOpacity,
 			cursorClickEffectDurationMs: appearance.cursorClickEffectDurationMs,
 			cursorClickBounce: appearance.cursorClickBounce,
 			cursorClickBounceDuration: appearance.cursorClickBounceDuration,
 			cursorSway: appearance.cursorSway,
+			cursorZoomScaling: appearance.cursorZoomScaling,
 			cursorIdleHide: appearance.cursorIdleHide,
 			borderRadius: appearance.borderRadius,
 			padding: appearance.padding,
@@ -106,6 +109,12 @@ export function useEditorPreferencesPersistence({
 				) {
 					changes[captureSourceKind === "window" ? "windowPadding" : "screenPadding"] =
 						current.padding;
+				}
+			} else if (key === "borderRadius") {
+				if (current.borderRadius !== previous.borderRadius) {
+					changes[
+						isWindowsWindowRecording(captureSourceKind) ? "windowBorderRadius" : key
+					] = current.borderRadius;
 				}
 			} else if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
 				Object.assign(changes, { [key]: current[key] });
@@ -145,12 +154,14 @@ export function useEditorPreferencesPersistence({
 		appearance.cursorMotionBlur,
 		appearance.cursorClickEffect,
 		appearance.cursorClickEffectColor,
+		appearance.cursorPerButtonClickEffects,
 		appearance.cursorClickEffectScale,
 		appearance.cursorClickEffectOpacity,
 		appearance.cursorClickEffectDurationMs,
 		appearance.cursorClickBounce,
 		appearance.cursorClickBounceDuration,
 		appearance.cursorSway,
+		appearance.cursorZoomScaling,
 		appearance.cursorIdleHide,
 		appearance.borderRadius,
 		appearance.padding,

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 test("HUD controls describe the active source, audio, camera and countdown", async ({ page }) => {
 	await installDesktopBridge(page);
@@ -12,7 +13,7 @@ test("HUD controls describe the active source, audio, camera and countdown", asy
 			return { success: true, source };
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const setup = page.getByRole("group", { name: "Recording setup", exact: true });
 	const source = setup.getByRole("button", { name: "Choose recording source", exact: true });
 	const audio = setup.getByRole("button", { name: "Audio settings", exact: true });
@@ -63,7 +64,7 @@ test("the same status region announces recording, pause and finalization", async
 				),
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const status = page.locator('[role="status"][aria-atomic="true"]');
 	await expect(status).toHaveCount(1);
 	await status.evaluate((element) => element.setAttribute("data-tested-announcement", "true"));

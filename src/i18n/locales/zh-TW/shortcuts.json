@@ -14,6 +14,9 @@
 		"cycleBackward": "向後切換註解",
 		"deleteSelectedAlt": "刪除所選物件（Alt）",
 		"panTimeline": "平移時間軸",
-		"zoomTimeline": "縮放時間軸"
+		"zoomTimeline": "縮放時間軸",
+		"openExportMenu": "開啟匯出選單",
+		"trimStart": "將開頭剪到播放頭",
+		"trimEnd": "將結尾剪到播放頭"
 	}
 }

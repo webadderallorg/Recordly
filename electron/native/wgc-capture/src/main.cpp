@@ -54,6 +54,8 @@ struct CaptureConfig {
     int displayW = 0;
     int displayH = 0;
     bool hasDisplayBounds = false;
+    std::optional<window_region::Area> area;
+    bool softwareEncoder = false;
     bool captureSystemAudio = false;
     bool captureMic = false;
 };
@@ -146,6 +148,7 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
         return valStart != std::string::npos && json.substr(valStart, 4) == "true";
     };
 
+    config.softwareEncoder = findBool("softwareEncoder");
     config.captureSystemAudio = findBool("captureSystemAudio");
     config.captureMic = findBool("captureMic");
 
@@ -153,7 +156,13 @@ static bool parseSimpleJson(const std::string& json, CaptureConfig& config) {
     int dy = findInt("displayY");
     int dw = findInt("displayW");
     int dh = findInt("displayH");
-    if (dw > 0 && dh > 0) {
+    if (json.find("\"regionWidth\"") != std::string::npos) {
+        config.displayX = dx;
+        config.displayY = dy;
+        config.area = window_region::Area{findInt("regionX"), findInt("regionY"),
+                                          findInt("regionWidth"), findInt("regionHeight"),
+                                          (std::max)(0, findInt("regionMaxEdgeRounding"))};
+    } else if (dw > 0 && dh > 0) {
         config.displayX = dx;
         config.displayY = dy;
         config.displayW = dw;
@@ -338,6 +347,11 @@ int wmain(int argc, wchar_t* argv[]) {
             std::cerr << "ERROR: Failed to initialize WGC window capture session" << std::endl;
             return 1;
         }
+    } else if (config.area) {
+        if (!session.initializeArea({config.displayX, config.displayY}, *config.area, config.fps)) {
+            std::cerr << "WINDOW_REGION_UNAVAILABLE: Choose the capture area again." << std::endl;
+            return 1;
+        }
     } else {
         HMONITOR monitor = findMonitorByDisplayId(config.displayId);
         if (!monitor && config.hasDisplayBounds) {
@@ -357,16 +371,10 @@ int wmain(int argc, wchar_t* argv[]) {
     }
 
     const auto windowRegion = session.windowRegionBounds();
-    int captureWidth = config.width > 0 ? config.width : session.captureWidth();
-    int captureHeight = config.height > 0 ? config.height : session.captureHeight();
-    if (windowRegion) {
-        // Pad odd H.264 dimensions at the right/bottom. Preserve every selected pixel.
-        captureWidth = (windowRegion->width() + 1) & ~1;
-        captureHeight = (windowRegion->height() + 1) & ~1;
-    } else {
-        captureWidth &= ~1;
-        captureHeight &= ~1;
-    }
+    const int captureWidth = windowRegion ? session.captureWidth()
+        : (config.width > 0 ? config.width : session.captureWidth()) & ~1;
+    const int captureHeight = windowRegion ? session.captureHeight()
+        : (config.height > 0 ? config.height : session.captureHeight()) & ~1;
 
     // Declare before `encoder` so ~MFEncoder() joins the worker before these go out of scope.
     std::atomic<int64_t> frameCount{0};
@@ -387,7 +395,7 @@ int wmain(int argc, wchar_t* argv[]) {
     MFEncoder encoder;
     std::wstring outputPathW = utf8ToWide(config.outputPath);
     if (!encoder.initialize(outputPathW, captureWidth, captureHeight, config.fps,
-                           session.device(), session.context())) {
+                           session.device(), session.context(), config.softwareEncoder)) {
         std::cerr << "ERROR: Failed to initialize Media Foundation encoder" << std::endl;
         return 1;
     }
@@ -448,7 +456,7 @@ int wmain(int argc, wchar_t* argv[]) {
         }
 
         if (g_pauseRequested) {
-            if (config.windowHandle <= 0 || contentWidth <= 0 || contentHeight <= 0 ||
+            if (!windowRegion || contentWidth <= 0 || contentHeight <= 0 ||
                 timestampHns < g_pauseStartTimestampHns || timestampHns <= pausedWindowFrame.timestampHns) {
                 return;
             }
@@ -536,7 +544,7 @@ int wmain(int argc, wchar_t* argv[]) {
         if (micActive) micCapture.resume();
     };
 
-    while (!session.hasFatalError()) {
+    while (!session.hasFatalError() && !encoder.hasWriteFailure()) {
         std::vector<CaptureCommand> commands;
         bool stopRequested;
         {
@@ -584,7 +592,7 @@ int wmain(int argc, wchar_t* argv[]) {
 
         if (!g_pauseRequested) {
             resumeAudio();
-            if (config.windowHandle > 0) {
+            if (windowRegion) {
                 std::lock_guard<std::mutex> lock(g_videoMutex);
                 queueResumedWindowFrame();
             }
@@ -614,8 +622,8 @@ int wmain(int argc, wchar_t* argv[]) {
     std::cerr << "WGC_STAGE: draining encoder\n";
     encoder.drain();
     retireWrittenResumeFrames();
-    bool encoderInterrupted = false;
-    while (!pendingResumeFrames.empty()) {
+    bool encoderInterrupted = encoder.hasWriteFailure();
+    while (!encoderInterrupted && !pendingResumeFrames.empty()) {
         if (!queueResumedWindowFrame()) {
             encoderInterrupted = true;
             break;
@@ -626,16 +634,6 @@ int wmain(int argc, wchar_t* argv[]) {
             break;
         }
         retireWrittenResumeFrames();
-    }
-
-    // A device/source failure can happen after minutes of valid capture. Finalize
-    // the same tracks as an ordinary stop; never discard that recoverable take.
-    const bool interrupted = encoderInterrupted || session.hasFatalError();
-    if (interrupted) {
-        std::cout << "CAPTURE_INTERRUPTED: "
-                  << (encoderInterrupted ? "Could not encode queued window frames"
-                                         : "WGC capture session failed during recording")
-                  << std::endl;
     }
 
     if (audioActive) {
@@ -660,8 +658,20 @@ int wmain(int argc, wchar_t* argv[]) {
     }
 
     std::cerr << "WGC_STAGE: padding final video\n";
-    if (!encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
+    if (!encoder.hasWriteFailure() && !encoder.extendLastFrameTo(adjustedStopTimestampHns)) {
         std::cerr << "WARNING: Failed to extend the last video frame to the stop timestamp" << std::endl;
+    }
+
+    // A device/source failure can happen after minutes of valid capture. Finalize
+    // the same tracks as an ordinary stop; never discard that recoverable take.
+    // Final padding can be the write that trips the failure guard.
+    const bool interrupted = encoderInterrupted || session.hasFatalError() || encoder.hasWriteFailure();
+    if (interrupted) {
+        std::cout << "CAPTURE_INTERRUPTED: "
+                  << (encoder.hasWriteFailure() ? "Windows video encoder stopped accepting frames"
+                      : encoderInterrupted ? "Could not encode queued window frames"
+                                         : "WGC capture session failed during recording")
+                  << std::endl;
     }
 
     std::cerr << "WGC_STAGE: finalizing video\n";

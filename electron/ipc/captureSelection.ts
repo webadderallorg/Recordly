@@ -8,7 +8,8 @@ import {
 	createAreaSource,
 	createWindowSource,
 	getSourceArea,
-	normalizeCapturePick,
+	supportsAreaCapture,
+	validateAreaOnDisplay,
 } from "./sourceArea";
 import { selectedSource } from "./state";
 import type { SelectedSource } from "./types";
@@ -60,24 +61,11 @@ export async function validateCaptureSource(candidate: unknown): Promise<Selecte
 		.find((entry) => String(entry.id) === source.display_id);
 	if (!display) return null;
 	if (source.id.startsWith("area:")) {
-		if (process.platform !== "darwin") return null;
+		if (!supportsAreaCapture()) return null;
 		const area = getSourceArea(source as SelectedSource);
 		if (!area) return null;
-		const normalized = normalizeCapturePick(
-			{ ...area, kind: "area", displayId: display.id, record: false },
-			[{ id: display.id, bounds: display.bounds }],
-			[],
-		);
-		// A changed display must invalidate the area rather than silently resize it.
-		if (
-			!normalized ||
-			normalized.kind !== "area" ||
-			["x", "y", "width", "height"].some(
-				(key) => normalized[key as keyof typeof area] !== area[key as keyof typeof area],
-			)
-		)
-			return null;
-		return createAreaSource(normalized);
+		const normalized = validateAreaOnDisplay(area, display);
+		return normalized ? createAreaSource(normalized) : null;
 	}
 	if (!source.id.startsWith("screen:")) return null;
 	const sources = await getDesktopSources(

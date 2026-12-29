@@ -103,7 +103,8 @@ describe("AudioProcessor offline render preparation", () => {
 			expect(prepared.companionEntries[0].buffer).toBe(sidecar);
 			expect(prepared).toMatchObject({ outputDurationMs: 11500 });
 			expect(decode).toHaveBeenCalledExactlyOnceWith("/tmp/recording.system.wav");
-			expect(videos).toHaveLength(2);
+			// The delay estimate and the timeline share one metadata request.
+			expect(videos).toHaveLength(1);
 			for (const video of videos) {
 				expect(video.preload).toBe("metadata");
 				expect(video.src).toBe("");
@@ -236,7 +237,7 @@ describe("AudioProcessor offline render preparation", () => {
 		expect(decodeAudioFromUrl).not.toHaveBeenCalledWith("/tmp/recording.mp4");
 	});
 
-	it("does not treat a single embedded fallback path as an external sidecar", async () => {
+	it("recovers embedded audio offline without opening its alias as a sidecar when the demuxer is missing", async () => {
 		const processor = new AudioProcessor() as unknown as OfflineRenderTestHarness;
 		const loadAudioFileDemuxer = vi.spyOn(processor, "loadAudioFileDemuxer");
 		const renderAndMuxOfflineAudio = vi
@@ -255,7 +256,7 @@ describe("AudioProcessor offline render preparation", () => {
 		);
 
 		expect(loadAudioFileDemuxer).not.toHaveBeenCalled();
-		expect(renderAndMuxOfflineAudio).not.toHaveBeenCalled();
+		expect(renderAndMuxOfflineAudio).toHaveBeenCalledOnce();
 	});
 
 	it("renders through the offline mix when loudness normalization is requested", async () => {

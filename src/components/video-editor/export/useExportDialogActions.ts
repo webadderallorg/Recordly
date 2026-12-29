@@ -8,6 +8,7 @@ import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import type { LibraryExportIdentity } from "../dashboard/libraryExportHistory";
 import { resolveExportStartSettings, resolveShareExportSettings } from "../exportStartSettings";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 import { showCaptionSidecarWarning } from "./exportRunnerSupport";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
@@ -81,20 +82,21 @@ export function useExportDialogActions({
 				toast.error(message);
 				return null;
 			};
-			const video = videoPlaybackRef.current?.video;
+			const playback = videoPlaybackRef.current;
 			if (!videoPath) {
 				return blocked(
 					"missing-media",
 					translate("notifications.noVideo", "No video loaded"),
 				);
 			}
-			if (!video) {
+			if (!playback?.video) {
 				return blocked(
 					"preview-not-ready",
 					translate("notifications.videoNotReady", "Video not ready"),
 				);
 			}
-			if (video.videoWidth <= 0 || video.videoHeight <= 0) {
+			const source = getSourceVideoDimensions(playback);
+			if (!source || source.width <= 0 || source.height <= 0) {
 				return blocked(
 					"preview-metadata-not-ready",
 					translate("notifications.metadataLoading", "Video metadata is still loading"),
@@ -102,8 +104,8 @@ export function useExportDialogActions({
 			}
 
 			return resolveExportStartSettings({
-				sourceWidth: video.videoWidth,
-				sourceHeight: video.videoHeight,
+				sourceWidth: source.width,
+				sourceHeight: source.height,
 				exportFormat,
 				includeCaptionSidecar: hasCaptionsForSidecar && settings.includeCaptionSidecar,
 				exportEncodingMode: settings.exportEncodingMode,

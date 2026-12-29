@@ -3,6 +3,7 @@ import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
 import type { RecordingLibraryEntry } from "@/types/recordingLibrary";
 import { packClipSequence, rippleRegionAnchors, rippleRegions } from "../clipSequence";
+import { planRetake, type RetakeRange } from "../hooks/agentBatchRetake";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
@@ -125,11 +126,17 @@ export function useRecordingLibrary(
 			);
 		}
 	};
-	const addToTimeline = async (paths: string | string[], index?: number) => {
+	const addToTimeline = async (
+		paths: string | string[],
+		index?: number,
+		stillCurrent?: () => boolean,
+		retake?: RetakeRange,
+	) => {
 		const initial = current.current;
 		const source = initial.project.videoSourcePath;
 		let retainedSource = source;
 		if (lock.current || initial.project.loading || !source) return;
+		if (retake && (typeof paths !== "string" || index !== undefined)) return;
 		lock.current = true;
 		cancelled.current = false;
 		setCancelling(false);
@@ -183,7 +190,20 @@ export function useRecordingLibrary(
 						te("couldNotFinalizeImportedMedia", "Could not finalize imported media"),
 				);
 			assertActiveProject(initial.project);
+			if (stillCurrent && (cancelled.current || !stillCurrent())) return;
 			const { project, timeline, ui, appearance } = current.current;
+			// Plan first, while the temporary sequence still belongs to the rollback path.
+			const replacement = sequence.find((clip) => clip.id === id);
+			if (retake && !replacement) return;
+			const plan =
+				retake && replacement
+					? planRetake(
+							{ ...timeline, clipRegions: sequence.filter((clip) => clip.id !== id) },
+							retake,
+							replacement,
+						)
+					: undefined;
+			if (plan) sequence = plan.clipRegions;
 			// Send acceptance before synchronous project state updates; no await can switch projects here.
 			void window.electronAPI
 				.finishRecordingImport(media.path, true)
@@ -194,9 +214,22 @@ export function useRecordingLibrary(
 			ui.setCurrentTime((sequence.find((clip) => clip.id === id)?.startMs ?? 0) / 1000);
 			ui.setDuration(media.totalDurationMs / 1000);
 			timeline.setClipRegions(sequence);
-			timeline.setZoomRegions((current) => rippleRegions(current, before, sequence));
-			timeline.setAnnotationRegions((current) => rippleRegions(current, before, sequence));
-			timeline.setAudioRegions((current) => rippleRegionAnchors(current, before, sequence));
+			if (plan) {
+				timeline.setZoomRegions(plan.zoomRegions);
+				timeline.setAnnotationRegions(plan.annotationRegions);
+				timeline.setAudioRegions(plan.audioRegions);
+				timeline.setSourceAudioTrackSettingsByClip(plan.sourceAudioTrackSettingsByClip);
+				timeline.setSelectedZoomId(null);
+				timeline.setSelectedAnnotationId(null);
+			} else {
+				timeline.setZoomRegions((current) => rippleRegions(current, before, sequence));
+				timeline.setAnnotationRegions((current) =>
+					rippleRegions(current, before, sequence),
+				);
+				timeline.setAudioRegions((current) =>
+					rippleRegionAnchors(current, before, sequence),
+				);
+			}
 			timeline.setSelectedClipId(id);
 			if (media.webcam)
 				appearance.setWebcam((previous) => ({
@@ -221,6 +254,7 @@ export function useRecordingLibrary(
 							count: importedPaths.length,
 						}),
 			);
+			return id;
 		} catch (error) {
 			if (!cancelled.current)
 				toast.error(

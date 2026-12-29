@@ -21,6 +21,7 @@ const presets = [
 
 type Props = {
 	videoElement: HTMLVideoElement | null;
+	originalVideoDimensions?: { width: number; height: number };
 	cropRegion: CropRegion;
 	onCropChange: (crop: CropRegion) => void;
 	onCancel: () => void;
@@ -40,6 +41,7 @@ function parseCustomRatio(text: string): RatioLock | null {
 
 export function InlineCropEditor({
 	videoElement,
+	originalVideoDimensions,
 	cropRegion,
 	onCropChange,
 	onCancel,
@@ -51,7 +53,7 @@ export function InlineCropEditor({
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const [ratio, setRatio] = useState<RatioLock | null>(null);
 	const [customText, setCustomText] = useState("");
-	const [source, setSource] = useState(() => ({
+	const [previewSize, setPreviewSize] = useState(() => ({
 		width: videoElement?.videoWidth ?? 0,
 		height: videoElement?.videoHeight ?? 0,
 	}));
@@ -61,7 +63,7 @@ export function InlineCropEditor({
 	}, []);
 	useEffect(() => {
 		const updateSource = () => {
-			setSource({
+			setPreviewSize({
 				width: videoElement?.videoWidth ?? 0,
 				height: videoElement?.videoHeight ?? 0,
 			});
@@ -75,6 +77,7 @@ export function InlineCropEditor({
 		};
 	}, [videoElement]);
 
+	const source = originalVideoDimensions ?? previewSize;
 	const sourceRatio = source.width && source.height ? source.width / source.height : 16 / 9;
 	const cropRatio = (cropRegion.width * sourceRatio) / cropRegion.height;
 	const formatRatio = (value: number) =>
@@ -265,6 +268,7 @@ export function InlineCropEditor({
 			<div className="crop-viewer">
 				<CropControl
 					videoElement={videoElement}
+					sourceRatio={sourceRatio}
 					cropRegion={cropRegion}
 					onCropChange={editCrop}
 					lockedRatio={ratio?.value ?? null}

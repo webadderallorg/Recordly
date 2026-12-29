@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `npm run dev`. Never commit the real key.
+UNSPLASH_ACCESS_KEY=
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=

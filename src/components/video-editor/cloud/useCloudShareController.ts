@@ -15,12 +15,7 @@ import {
 	saveProjectShareLink,
 	subscribeDeletedProjectShareLinks,
 } from "./projectShareLinks";
-import {
-	checkShareCapacity,
-	notifyShareCapacityChanged,
-	RECORDING_LIMIT_MESSAGE,
-	STORAGE_FULL_MESSAGE,
-} from "./shareCapacity";
+import { checkShareCapacity, notifyShareCapacityChanged } from "./shareCapacity";
 import { useCloudShareCapacity } from "./useCloudShareCapacity";
 export function useCloudShareController(props: Props) {
 	const {
@@ -78,6 +73,7 @@ export function useCloudShareController(props: Props) {
 	const [phase, setPhase] = useState<"idle" | "preparing" | "uploading">("idle");
 
 	const [error, setError] = useState<string>();
+	const [supersededRefusal, setSupersededRefusal] = useState(false);
 
 	const [shareUrl, setShareUrl] = useState<string>();
 
@@ -173,6 +169,7 @@ export function useCloudShareController(props: Props) {
 		}
 		sessionLink.current = undefined;
 		setError(undefined);
+		setSupersededRefusal(false);
 		setShareUrl(undefined);
 		setSavedShare(undefined);
 		setCopied(false);
@@ -201,15 +198,14 @@ export function useCloudShareController(props: Props) {
 
 	const [notes, setNotes] = useState("");
 	const {
-		setCapacity,
+		beginUploadCapacityCheck,
 		checkingCapacity,
 		capacityError,
 		capacityIdentity,
-		setCapacityIdentity,
 		currentCapacityIdentity,
 		verifiedCapacity,
 		canUpgrade,
-		recordingLimitReached,
+		reachedRecordingLimit,
 		signInRequired,
 		sessionRecovery,
 		recoverSession,
@@ -277,6 +273,7 @@ export function useCloudShareController(props: Props) {
 			setOpen(nextOpen);
 			if (nextOpen) {
 				setError(undefined);
+				setSupersededRefusal(false);
 				setCopied(false);
 			} else {
 				discardPreparedFile();
@@ -299,6 +296,7 @@ export function useCloudShareController(props: Props) {
 		setPhase("idle");
 		cancelRequestedRef.current = false;
 		setError(undefined);
+		setSupersededRefusal(false);
 		setShareUrl(undefined);
 		try {
 			operation.step("check-capacity");
@@ -310,6 +308,7 @@ export function useCloudShareController(props: Props) {
 					),
 				);
 			if (!authToken) throw new Error(t("editor.cloud.signInRequired"));
+			const applyUploadCapacity = beginUploadCapacityCheck();
 			const capacity = await checkShareCapacity(
 				DEFAULT_CLOUD_ENDPOINT,
 				authToken,
@@ -317,19 +316,14 @@ export function useCloudShareController(props: Props) {
 				true,
 			);
 			if (!isCurrentAccount() || cancelRequestedRef.current) return;
-			setCapacity(capacity);
-			setCapacityIdentity(currentCapacityIdentity);
-			if (capacity.canUpgrade && upgrade.current) {
+			const current = applyUploadCapacity(capacity);
+			// Capacity is live state. A refresh can change the limit or unblock sharing.
+			if (!capacity.available) {
 				operation.finish("blocked");
-				upgrade.current();
+				if (!current) setSupersededRefusal(true);
+				else if (capacity.canUpgrade) upgrade.current?.();
 				return;
 			}
-			if (!capacity.available)
-				throw new Error(
-					capacity.recordingLimitReached
-						? t("editor.cloud.recordingLimit", RECORDING_LIMIT_MESSAGE)
-						: t("editor.cloud.storageFull", STORAGE_FULL_MESSAGE),
-				);
 			const nextUploadId = crypto.randomUUID();
 			setUploadId(nextUploadId);
 			activeUploadId.current = nextUploadId;
@@ -429,11 +423,9 @@ export function useCloudShareController(props: Props) {
 		title,
 		t,
 		suppressSuccessToast,
-		currentCapacityIdentity,
 		recoverSession,
 		latestAuthToken,
-		setCapacity,
-		setCapacityIdentity,
+		beginUploadCapacityCheck,
 	]);
 
 	const handleCancel = useCallback(async () => {
@@ -472,6 +464,7 @@ export function useCloudShareController(props: Props) {
 		phase,
 		uploading,
 		checkingCapacity,
+		showRetry: supersededRefusal && verifiedCapacity === true,
 		error,
 		shareUrl,
 		needsRegenerate,
@@ -486,7 +479,7 @@ export function useCloudShareController(props: Props) {
 		currentCapacityIdentity,
 		capacityError,
 		verifiedCapacity,
-		recordingLimitReached,
+		reachedRecordingLimit,
 		offerUpgrade: canUpgrade ? upgrade.current : undefined,
 		sessionRecovery,
 		handleOpenChange,

@@ -17,7 +17,11 @@
 		"selectedOne": "1 zoom selected",
 		"selectedCount": "{{count}} zooms selected",
 		"addZoom": "Add Zoom (Z)",
-		"suggestZooms": "Suggest Zooms from Cursor"
+		"suggestZooms": "Suggest Zooms from Cursor",
+		"automaticOne": "Added 1 interaction-based zoom suggestion",
+		"automaticMany": "Added {{count}} interaction-based zoom suggestions",
+		"stopAutomatic": "Turn off",
+		"fit": "Fit Timeline"
 	},
 	"trim": {
 		"cannotPlace": "Cannot place trim here",
@@ -45,5 +49,6 @@
 		"splitClip": "Press {{binding}} to split clip",
 		"addAnnotation": "Press {{binding}} to add annotation",
 		"addAudio": "Click music icon to add audio"
-	}
+	},
+	"actions": "Timeline actions"
 }

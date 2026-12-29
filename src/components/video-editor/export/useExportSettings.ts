@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
 import type {
 	ExportBackendPreference,
 	ExportEncodingMode,
@@ -14,6 +15,8 @@ import { projectCaptionCues } from "../captionTimeline";
 import { type EditorPreferences, saveEditorPreferences } from "../editorPreferences";
 import { DEFAULT_MP4_EXPORT_FRAME_RATE } from "../exportPreferences";
 import type { CaptionCue, ClipRegion } from "../types";
+
+const METAL_SETTING = "recordly.export.nativeMetal";
 
 export function useExportSettings(
 	preferences: EditorPreferences,
@@ -45,6 +48,16 @@ export function useExportSettings(
 	);
 	const [exportFormat, setExportFormat] = useState<ExportFormat>(preferences.exportFormat);
 	const [gifFrameRate, setGifFrameRate] = useState<GifFrameRate>(preferences.gifFrameRate);
+	const metalAvailable =
+		typeof window !== "undefined" && window.electronAPI?.metalExportEnabled === true;
+	const [nativeMetalExport, setMetal] = useState(
+		() => metalAvailable && loadAppSetting<boolean>(METAL_SETTING) !== false,
+	);
+	const setNativeMetalExport = (enabled: boolean) => {
+		setMetal(enabled);
+		if (!saveAppSetting(METAL_SETTING, enabled))
+			console.warn("[export] Could not persist Metal preference");
+	};
 	const [gifOptimizeSize, setGifOptimizeSize] = useState(false);
 	const [gifLoop, setGifLoop] = useState(preferences.gifLoop);
 	const [gifSizePreset, setGifSizePreset] = useState<GifSizePreset>(preferences.gifSizePreset);
@@ -101,6 +114,9 @@ export function useExportSettings(
 	);
 
 	return {
+		metalAvailable,
+		nativeMetalExport,
+		setNativeMetalExport,
 		publishDestination,
 		setPublishDestination,
 		includeCaptionSidecar,
