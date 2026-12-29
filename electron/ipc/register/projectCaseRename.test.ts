@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, type TestContext, vi } from "vitest";
 
 type Handler = (event: object, ...args: unknown[]) => Promise<Record<string, unknown>>;
 
@@ -88,9 +88,8 @@ function caseSensitiveWindowsFolder(directory: string) {
 async function openDemoProject(prepareFolder?: (directory: string) => void) {
 	const { registerProjectHandlers } = await import("./project");
 	const manager = await import("../project/manager");
-	const { getProjectBackupPath, writeProjectFileAtomically } = await import(
-		"../project/atomicSave"
-	);
+	const { getProjectBackupPath, getProjectBackupPaths, writeProjectFileAtomically } =
+		await import("../project/atomicSave");
 	const { checkpointScopePath } = await import("../../agentCheckpointScope");
 	const { setCurrentProjectPath } = await import("../state");
 	registerProjectHandlers();
@@ -114,6 +113,7 @@ async function openDemoProject(prepareFolder?: (directory: string) => void) {
 	png.writeUInt32BE(640, 16);
 	png.writeUInt32BE(480, 20);
 	const thumbnail = `data:image/png;base64,${png.toString("base64")}`;
+	const readBackup = (file: string) => fs.readFile(file, "utf8").catch(() => null);
 	await manager.saveProjectThumbnail(source, thumbnail);
 	await manager.rememberRecentProject(source);
 	setCurrentProjectPath(source);
@@ -140,23 +140,47 @@ async function openDemoProject(prepareFolder?: (directory: string) => void) {
 				hasThumbnail: entry.thumbnailPath !== null,
 			})),
 		projectId: async (file: string) => JSON.parse(await fs.readFile(file, "utf8")).projectId,
-		backup: async (file: string) =>
-			fs.readFile(await getProjectBackupPath(file), "utf8").catch(() => null),
+		backup: async (file: string) => readBackup(await getProjectBackupPath(file)),
+		/** Every backup recovery would try for this name, in order. */
+		backups: async (file: string) =>
+			(await Promise.all((await getProjectBackupPaths(file)).map(readBackup))).filter(
+				(contents) => contents !== null,
+			),
+		removeManagedBackup: async () => fs.rm(await getProjectBackupPath(source)),
+		/** Replace the managed thumbnail with the sidecar older versions wrote. */
+		useLegacyThumbnail: async () =>
+			fs.rename(await manager.getProjectThumbnailPath(source), `${source}.preview.png`),
+		filesNamed: async (name: string) =>
+			(await fs.readdir(directory)).filter((file) => file.startsWith(name)).sort(),
 		checkpoint: async (file: string) =>
 			fs.readFile(await checkpointScopePath(file), "utf8").catch(() => null),
 		expectedCheckpoint: checkpoint,
 	};
 }
 
-it.each([
+/** macOS volumes usually ignore case, and naming the platform "win32" cannot change that. */
+async function openCaseSensitiveDemo(context: TestContext) {
+	const demo = await openDemoProject(caseSensitiveWindowsFolder);
+	const ignoresCase = await fs.access(demo.target).then(
+		() => true,
+		() => false,
+	);
+	if (ignoresCase) context.skip("The folder is not case-sensitive");
+	return demo;
+}
+
+it.for([
 	["Library", "case-insensitive"],
 	["editor", "case-insensitive"],
 	["Library", "case-sensitive Windows"],
 	["editor", "case-sensitive Windows"],
-])("changes only the capitalization of a project name from the %s in a %s folder", async (flow, folder) => {
+])("changes only the capitalization of a project name from the %s in a %s folder", async ([
+	flow,
+	folder,
+], context) => {
 	const insensitive = folder === "case-insensitive";
 	if (insensitive) ignoreCase();
-	const demo = await openDemoProject(insensitive ? undefined : caseSensitiveWindowsFolder);
+	const demo = insensitive ? await openDemoProject() : await openCaseSensitiveDemo(context);
 
 	expect(await demo.rename(flow)).toMatchObject({ success: true, path: demo.target });
 
@@ -177,7 +201,8 @@ it.for([
 	keys,
 ], context) => {
 	if (keys === "native" && nativePlatform !== "linux") return context.skip();
-	const demo = await openDemoProject(keys === "Windows" ? caseSensitiveWindowsFolder : undefined);
+	const demo =
+		keys === "Windows" ? await openCaseSensitiveDemo(context) : await openDemoProject();
 	await fs.writeFile(demo.target, JSON.stringify({ projectId: "other-id" }), { flag: "wx" });
 
 	expect(await demo.rename(flow)).toMatchObject({ success: false });
@@ -187,4 +212,104 @@ it.for([
 	expect(await demo.projectId(demo.target)).toBe("other-id");
 	expect(await demo.backup(demo.source)).toContain("older");
 	expect(await demo.checkpoint(demo.source)).toBe(demo.expectedCheckpoint);
+});
+
+it("refuses a Library rename whose backups conflict in a case-sensitive Windows folder", async (context) => {
+	const demo = await openCaseSensitiveDemo(context);
+	await fs.writeFile(`${demo.source}.bak`, "legacy generation");
+
+	expect(await demo.rename("Library")).toMatchObject({
+		success: false,
+		error: expect.stringContaining("conflict"),
+	});
+
+	expect(await demo.projectFiles()).toEqual(["demo.recordly"]);
+	expect(await demo.projectId(demo.source)).toBe("demo-id");
+	expect(await demo.backups(demo.source)).toEqual([
+		expect.stringContaining("older"),
+		"legacy generation",
+	]);
+	expect(await demo.checkpoint(demo.source)).toBe(demo.expectedCheckpoint);
+});
+
+it.for([
+	"Library",
+	"editor",
+])("keeps an old-spelling backup and thumbnail after a rename from the %s in a case-sensitive Windows folder", async (flow, context) => {
+	const demo = await openCaseSensitiveDemo(context);
+	await demo.removeManagedBackup();
+	await fs.writeFile(`${demo.source}.bak`, "legacy generation");
+	await demo.useLegacyThumbnail();
+
+	expect(await demo.rename(flow)).toMatchObject({ success: true, path: demo.target });
+
+	expect(await demo.filesNamed("demo.")).toEqual([]);
+	expect(await demo.backups(demo.target)).toEqual(["legacy generation"]);
+	expect(await demo.checkpoint(demo.target)).toBe(demo.expectedCheckpoint);
+	expect(await demo.library()).toEqual([{ name: "Demo", isCurrent: true, hasThumbnail: true }]);
+});
+
+it("keeps both backups after an editor rename in a case-sensitive Windows folder", async (context) => {
+	const demo = await openCaseSensitiveDemo(context);
+	await fs.writeFile(`${demo.source}.bak`, "legacy generation");
+
+	expect(await demo.rename("editor")).toMatchObject({ success: true });
+
+	expect(await demo.filesNamed("demo.")).toEqual([]);
+	expect(await demo.backups(demo.target)).toEqual([
+		expect.stringContaining("older"),
+		"legacy generation",
+	]);
+});
+
+it("refuses an editor rename that would replace another backup in a case-sensitive Windows folder", async (context) => {
+	const demo = await openCaseSensitiveDemo(context);
+	await fs.writeFile(`${demo.source}.bak`, "legacy generation");
+	await fs.writeFile(`${demo.target}.bak`, "deleted project");
+
+	expect(await demo.rename("editor")).toMatchObject({
+		success: false,
+		message: expect.stringContaining("conflict"),
+	});
+
+	expect(await demo.projectFiles()).toEqual(["demo.recordly"]);
+	expect(await fs.readFile(`${demo.source}.bak`, "utf8")).toBe("legacy generation");
+	expect(await fs.readFile(`${demo.target}.bak`, "utf8")).toBe("deleted project");
+});
+
+it.each([
+	"Library",
+	"editor",
+])("keeps an old-spelling backup and thumbnail after a rename from the %s in a case-insensitive folder", async (flow) => {
+	ignoreCase();
+	const demo = await openDemoProject();
+	await demo.removeManagedBackup();
+	await fs.writeFile(`${demo.source}.bak`, "legacy generation");
+	await demo.useLegacyThumbnail();
+
+	expect(await demo.rename(flow)).toMatchObject({ success: true, path: demo.target });
+
+	expect(await demo.backups(demo.target)).not.toEqual([]);
+	await expect(fs.access(`${demo.target}.preview.png`)).resolves.toBeUndefined();
+	expect(await demo.library()).toEqual([{ name: "Demo", isCurrent: true, hasThumbnail: true }]);
+});
+
+it.for([
+	["case-insensitive", false],
+	["case-sensitive Windows", true],
+] as const)("cleans up an old-spelling file only when it is a different file (%s folder)", async ([
+	folder,
+	removable,
+], context) => {
+	const insensitive = folder === "case-insensitive";
+	if (insensitive) ignoreCase();
+	const demo = insensitive ? await openDemoProject() : await openCaseSensitiveDemo(context);
+	const { filesOnlyUnder } = await import("../project/renameLibraryProject");
+	const previous = `${demo.source}.bak`;
+	const next = `${demo.target}.bak`;
+	await fs.writeFile(previous, "old spelling");
+	await fs.writeFile(next, "new spelling");
+
+	expect(await filesOnlyUnder([previous], [next])).toEqual(removable ? [previous] : []);
+	expect(await filesOnlyUnder([previous], [previous])).toEqual([]);
 });
