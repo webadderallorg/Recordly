@@ -4,6 +4,7 @@ import {
 	canNameMicrophone,
 	findMicrophoneName,
 	loadMicrophoneNames,
+	suggestMicrophoneName,
 	updateMicrophoneName,
 } from "./microphoneNames";
 
@@ -17,24 +18,37 @@ const restarted = "http://127.0.0.1:4321";
 const names = updateMicrophoneName(phone, inputs, [], origin, "  Clip mic  ");
 
 it("stores a trimmed display name and leaves other inputs alone", () => {
-	expect(findMicrophoneName(phone, inputs, names, origin)?.name).toBe("Clip mic");
-	expect(findMicrophoneName(laptop, inputs, names, origin)).toBeUndefined();
-	expect(
-		findMicrophoneName({ ...phone, label: "New OS name" }, inputs, names, origin)?.name,
-	).toBe("Clip mic");
+	expect(findMicrophoneName(phone, names)?.name).toBe("Clip mic");
+	expect(findMicrophoneName(laptop, names)).toBeUndefined();
+	expect(findMicrophoneName({ ...phone, label: "New OS name" }, names)?.name).toBe("Clip mic");
 });
 
-it("can edit or clear the same preference after a change of renderer origin", () => {
+it("never displays or clears a disconnected microphone’s alias based on a label", () => {
+	const replacement = { ...phone, deviceId: "another-microphone" };
+	const available = [replacement, laptop];
+	expect(findMicrophoneName(replacement, names)).toBeUndefined();
+	for (const clear of ["   ", replacement.label]) {
+		expect(updateMicrophoneName(replacement, available, names, restarted, clear)).toEqual(
+			names,
+		);
+	}
+	const edited = updateMicrophoneName(replacement, available, names, restarted, "Wireless");
+	expect(findMicrophoneName(replacement, edited)?.name).toBe("Wireless");
+	expect(findMicrophoneName(phone, edited)?.name).toBe("Clip mic");
+	expect(updateMicrophoneName(replacement, available, edited, restarted, "")).toEqual(names);
+});
+
+it("offers a cross-origin name only as a draft until the user saves it", () => {
 	const returning = { ...phone, deviceId: "new-salted-id" };
 	const available = [returning, laptop];
-	expect(findMicrophoneName(returning, available, names, origin)).toBeUndefined();
-	expect(findMicrophoneName(returning, available, names, restarted)?.name).toBe("Clip mic");
-	const edited = updateMicrophoneName(returning, available, names, restarted, "Wireless");
-	expect(edited).toHaveLength(1);
-	expect(edited[0]).toMatchObject({ deviceId: returning.deviceId, name: "Wireless" });
-	for (const clear of ["   ", returning.label]) {
-		expect(updateMicrophoneName(returning, available, names, restarted, clear)).toEqual([]);
-	}
+	expect(suggestMicrophoneName(returning, available, names, origin)).toBeUndefined();
+	const draft = suggestMicrophoneName(returning, available, names, restarted);
+	expect(draft).toBe("Clip mic");
+	expect(findMicrophoneName(returning, names)).toBeUndefined();
+	const saved = updateMicrophoneName(returning, available, names, restarted, draft ?? "");
+	expect(findMicrophoneName(returning, saved)?.name).toBe("Clip mic");
+	const again = { ...phone, deviceId: "another-salted-id" };
+	expect(suggestMicrophoneName(again, [again], saved, "http://127.0.0.1:5678")).toBe("Clip mic");
 });
 
 it("uses distinct IDs for identical labels and declines ambiguous reconnections", () => {
@@ -42,11 +56,11 @@ it("uses distinct IDs for identical labels and declines ambiguous reconnections"
 	const both = [phone, second];
 	const firstNamed = updateMicrophoneName(phone, both, [], origin, "Left");
 	const bothNamed = updateMicrophoneName(second, both, firstNamed, origin, "Right");
-	expect(findMicrophoneName(second, both, bothNamed, origin)?.name).toBe("Right");
+	expect(findMicrophoneName(second, bothNamed)?.name).toBe("Right");
 	const returning = { ...phone, deviceId: "new-id" };
-	expect(findMicrophoneName(returning, [returning], firstNamed, restarted)).toBeUndefined();
-	expect(findMicrophoneName(returning, [second, returning], names, restarted)).toBeUndefined();
-	expect(findMicrophoneName(returning, [returning], bothNamed, restarted)).toBeUndefined();
+	expect(suggestMicrophoneName(returning, [returning], firstNamed, restarted)).toBeUndefined();
+	expect(suggestMicrophoneName(returning, [second, returning], names, restarted)).toBeUndefined();
+	expect(suggestMicrophoneName(returning, [returning], bothNamed, restarted)).toBeUndefined();
 });
 
 it("does not name system routes or inputs without a device label", () => {

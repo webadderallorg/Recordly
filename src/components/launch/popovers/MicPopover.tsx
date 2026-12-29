@@ -8,6 +8,7 @@ import {
 	findMicrophoneName,
 	loadMicrophoneNames,
 	MICROPHONE_NAMES_KEY,
+	suggestMicrophoneName,
 	updateMicrophoneName,
 } from "@/lib/microphoneNames";
 import styles from "../LaunchWindow.module.css";
@@ -44,11 +45,13 @@ export function MicPopover({
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
 	const [names, setNames] = useState(loadMicrophoneNames);
-	async function rename(device: DeviceOption, currentName: string) {
+	async function rename(device: DeviceOption, currentName?: string) {
 		try {
 			const value = await window.electronAPI.openMicrophoneNameDialog(
 				device.label,
-				currentName,
+				currentName ??
+					suggestMicrophoneName(device, devices, names, window.location.origin) ??
+					"",
 			);
 			if (value === null) return;
 			const next = updateMicrophoneName(
@@ -131,21 +134,14 @@ export function MicPopover({
 				</div>
 			)}
 			{devices.map((device) => {
-				const name = findMicrophoneName(
-					device,
-					devices,
-					names,
-					window.location.origin,
-				)?.name;
+				const name = findMicrophoneName(device, names)?.name;
 				return (
 					<MicDeviceRow
 						key={device.deviceId}
 						device={device}
 						customName={name}
 						onRename={
-							canNameMicrophone(device)
-								? () => void rename(device, name ?? "")
-								: undefined
+							canNameMicrophone(device) ? () => void rename(device, name) : undefined
 						}
 						selected={
 							microphoneEnabled &&

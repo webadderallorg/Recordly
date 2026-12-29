@@ -29,26 +29,34 @@ export function loadMicrophoneNames(): MicrophoneName[] {
 	);
 }
 
-export function findMicrophoneName(
+export function findMicrophoneName(input: Input, names: MicrophoneName[]) {
+	if (!canNameMicrophone(input)) return;
+	return names.find((entry) => entry.deviceId === input.deviceId);
+}
+
+// Chromium can assign new device IDs when the renderer port changes. A label
+// match is only a draft for the rename dialog, never a device identity.
+export function suggestMicrophoneName(
 	input: Input,
 	inputs: Input[],
 	names: MicrophoneName[],
 	origin: string,
 ) {
 	if (!canNameMicrophone(input)) return;
-	const exact = names.find((entry) => entry.deviceId === input.deviceId);
-	if (exact) return exact;
-	// The packaged renderer can start on a new port. Chromium scopes device IDs to its origin.
+	if (inputs.filter((other) => other.label === input.label).length !== 1) return;
 	const matches = names.filter((entry) => entry.label === input.label);
-	const [match] = matches;
+	const [first] = matches;
 	if (
-		matches.length === 1 &&
-		match.uniqueLabel &&
-		match.origin !== origin &&
-		inputs.filter((other) => other.label === input.label).length === 1 &&
-		!inputs.some((other) => other.deviceId === match.deviceId)
+		first &&
+		matches.every(
+			(entry) =>
+				entry.uniqueLabel &&
+				entry.origin !== origin &&
+				entry.name === first.name &&
+				!inputs.some((other) => other.deviceId === entry.deviceId),
+		)
 	)
-		return match;
+		return first.name;
 }
 
 export function updateMicrophoneName(
@@ -58,7 +66,7 @@ export function updateMicrophoneName(
 	origin: string,
 	value: string,
 ): MicrophoneName[] {
-	const previous = findMicrophoneName(input, inputs, names, origin);
+	const previous = findMicrophoneName(input, names);
 	const next = names.filter((entry) => entry !== previous);
 	const name = value.trim();
 	if (canNameMicrophone(input) && name && name !== input.label) {
