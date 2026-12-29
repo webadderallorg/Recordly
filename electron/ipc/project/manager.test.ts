@@ -1026,6 +1026,17 @@ describe("local media path policy", () => {
 		expect(await findThumbnail()).toBe(legacy);
 	});
 
+	// Rename intentionally returns before WebP cleanup. Its lock retries can still
+	// create a directory after the orphan sweep and race removal of the test root.
+	async function trackThumbnailCleanup() {
+		const cleanup = vi.spyOn(await import("./thumbnailOwnership"), "removeThumbnail");
+		return async () => {
+			const tasks = cleanup.mock.results.map((result) => result.value);
+			cleanup.mockRestore();
+			await Promise.allSettled(tasks);
+		};
+	}
+
 	it.each([
 		"managed PNG",
 		"legacy PNG",
@@ -1051,13 +1062,18 @@ describe("local media path policy", () => {
 			`data:image/webp;base64,${webpThumbnail().toString("base64")}`,
 		);
 
-		await renameLibraryProject(
-			source,
-			"Renamed",
-			[source],
-			() => [],
-			manager.getProjectThumbnailPaths,
-		);
+		const waitForCleanup = await trackThumbnailCleanup();
+		try {
+			await renameLibraryProject(
+				source,
+				"Renamed",
+				[source],
+				() => [],
+				manager.getProjectThumbnailPaths,
+			);
+		} finally {
+			await waitForCleanup();
+		}
 		expect((await manager.buildProjectLibraryEntry(target, projects))?.thumbnailPath).toBe(
 			await manager.getProjectThumbnailPath(target),
 		);
@@ -1084,6 +1100,7 @@ describe("local media path policy", () => {
 		await manager.saveProjectThumbnail(source, data);
 		const unlockSource = await lock(sourceWebp, { realpath: false });
 		const unlockTarget = await lock(targetWebp, { realpath: false });
+		const waitForCleanup = await trackThumbnailCleanup();
 		try {
 			await expect(
 				renameLibraryProject(
@@ -1103,6 +1120,7 @@ describe("local media path policy", () => {
 		} finally {
 			await unlockTarget();
 			await unlockSource();
+			await waitForCleanup();
 		}
 		await manager.pruneOrphanProjectThumbnails();
 		await expect(fs.stat(sourceWebp + ".owner")).rejects.toMatchObject({ code: "ENOENT" });
