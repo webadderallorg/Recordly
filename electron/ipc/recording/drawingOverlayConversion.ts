@@ -78,8 +78,8 @@ export function convertOverlayStrokes(
 		// The page only appends strokes and points, even on undo. Index the
 		// original arrays before filtering or resampling so old points stay put
 		// when the captured window moves or resizes between snapshots.
-		const projected = (history[index] ??= projectBrush(stroke, context));
-		const { points, width, paddingX, paddingY } = projected;
+		history[index] ??= projectBrush(stroke, context);
+		const { points, width, paddingX, paddingY } = history[index];
 		for (let i = points.length; i < stroke.points.length; i++) {
 			const [x, y] = stroke.points[i];
 			const { cx, cy } = normalizePoint({ x: displayOrigin.x + x, y: displayOrigin.y + y });
