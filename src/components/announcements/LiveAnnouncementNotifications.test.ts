@@ -18,7 +18,10 @@ vi.mock("react", async (original) => {
 	let session: { current: unknown };
 	return {
 		...react,
-		useRef: (initial: unknown) => (session ??= { current: initial }),
+		useRef: (initial: unknown) => {
+			session ??= { current: initial };
+			return session;
+		},
 		useSyncExternalStore: (_: unknown, snapshot: () => boolean) => snapshot(),
 		useEffect: (run: () => void) => run(),
 	};
