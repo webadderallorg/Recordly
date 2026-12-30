@@ -20,26 +20,36 @@ import { parseWindowId } from "../utils";
 import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 
 const execFileAsync = promisify(execFile);
-let pendingMacWindowSources: Promise<NativeMacWindowSource[]> | undefined;
+let pendingMacWindowSources: Promise<NativeMacWindowSource[] | null> | undefined;
 
-export async function getNativeMacWindowSources(options?: { maxAgeMs?: number }) {
+export async function getNativeMacWindowSources(options?: {
+	maxAgeMs?: number;
+	requireFresh?: boolean;
+}) {
 	if (process.platform !== "darwin") {
 		return [] as NativeMacWindowSource[];
 	}
 
 	const maxAgeMs = options?.maxAgeMs ?? 5000;
 	const now = Date.now();
-	if (cachedNativeMacWindowSources && now - cachedNativeMacWindowSourcesAtMs < maxAgeMs) {
+	if (
+		!options?.requireFresh &&
+		cachedNativeMacWindowSources &&
+		now - cachedNativeMacWindowSourcesAtMs < maxAgeMs
+	) {
 		return cachedNativeMacWindowSources;
 	}
 
 	pendingMacWindowSources ??= loadMacWindowSources().finally(() => {
 		pendingMacWindowSources = undefined;
 	});
-	return pendingMacWindowSources;
+	// Share the helper request, never the caller's fallback policy. A picker can
+	// show cached windows after failure, but drawings permanently cache their projection.
+	const entries = await pendingMacWindowSources;
+	return entries ?? (options?.requireFresh ? [] : (cachedNativeMacWindowSources ?? []));
 }
 
-async function loadMacWindowSources(): Promise<NativeMacWindowSource[]> {
+async function loadMacWindowSources(): Promise<NativeMacWindowSource[] | null> {
 	try {
 		const binaryPath = await ensureNativeWindowListBinary();
 		const { stdout } = await execFileAsync(binaryPath, [], {
@@ -65,7 +75,7 @@ async function loadMacWindowSources(): Promise<NativeMacWindowSource[]> {
 		setCachedNativeMacWindowSourcesAtMs(Date.now());
 		return entries;
 	} catch {
-		return cachedNativeMacWindowSources ?? [];
+		return null;
 	}
 }
 
@@ -112,7 +122,7 @@ export async function getNativeMacWindowsFrontToBack(options?: {
 }
 
 export function getWindowBoundsFromNativeSource(
-	source?: NativeMacWindowSource | null,
+	source?: NativeMacWindowSource | WindowBounds | null,
 ): WindowBounds | null {
 	if (!source) {
 		return null;
@@ -139,14 +149,20 @@ export function getWindowBoundsFromNativeSource(
 	return { x, y, width, height };
 }
 
-export async function resolveMacWindowBounds(source: SelectedSource): Promise<WindowBounds | null> {
+export async function resolveMacWindowBounds(
+	source: SelectedSource,
+	options?: { requireFresh?: boolean },
+): Promise<WindowBounds | null> {
 	const windowId = parseWindowId(source.id);
 	if (!windowId) {
 		return null;
 	}
 
 	try {
-		const nativeSources = await getNativeMacWindowSources({ maxAgeMs: 250 });
+		const nativeSources = await getNativeMacWindowSources({
+			maxAgeMs: 250,
+			requireFresh: options?.requireFresh,
+		});
 		const matchedSource = nativeSources.find((entry) => parseWindowId(entry.id) === windowId);
 		return getWindowBoundsFromNativeSource(matchedSource);
 	} catch {
@@ -238,14 +254,26 @@ async function refreshSelectedWindowBounds(
 	let bounds: TrackedWindowBounds | null = null;
 
 	if (process.platform === "darwin") {
-		bounds = await resolveMacWindowBounds(source);
+		bounds = await resolveMacWindowBounds(source, { requireFresh: Boolean(onBoundsReady) });
 	} else if (process.platform === "win32") {
-		bounds = await resolveWindowsWindowBounds(source);
+		// The legacy title fallback cannot verify that a drawing belongs to this window.
+		if (!onBoundsReady || parseWindowId(source.id)) {
+			bounds = await resolveWindowsWindowBounds(source);
+		}
 	} else if (process.platform === "linux") {
 		bounds = await resolveLinuxWindowBounds(source);
 	}
 
 	if (windowBoundsCaptureInterval === captureInterval && selectedSource?.id === source.id) {
+		// Legacy Windows helpers may return partial geometry. Never publish it
+		// to the active board or recover closed boards through invalid coordinates.
+		if (
+			bounds &&
+			(!getWindowBoundsFromNativeSource(bounds) ||
+				(bounds.physicalOrigin &&
+					![bounds.physicalOrigin.x, bounds.physicalOrigin.y].every(Number.isFinite)))
+		)
+			bounds = null;
 		setSelectedWindowBounds(bounds);
 		if (bounds) onBoundsReady?.();
 	}
