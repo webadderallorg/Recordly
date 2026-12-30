@@ -616,6 +616,12 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 						disabled: !onAnnotationAdded,
 					},
 					{
+						id: "add-shortcut",
+						label: t("timeline.addShortcut", "Add shortcut"),
+						run: () => handleAddAnnotation(0, "shortcut"),
+						disabled: !onAnnotationAdded,
+					},
+					{
 						id: "fit-timeline",
 						label: t("timeline.zoom.fit", "Fit Timeline"),
 						run: () => setZoomPosition(0),

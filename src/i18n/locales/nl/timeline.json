@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Sneltoets toevoegen",
+	"importShortcuts": "Opgenomen sneltoetsen toevoegen",
+	"shortcuts": "Sneltoetsen",
 	"zoom": {
 		"selectedOne": "1 zoom geselecteerd",
 		"selectedCount": "{{count}} zooms geselecteerd",

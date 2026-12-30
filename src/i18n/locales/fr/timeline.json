@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Ajouter un raccourci",
+	"importShortcuts": "Ajouter les raccourcis enregistrés",
+	"shortcuts": "Raccourcis",
 	"zoom": {
 		"selectedOne": "1 zoom sélectionné",
 		"selectedCount": "{{count}} zooms sélectionnés",

@@ -1,6 +1,16 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RECORD_SHORTCUTS_SETTING } from "../../../src/shared/recordingShortcuts";
+import { readAppSettingsStoreWithStatus } from "../../appSettingsStore";
+import { startInteractionCapture } from "../cursor/interaction";
+import { startNativeCursorMonitor } from "../cursor/monitor";
+
+vi.mock("../../appSettingsStore", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../appSettingsStore")>()),
+	readAppSettingsStoreWithStatus: vi.fn(() => ({ success: true, store: {} })),
+}));
+
 const mocks = vi.hoisted(() => ({
 	handlers: new Map<string, (...args: unknown[]) => unknown>(),
 	listeners: new Map<string, (...args: unknown[]) => unknown>(),
@@ -304,6 +314,25 @@ describe("recording IPC composition", () => {
 			error: expect.stringContaining("Untrusted"),
 		});
 		expect(mocks.acquire).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[{ success: true, store: {} }, true],
+		[{ success: true, store: { [RECORD_SHORTCUTS_SETTING]: false } }, false],
+		[{ success: true, store: { [RECORD_SHORTCUTS_SETTING]: true } }, true],
+		[{ success: true, store: { [RECORD_SHORTCUTS_SETTING]: "false" } }, false],
+		[{ success: false }, false],
+	] as const)("respects shortcut preferences when recording starts (%j)", (settings, enabled) => {
+		vi.mocked(readAppSettingsStoreWithStatus).mockReturnValueOnce(settings);
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		invoke("set-recording-state", event, true);
+		try {
+			expect(startNativeCursorMonitor).toHaveBeenLastCalledWith(enabled);
+			expect(startInteractionCapture).toHaveBeenLastCalledWith(enabled);
+		} finally {
+			invoke("set-recording-state", event, false);
+		}
 	});
 
 	it("uses live source state and preserves cursor cleanup and broadcasts", () => {

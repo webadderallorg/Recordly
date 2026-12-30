@@ -560,6 +560,8 @@
 		"marketingConsent": "通过电子邮件向我发送 Recordly 的最新动态、促销和优惠。"
 	},
 	"application": {
+		"captureCommands": "录制快捷键和导航键",
+		"commandsHint": "录制期间保存各个应用中使用的快捷键以及 Esc、Enter、Tab 和方向键等按键。需要事先授予访问权限。不会保存输入的文本。",
 		"restart": "请重启 Recordly 以加载应用程序偏好设置。",
 		"updateFailed": "无法更新应用程序偏好设置。请重试。",
 		"loading": "正在加载应用程序偏好设置…",

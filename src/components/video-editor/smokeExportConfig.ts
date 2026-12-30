@@ -6,7 +6,7 @@ import {
 	type ExportQuality,
 	type ExportRenderBackend,
 	isValidMp4FrameRate,
-} from "@/lib/exporter/types";
+} from "../../lib/exporter/types";
 
 export type SmokeExportConfig = {
 	enabled: boolean;
@@ -52,14 +52,14 @@ function parseSmokeExportNonNegativeNumber(value: string | null): number | undef
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
-function parseSmokeExportQuality(value: string | null): ExportQuality | undefined {
+export function parseSmokeExportQuality(value: string | null): ExportQuality | undefined {
 	if (value === "medium" || value === "good" || value === "high" || value === "source") {
 		return value;
 	}
 	return undefined;
 }
 
-function parseSmokeExportFps(value: string | null): ExportMp4FrameRate | undefined {
+export function parseSmokeExportFps(value: string | null): ExportMp4FrameRate | undefined {
 	if (value === null) return undefined;
 	const parsed = Number.parseInt(value, 10);
 	return isValidMp4FrameRate(parsed) ? parsed : undefined;

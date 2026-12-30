@@ -69,6 +69,24 @@ function blurAnnotation(overrides: Partial<AnnotationRegion> = {}): AnnotationRe
 	};
 }
 
+it("preloads the keyboard face for shortcut-only exports", async () => {
+	const { preloadAnnotationAssets } = await import("./annotationRenderer");
+	const load = vi.fn().mockResolvedValue([]);
+	vi.stubGlobal("document", { fonts: { load } });
+	try {
+		await preloadAnnotationAssets([
+			blurAnnotation({ type: "shortcut", shortcutStyle: "flat" }),
+		]);
+		expect(load).not.toHaveBeenCalled();
+		await preloadAnnotationAssets([
+			blurAnnotation({ type: "shortcut", content: "Caps Lock On" }),
+		]);
+		expect(load).toHaveBeenCalledWith('500 16px "Webadderall Sans"');
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
 describe("blur annotation sampling at canvas edges", () => {
 	let renderAnnotations: typeof import("./annotationRenderer").renderAnnotations;
 	let scratch: CanvasStub[];
@@ -265,4 +283,34 @@ describe("blur annotation sampling at canvas edges", () => {
 		expect(appliedFilter).toBe("blur(20px)");
 		expect(target.context.restore).toHaveBeenCalledTimes(1);
 	});
+});
+
+it("keeps shortcut labels upright in screen space when the recording tilts", async () => {
+	const caps = await import("@/components/video-editor/annotations/ShortcutCaps");
+	const draw = vi.spyOn(caps, "drawShortcut").mockResolvedValue(undefined);
+	try {
+		const { renderAnnotations } = await import("./annotationRenderer");
+		const target = new CanvasStub();
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation({ type: "shortcut", content: "Ctrl+C" })],
+			100,
+			100,
+			500,
+			1,
+			undefined,
+			{ scale: 1, x: 15, y: -10, tilt: [1, 0, 0.5, 1, -25, 0] },
+		);
+		expect(target.context.transform).not.toHaveBeenCalled();
+		expect(draw).toHaveBeenCalledWith(
+			target.context,
+			expect.objectContaining({ type: "shortcut" }),
+			50,
+			50,
+			10,
+			10,
+		);
+	} finally {
+		draw.mockRestore();
+	}
 });

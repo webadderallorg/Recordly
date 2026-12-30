@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Phím tắt",
+		"keycapStyle": "Kiểu phím",
+		"keyboard": "Bàn phím",
+		"flat": "Phẳng",
+		"raised": "Nổi",
+		"deleteShortcut": "Xóa phím tắt",
 		"settings": "Cài đặt chú thích",
 		"active": "Đang bật",
 		"text": "Văn bản",

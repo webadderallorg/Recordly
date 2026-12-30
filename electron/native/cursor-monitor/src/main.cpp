@@ -146,7 +146,20 @@ int main(int argc, char* argv[]) {
 
     std::string lastType;
 
+    wchar_t capture[2]{};
+    const bool shortcuts = GetEnvironmentVariableW(L"RECORDLY_CAPTURE_CAPS_LOCK", capture, 2) == 1 && capture[0] == L'1';
+    bool capsLockOn = shortcuts && (GetKeyState(VK_CAPITAL) & 1);
     while (g_running.load()) {
+        if (shortcuts) {
+            // Refresh the thread input state before reading the toggle bit.
+            MSG msg{};
+            PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+            const bool enabled = (GetKeyState(VK_CAPITAL) & 1) != 0;
+            if (enabled != capsLockOn) {
+                capsLockOn = enabled;
+                std::cout << (enabled ? "COMMAND:CapsLockOn" : "COMMAND:CapsLockOff") << std::endl;
+            }
+        }
         CURSORINFO ci = {};
         ci.cbSize = sizeof(ci);
 

@@ -147,6 +147,10 @@ export interface CursorTelemetryPoint {
 	/** Compositor visibility transition. Missing values retain the current state. */
 	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
+	shortcut?: Pick<
+		import("../../src/shared/recordingShortcuts").ShortcutMarker,
+		"command" | "primary"
+	>;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;
@@ -175,7 +179,7 @@ export type NativeMacWindowSource = {
 	ownerPid?: number;
 };
 
-export type HookEventName = "mousedown" | "mouseup" | "mousemove" | "keydown" | "keyup";
+export type HookEventName = "keydown" | "keyup" | "mousedown" | "mouseup" | "mousemove";
 
 export type HookMouseEvent = {
 	button?: number;
@@ -194,22 +198,20 @@ export type HookMouseEvent = {
 	};
 };
 
-export type HookEventListener = (event: HookMouseEvent) => void;
-
-export type HookKeyboardEventListener = () => void;
+export type HookEventListener = (
+	event: HookMouseEvent & {
+		ctrlKey?: boolean;
+		altKey?: boolean;
+		metaKey?: boolean;
+		shiftKey?: boolean;
+		keycode?: number;
+	},
+) => void;
 
 export type UiohookLike = {
-	// The hook is a single native emitter serving both mouse and keyboard
-	// events, so the listener is typed as accepting the union of both payloads.
-	on: (eventName: HookEventName, listener: HookEventListener | HookKeyboardEventListener) => void;
-	off?: (
-		eventName: HookEventName,
-		listener: HookEventListener | HookKeyboardEventListener,
-	) => void;
-	removeListener?: (
-		eventName: HookEventName,
-		listener: HookEventListener | HookKeyboardEventListener,
-	) => void;
+	on: (eventName: HookEventName, listener: HookEventListener) => void;
+	off?: (eventName: HookEventName, listener: HookEventListener) => void;
+	removeListener?: (eventName: HookEventName, listener: HookEventListener) => void;
 	start: () => void;
 	stop?: () => void;
 };

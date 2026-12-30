@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Sneltoets",
+		"keycapStyle": "Toetsstijl",
+		"keyboard": "Toetsenbord",
+		"flat": "Plat",
+		"raised": "Verhoogd",
+		"deleteShortcut": "Sneltoets verwijderen",
 		"settings": "Annotatie-instellingen",
 		"active": "Actief",
 		"text": "Tekst",

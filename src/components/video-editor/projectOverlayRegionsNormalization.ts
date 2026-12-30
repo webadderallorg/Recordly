@@ -1,10 +1,14 @@
 import { readAnnotations } from "./annotations/model";
+import { upgradeShortcutDefaults } from "./annotations/shortcuts";
 import type { ProjectEditorState } from "./projectPersistenceTypes";
 import { clamp, isFiniteNumber } from "./projectPersistenceUtils";
 import type { AudioRegion } from "./types";
 
 export function normalizeProjectOverlayRegions(editor: Partial<ProjectEditorState>) {
-	const normalizedAnnotationRegions = readAnnotations(editor.annotationRegions);
+	const normalizedAnnotationRegions = upgradeShortcutDefaults(
+		readAnnotations(editor.annotationRegions),
+		Array.isArray(editor.clipRegions) ? editor.clipRegions : [],
+	);
 	const normalizedAudioRegions: AudioRegion[] = Array.isArray(
 		(editor as Partial<ProjectEditorState>).audioRegions,
 	)

@@ -60,6 +60,7 @@ import {
 import { getScreen } from "../utils";
 import {
 	captureRecordingZoomMarker,
+	captureShortcut,
 	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
@@ -740,5 +741,68 @@ it.each([
 		clearActiveCursorTelemetry();
 		setPendingCursorSamples([]);
 		setPendingTypingSamples([]);
+	}
+});
+
+it("retains only recognized commands during active unpaused recording", () => {
+	clearActiveCursorTelemetry();
+	resetCursorCaptureClock();
+	try {
+		setIsCursorCaptureActive(false);
+		captureShortcut("paste", "Cmd");
+		setIsCursorCaptureActive(true);
+		setCursorCaptureStartTimeMs(Date.now() - 1000);
+		captureShortcut("a", "Cmd");
+		captureShortcut("constructor", "Ctrl");
+		captureShortcut("copy", "Cmd");
+		captureShortcut("copy", "Cmd");
+		captureShortcut("Escape", "Cmd");
+		captureShortcut("Enter", "Ctrl");
+		captureShortcut("Space", "Ctrl");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOn", "Ctrl");
+		pauseCursorCapture(Date.now());
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("Tab", "Cmd");
+		captureShortcut("print", "Cmd");
+		const items = normalizeCursorTelemetrySamples(snapshotBrowserCursor());
+		expect(items.map((p) => p.shortcut)).toEqual([
+			{ command: "copy", primary: "Cmd" },
+			{ command: "Escape", primary: "None" },
+			{ command: "Enter", primary: "None" },
+			{ command: "CapsLockOff", primary: "None" },
+			{ command: "CapsLockOn", primary: "None" },
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		clearActiveCursorTelemetry();
+		resetCursorCaptureClock();
+	}
+});
+
+it("keeps command labels out of coarse typing activity when both are enabled", async () => {
+	writeFile.mockReset();
+	clearActiveCursorTelemetry();
+	resetCursorCaptureClock();
+	setIsCursorCaptureActive(true, true);
+	setCursorCaptureStartTimeMs(Date.now() - 1000);
+	const point = { timeMs: 1000, cx: 0.3, cy: 0.6 };
+	setActiveTypingSamples([point]);
+	try {
+		captureShortcut("copy", "Ctrl");
+		const sealed = snapshotBrowserCursor();
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		await persistCursorSnapshot("/tmp/combined.mp4", sealed);
+		expect(JSON.parse(writeFile.mock.calls[0][1]).samples).toMatchObject([
+			{ shortcut: { command: "copy", primary: "Ctrl" } },
+		]);
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toEqual([point]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		resetCursorCaptureClock();
 	}
 });

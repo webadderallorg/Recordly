@@ -1,7 +1,15 @@
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { createInterface } from "node:readline";
+import {
+	commands,
+	navigationKeys,
+	type RecordedCommand,
+} from "../../../src/shared/recordingShortcuts";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
+import { getPrebundledNativeHelperPath } from "../paths/binaries";
 import { hasX11Display, isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
@@ -17,6 +25,7 @@ import {
 } from "../state";
 import type {
 	CursorInteractionType,
+	HookEventListener,
 	HookMouseEvent,
 	UiohookLike,
 	UiohookModuleNamespace,
@@ -26,6 +35,7 @@ import {
 	startLinuxWaylandPointerCapture,
 } from "./linuxWaylandPointer";
 import {
+	captureShortcut,
 	getCursorCaptureElapsedMs,
 	getCursorScreenPoint,
 	getHookCursorScreenPoint,
@@ -288,7 +298,103 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	);
 }
 
-export async function startInteractionCapture() {
+function watchX11Layout(apply: (layout: string | null) => void) {
+	const helper = getPrebundledNativeHelperPath("recordly-x11-shortcut-layout");
+	const child = spawn(helper, [], { stdio: ["pipe", "pipe", "ignore"] });
+	const lines = createInterface({ input: child.stdout });
+	lines.on("line", apply);
+	let stopped = false;
+	child.once("error", (error) => console.warn("X11 shortcut layout unavailable:", error));
+	child.once("close", () => {
+		if (!stopped) apply(null);
+	});
+	return () => {
+		stopped = true;
+		lines.close();
+		child.stdin.end();
+	};
+}
+
+// uiohook reports the physical key, not the XKB lock state. Never infer
+// the state from press parity (recording can start with Caps Lock on).
+function readX11CapsLock(onState: (enabled: boolean) => void) {
+	const owner = interactionCaptureCleanup;
+	execFile("/usr/bin/xset", ["q"], { timeout: 500, encoding: "utf8" }, (error, stdout) => {
+		if (error || !owner || owner !== interactionCaptureCleanup) return;
+		const state = /Caps Lock:\s+(on|off)\b/i.exec(stdout)?.[1].toLowerCase();
+		if (state) onState(state === "on");
+	});
+}
+
+// Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
+// represent AltGr text entry on international keyboards.
+export function createCommandListener(keys: Record<string, number>, watchLayout = false) {
+	const plain = new Map<number, RecordedCommand>();
+	const shifted = new Map<number, RecordedCommand>();
+	const standalone = new Map<number, RecordedCommand>();
+	for (const key of navigationKeys) {
+		const code = keys?.[key];
+		if (typeof code === "number") standalone.set(code, key);
+	}
+	if (typeof keys?.NumpadEnter === "number") standalone.set(keys.NumpadEnter, "Enter");
+	function mapCommands(letters: Record<string, number>) {
+		plain.clear();
+		shifted.clear();
+		for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
+			const chord = commands[name];
+			const code = letters?.[chord.slice(-1)];
+			if (typeof code === "number")
+				(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
+		}
+	}
+	// Windows uiohook converts virtual keys to its named codes. X11 reports
+	// physical positions, so replace the US mapping with the server keymap.
+	if (!watchLayout) mapCommands(keys);
+	function applyX11Layout(layout: string | null) {
+		// Older development builds may not have the Linux helper yet.
+		if (layout === null) return mapCommands(keys);
+		if (!/^[a-z-]{96}$/.test(layout)) return;
+		const letters: Record<string, number> = {};
+		for (let i = 0; i < layout.length; i++) {
+			if (layout[i] !== "-") letters[layout[i].toUpperCase()] = i + 1;
+		}
+		mapCommands(Object.keys(letters).length ? letters : keys);
+	}
+	let capsQuery = 0;
+	let lastCapsState: boolean | undefined;
+	const held = new Set<number>();
+	const keyup: HookEventListener = ({ keycode }) => {
+		if (keycode) held.delete(keycode);
+	};
+	const keydown: HookEventListener = (event) => {
+		if (!event.keycode || !isCursorCaptureActive || held.has(event.keycode)) return;
+		if (process.platform === "linux" && event.keycode === keys?.CapsLock) {
+			held.add(event.keycode);
+			const query = ++capsQuery;
+			if (isCursorCapturePaused()) {
+				lastCapsState = undefined;
+				return;
+			}
+			readX11CapsLock((enabled) => {
+				if (query !== capsQuery || lastCapsState === enabled) return;
+				lastCapsState = enabled;
+				captureShortcut(enabled ? "CapsLockOn" : "CapsLockOff", "Ctrl");
+			});
+			return;
+		}
+		if (event.altKey || event.metaKey || isCursorCapturePaused()) return;
+		if (!event.ctrlKey && event.shiftKey) return;
+		const modified = event.shiftKey ? shifted : plain;
+		const command = (event.ctrlKey ? modified : standalone).get(event.keycode);
+		if (command) {
+			held.add(event.keycode);
+			captureShortcut(command, "Ctrl");
+		}
+	};
+	return { keydown, keyup, applyX11Layout };
+}
+
+export async function startInteractionCapture(shortcuts = false) {
 	if (!isCursorCaptureActive) {
 		return;
 	}
@@ -385,14 +491,25 @@ export async function startInteractionCapture() {
 			});
 		};
 
-		const onKeyDown = createTypingActivityListener();
+		const onCommand = shortcuts
+			? createCommandListener(
+					nodeRequire("uiohook-napi").UiohookKey,
+					process.platform === "linux",
+				)
+			: undefined;
+		if (onCommand) {
+			hook.on("keydown", onCommand.keydown);
+			hook.on("keyup", onCommand.keyup);
+		}
+		const onTypingActivity = createTypingActivityListener();
 		let closed = false;
 		// Attach only after explicit consent. A delayed preference read cannot
 		// subscribe after this recording has been stopped or replaced.
 		void recordingPreferencesStore
 			.read()
 			.then((prefs) => {
-				if (!closed && prefs.typingActivityEnabled === true) hook.on("keydown", onKeyDown);
+				if (!closed && prefs.typingActivityEnabled === true)
+					hook.on("keydown", onTypingActivity);
 			})
 			.catch(() => console.warn("Typing activity is unavailable."));
 		hook.on("mousedown", onMouseDown);
@@ -400,20 +517,31 @@ export async function startInteractionCapture() {
 		if (process.platform === "linux") {
 			hook.on("mousemove", onMouseMove);
 		}
+
+		let stopLayout: (() => void) | undefined;
 		setInteractionCaptureCleanup(() => {
 			closed = true;
+			stopLayout?.();
 			try {
 				if (typeof hook.off === "function") {
+					if (onCommand) {
+						hook.off("keydown", onCommand.keydown);
+						hook.off("keyup", onCommand.keyup);
+					}
 					hook.off("mousedown", onMouseDown);
 					hook.off("mouseup", onMouseUp);
-					hook.off("keydown", onKeyDown);
+					hook.off("keydown", onTypingActivity);
 					if (process.platform === "linux") {
 						hook.off("mousemove", onMouseMove);
 					}
 				} else if (typeof hook.removeListener === "function") {
+					if (onCommand) {
+						hook.removeListener("keydown", onCommand.keydown);
+						hook.removeListener("keyup", onCommand.keyup);
+					}
 					hook.removeListener("mousedown", onMouseDown);
 					hook.removeListener("mouseup", onMouseUp);
-					hook.removeListener("keydown", onKeyDown);
+					hook.removeListener("keydown", onTypingActivity);
 					if (process.platform === "linux") {
 						hook.removeListener("mousemove", onMouseMove);
 					}
@@ -432,6 +560,9 @@ export async function startInteractionCapture() {
 		});
 
 		hook.start();
+		if (onCommand && process.platform === "linux") {
+			stopLayout = watchX11Layout(onCommand.applyX11Layout);
+		}
 	} catch (error) {
 		if (!hasLoggedInteractionHookFailure) {
 			setHasLoggedInteractionHookFailure(true);

@@ -245,6 +245,7 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		nativeCaptureUnavailableSession: sessionNativeCaptureUnavailable,
 		onOpenNativeCaptureUnavailableModal: openNativeCaptureUnavailable,
 		onAnnotationContentChange: annotationCommands.handleAnnotationContentChange,
+		onShortcutStyleChange: annotationCommands.handleShortcutStyleChange,
 		onAnnotationTypeChange: annotationCommands.handleAnnotationTypeChange,
 		onAnnotationStyleChange: annotationCommands.handleAnnotationStyleChange,
 		onAnnotationFigureDataChange: annotationCommands.handleAnnotationFigureDataChange,

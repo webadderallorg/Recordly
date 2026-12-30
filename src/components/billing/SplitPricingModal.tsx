@@ -47,6 +47,7 @@ export function SplitPricingModal({
 	const {
 		status,
 		catalog,
+		initialPrices,
 		previewCatalog,
 		catalogLoading,
 		pricingOpen,
@@ -71,7 +72,9 @@ export function SplitPricingModal({
 		!officialRelease &&
 		(import.meta.env.VITE_DESKTOP_PRICE_PREVIEW === "true" ||
 			devCatalog?.licensePreviewUsdCents != null);
-	const displayCatalog = catalog ?? (previewOnly ? devCatalog : null);
+	// A saved catalog can fill the first frame, never verify checkout or an experiment.
+	const displayCatalog =
+		catalog ?? (officialRelease ? (initialPrices ?? null) : previewOnly ? devCatalog : null);
 	// Offer yearly only once Stripe lists it and the server will check it out at
 	// the displayed price. A public fallback catalog is for display only.
 	const offeredIntervals = getOfferedIntervals(
@@ -176,7 +179,7 @@ export function SplitPricingModal({
 						"checkout",
 						"Complete checkout in your browser, then return here. Your plan will update after payment is confirmed.",
 					)
-				: checkingPricing && !busy
+				: checkingPricing && !busy && !price
 					? t("loadingPricing", "Loading pricing…")
 					: null;
 	const defaultActionLabel =
@@ -213,7 +216,8 @@ export function SplitPricingModal({
 		onSignIn();
 	};
 	const signedOut = !user || needsSignIn;
-	const desktopReady = canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview);
+	const desktopReady =
+		Boolean(catalog) && canBuyDesktop(status?.billing, desktopLicense?.result, licensePreview);
 	const action = (
 		<Button
 			variant="primary"
@@ -305,7 +309,11 @@ export function SplitPricingModal({
 										: undefined
 						}
 						onRetryDesktop={
-							officialRelease && !signedOut && !desktopReady
+							officialRelease &&
+							!signedOut &&
+							!desktopReady &&
+							!checkingPricing &&
+							!desktopLicense?.loading
 								? async () => {
 										await Promise.all([refresh(), desktopLicense?.run("sync")]);
 									}
@@ -316,7 +324,7 @@ export function SplitPricingModal({
 						)}
 						value={interval}
 						onChange={setBillingInterval}
-						disabled={pending}
+						disabled={Boolean(busy)}
 						onPreviewDesktop={onPreviewPlan}
 					>
 						{action}
@@ -349,7 +357,7 @@ export function SplitPricingModal({
 									value={interval}
 									savings={yearlySavings}
 									onChange={setBillingInterval}
-									isDisabled={pending}
+									isDisabled={Boolean(busy)}
 								/>
 							)}
 						</div>

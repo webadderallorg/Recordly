@@ -138,10 +138,19 @@ export function registerCursorHandlers() {
 			const content = await fs.readFile(telemetryPath, "utf-8");
 			const parsed = parseJsonWithByteOrderMark<unknown>(content);
 			const samples = normalizeCursorTelemetrySamples(parsed);
-			if (samples.some((sample) => sample.interactionType === "manual-zoom")) {
+			if (
+				samples.some(
+					(sample) => sample.shortcut || sample.interactionType === "manual-zoom",
+				)
+			) {
 				return {
 					success: true,
-					samples: samples.filter((sample) => sample.interactionType !== "manual-zoom"),
+					samples: samples.filter(
+						(sample) => !sample.shortcut && sample.interactionType !== "manual-zoom",
+					),
+					shortcutMarkers: samples.flatMap(({ timeMs, shortcut }) =>
+						shortcut ? [{ timeMs, ...shortcut }] : [],
+					),
 					recordingZoomMarkers: samples
 						.filter((sample) => sample.interactionType === "manual-zoom")
 						.map(({ timeMs, cx, cy }) => ({ timeMs, cx, cy })),

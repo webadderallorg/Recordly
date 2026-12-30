@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Add shortcut",
+	"importShortcuts": "Add recorded shortcuts",
+	"shortcuts": "Shortcuts",
 	"zoom": {
 		"applyAutoZooms": "Apply auto zooms",
 		"cannotPlace": "Cannot place zoom here",

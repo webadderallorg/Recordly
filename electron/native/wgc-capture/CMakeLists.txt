@@ -32,6 +32,8 @@ target_link_libraries(wgc-capture PRIVATE
 option(BUILD_TESTING "Build the native fixed window region tests" OFF)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(wgc-bt709-bands-test tests/bt709_bands_test.cpp)
+  add_test(NAME wgc-bt709-bands COMMAND wgc-bt709-bands-test)
   add_executable(wgc-microphone-clock-test tests/microphone_clock_test.cpp)
   add_test(NAME wgc-microphone-clock COMMAND wgc-microphone-clock-test)
   add_executable(wgc-sample-write-test tests/sample_write_guard_test.cpp)

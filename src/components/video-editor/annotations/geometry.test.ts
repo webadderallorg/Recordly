@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { annotationGeometry } from "./geometry";
+import { shortcutBounds } from "./shortcuts";
 
 describe("annotation gestures in a zoomed and padded scene", () => {
 	const region = { position: { x: 5, y: 10 }, size: { width: 30, height: 40 } };
@@ -43,4 +44,24 @@ it("removes camera shear from screen movement before writing authored coordinate
 		position: { x: 5, y: 0 },
 		size: { width: 30, height: 50 },
 	});
+});
+
+it("keeps shortcuts centered below the action while zooming, panning and resizing", () => {
+	const screen = { x: 0, y: 0, width: 1000, height: 500 };
+	const region = { type: "shortcut" as const, ...shortcutBounds };
+	const camera = { scale: 2, x: -750, y: -100, tilt: [1, 0, 0.5, 1, -25, 0] as const };
+	const normal = annotationGeometry(region, screen, { scale: 1, x: 0, y: 0 }).frame;
+	const zoomed = annotationGeometry(region, screen, camera);
+	for (const frame of [normal, zoomed.frame]) {
+		expect(frame.x + frame.width / 2).toBeCloseTo(500);
+		expect(frame.y + frame.height / 2).toBeCloseTo(390);
+	}
+	expect(zoomed.frame.height).toBeLessThan(normal.height);
+	expect(zoomed.frame.height).toBeGreaterThan(normal.height * 0.65);
+	expect(zoomed.move(10, 5)).toEqual({ x: region.position.x + 1, y: region.position.y + 1 });
+	const resized = zoomed.resize("bottomRight", { width: 40, height: 20 });
+	const after = annotationGeometry({ ...region, ...resized }, screen, camera).frame;
+	expect(after.x).toBeCloseTo(zoomed.frame.x);
+	expect(after.y).toBeCloseTo(zoomed.frame.y);
+	expect(after.height).toBeCloseTo(zoomed.frame.height + 20);
 });

@@ -18,42 +18,71 @@ function untilt(dx: number, dy: number, tilt: SceneTransform["tilt"]) {
 	return { dx: (d * dx - c * dy) / det, dy: (a * dy - b * dx) / det };
 }
 
+// Shortcuts are screen overlays. Shrink around their authored center as the
+// camera zooms, with a readability floor for deep zooms.
+export function shortcutScale(zoom: number) {
+	return Math.max(0.65, 1 / Math.sqrt(Math.max(1, zoom)));
+}
+export function shortcutFrame(rect: Rect, zoom: number) {
+	const scale = shortcutScale(zoom);
+	return {
+		x: rect.x + (rect.width * (1 - scale)) / 2,
+		y: rect.y + (rect.height * (1 - scale)) / 2,
+		width: rect.width * scale,
+		height: rect.height * scale,
+	};
+}
+
 // Freeze this projection at pointer-down. Camera and motion updates during a
 // gesture must never become part of the authored coordinates.
 export function annotationGeometry(
-	region: AnnotationBounds,
+	region: AnnotationBounds & Partial<Pick<AnnotationRegion, "type">>,
 	recording: Rect,
 	camera: SceneTransform,
 	pose = region.position,
 ) {
-	const scale = Number.isFinite(camera.scale) && camera.scale > 0 ? camera.scale : 1;
+	const shortcut = region.type === "shortcut";
+	const tilt = shortcut ? undefined : camera.tilt;
+	const zoom = Number.isFinite(camera.scale) && camera.scale > 0 ? camera.scale : 1;
+	const scale = shortcut ? 1 : zoom;
+	const resizeScale = shortcut ? shortcutScale(zoom) : 1;
 	const unitX = (recording.width * scale) / 100;
 	const unitY = (recording.height * scale) / 100;
 	const scene = annotationRect(region, recording, pose);
 	const { position, size } = region;
 	return {
-		frame: {
-			x: scene.x * scale + camera.x,
-			y: scene.y * scale + camera.y,
-			width: scene.width * scale,
-			height: scene.height * scale,
-		},
+		frame: shortcut
+			? shortcutFrame(scene, zoom)
+			: {
+					x: scene.x * scale + camera.x,
+					y: scene.y * scale + camera.y,
+					width: scene.width * scale,
+					height: scene.height * scale,
+				},
 		unitX,
 		unitY,
 		move(screenX: number, screenY: number) {
-			const { dx, dy } = untilt(screenX, screenY, camera.tilt);
+			const { dx, dy } = untilt(screenX, screenY, tilt);
 			return { x: position.x + dx / unitX, y: position.y + dy / unitY };
 		},
 		resize(corner: string, delta: { width: number; height: number }): AnnotationBounds {
 			const signX = corner.endsWith("Left") ? -1 : 1;
 			const signY = corner.startsWith("top") ? -1 : 1;
-			const { dx, dy } = untilt(delta.width * signX, delta.height * signY, camera.tilt);
-			const width = Math.max(1, size.width + (signX * dx) / unitX);
-			const height = Math.max(1, size.height + (signY * dy) / unitY);
+			const { dx, dy } = untilt(delta.width * signX, delta.height * signY, tilt);
+			const width = Math.max(1, size.width + (signX * dx) / (unitX * resizeScale));
+			const height = Math.max(1, size.height + (signY * dy) / (unitY * resizeScale));
 			return {
 				position: {
-					x: position.x + (corner.endsWith("Left") ? size.width - width : 0),
-					y: position.y + (corner.startsWith("top") ? size.height - height : 0),
+					x:
+						position.x +
+						((size.width - width) *
+							(1 + (corner.endsWith("Left") ? resizeScale : -resizeScale))) /
+							2,
+					y:
+						position.y +
+						((size.height - height) *
+							(1 + (corner.startsWith("top") ? resizeScale : -resizeScale))) /
+							2,
 				},
 				size: { width, height },
 			};

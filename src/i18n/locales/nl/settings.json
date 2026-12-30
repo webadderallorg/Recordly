@@ -560,6 +560,8 @@
 		"marketingConsent": "Stuur mij de nieuwste updates, acties en aanbiedingen van Recordly per e-mail."
 	},
 	"application": {
+		"captureCommands": "Sneltoetsen en navigatietoetsen opnemen",
+		"commandsHint": "Slaat tijdens de opname in alle apps sneltoetsen en toetsen zoals Esc, Enter, Tab en de pijltjestoetsen op. Hiervoor moet al toestemming zijn verleend. Getypte tekst wordt niet opgeslagen.",
 		"restart": "Start Recordly opnieuw om de applicatievoorkeuren te laden.",
 		"updateFailed": "Kan de applicatievoorkeuren niet bijwerken. Probeer het opnieuw.",
 		"loading": "Applicatievoorkeuren laden…",
