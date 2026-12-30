@@ -10,7 +10,12 @@ import {
 	UrlSource,
 } from "mediabunny";
 import { resolveMediaResourceUrl } from "@/lib/exporter/localMediaSource";
-import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "../types";
+import {
+	type ClipRegion,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	sortClipRegions,
+} from "../types";
 
 export const DEFAULT_FRAME_STEP_FPS = 60;
 const FRAME_TIME_EPSILON_SEC = 1e-5;
@@ -259,9 +264,9 @@ function toSourceTimeSeconds(clip: ClipRegion, timelineSec: number): number {
 function getClipSourceBoundsSeconds(clip: ClipRegion) {
 	const clipStartSec = clip.startMs / 1000;
 	const clipEndSec = clip.endMs / 1000;
-	const speed = getSafeClipSpeed(clip);
 	const clipSourceStartSec = getClipSourceStartMs(clip) / 1000;
-	const clipSourceEndSec = clipSourceStartSec + Math.max(0, clipEndSec - clipStartSec) * speed;
+	// A retimed clip can retain an exact out-point despite millisecond rounding.
+	const clipSourceEndSec = getClipSourceEndMs(clip) / 1000;
 	return { clipStartSec, clipEndSec, clipSourceStartSec, clipSourceEndSec };
 }
 
@@ -340,7 +345,11 @@ export function resolveAdjacentFrameTimelineTime({
 				) {
 					const delta = 1 / (safeFps * getSafeClipSpeed(clip));
 					const candidate = Math.max(clipStartSec, safeCurrent) + delta;
-					if (candidate < clipEndSec - FRAME_TIME_EPSILON_SEC) {
+					if (
+						candidate < clipEndSec - FRAME_TIME_EPSILON_SEC &&
+						toSourceTimeSeconds(clip, candidate) <
+							getClipSourceEndMs(clip) / 1000 - FRAME_TIME_EPSILON_SEC
+					) {
 						return Math.min(safeDuration, candidate);
 					}
 					if (i + 1 < clips.length) {

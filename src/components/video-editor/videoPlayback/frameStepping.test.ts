@@ -577,6 +577,40 @@ describe("normalizePresentationTimestamps & resolveAdjacentFrameTimelineTime", (
 		);
 	});
 
+	it("respects an exact source out-point when a retimed timeline rounds up", () => {
+		const options = {
+			timelineDurationSeconds: 1,
+			clipRegions: [
+				{ id: "a", startMs: 0, endMs: 500, sourceStartMs: 0, sourceEndMs: 999, speed: 2 },
+				{ id: "b", startMs: 500, endMs: 1000, sourceStartMs: 2000, speed: 1 },
+			],
+			sourceFrameTimestampsSeconds: [0, 0.96, 0.999, 2],
+		};
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				...options,
+				direction: "forward",
+				currentTimeSeconds: 0.48,
+			}),
+		).toBe(0.5);
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				...options,
+				direction: "backward",
+				currentTimeSeconds: 0.5,
+			}),
+		).toBe(0.48);
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				...options,
+				direction: "forward",
+				currentTimeSeconds: 0.4995 - 1 / 60,
+				sourceFrameTimestampsSeconds: null,
+				fallbackFps: 30,
+			}),
+		).toBe(0.5);
+	});
+
 	it("excludes a frame at the clip's exclusive source end when stepping backward across adjacent clips", () => {
 		const pts = [0, 0.5, 1, 1.5];
 		const clips: ClipRegion[] = [
