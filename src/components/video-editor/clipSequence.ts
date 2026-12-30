@@ -1,4 +1,4 @@
-import type { AnnotationMotion } from "./annotationMotion";
+import { motionDuration, type TimelineMotion } from "./annotationMotion";
 import {
 	advanceMaskClock,
 	type MaskClock,
@@ -142,21 +142,18 @@ export function rippleRegionAnchors<T extends { startMs: number; endMs: number }
 
 // Keep easing intact when a cut lands between two keys. Clipping and
 // resampling the keys themselves would restart a nonlinear transition.
-export function retainedMotion(motion: AnnotationMotion | undefined, elapsed: number, rate = 1) {
+export function retainedMotion(motion: TimelineMotion | undefined, elapsed: number, rate = 1) {
 	if (!motion || motion.trigger !== "start" || (elapsed === 0 && rate === 1)) return motion;
 	const speed = motion.playbackRate ?? 1;
 	return {
 		...motion,
-		offsetMs: Math.min(
-			motion.keys[motion.keys.length - 1].atMs,
-			(motion.offsetMs ?? 0) + elapsed * speed,
-		),
+		offsetMs: Math.min(motionDuration(motion), (motion.offsetMs ?? 0) + elapsed * speed),
 		playbackRate: speed * rate,
 	};
 }
 
 export type EffectClocks = {
-	motion?: AnnotationMotion;
+	motion?: TimelineMotion;
 	maskTrack?: MaskTrack;
 	maskGroup?: MaskGroup;
 };
@@ -252,7 +249,7 @@ export function rippleRegions<
 				(previous &&
 					rate === (span.motion?.playbackRate ?? 1) &&
 					Math.min(
-						region.motion.keys[region.motion.keys.length - 1].atMs,
+						motionDuration(region.motion),
 						(previous.motion?.offsetMs ?? 0) + (span.startMs - previous.startMs) * rate,
 					) === (span.motion?.offsetMs ?? 0));
 			const elapsed = previous ? span.startMs - previous.startMs : 0;

@@ -19,6 +19,7 @@ import { getEmbeddedCaptionSpan, getRegionDisplaySpan } from "../../core/clipPre
 import {
 	CAPTION_ROW_ID,
 	CLIP_ROW_ID,
+	SHORTCUT_ROW_ID,
 	SOURCE_AUDIO_ROW_ID,
 	ZOOM_ROW_ID,
 } from "../../core/constants";
@@ -108,6 +109,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 		const nextClipItems: TimelineRenderItem[] = [];
 		const nextZoomItems: TimelineRenderItem[] = [];
 		const nextCaptionItems: TimelineRenderItem[] = [];
+		const shortcutItems: TimelineRenderItem[] = [];
 		const annotationBuckets = new Map<number, TimelineRenderItem[]>();
 		const audioBuckets = new Map<number, TimelineRenderItem[]>();
 
@@ -122,6 +124,10 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 			}
 			if (item.rowId === CAPTION_ROW_ID) {
 				nextCaptionItems.push(item);
+				continue;
+			}
+			if (item.rowId === SHORTCUT_ROW_ID) {
+				shortcutItems.push(item);
 				continue;
 			}
 			if (isAnnotationTrackRowId(item.rowId)) {
@@ -145,6 +151,8 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 				rowId: getAnnotationTrackRowId(trackIndex),
 				items: rowItems,
 			}));
+		if (shortcutItems.length)
+			annotationRowsSorted.push({ rowId: SHORTCUT_ROW_ID, items: shortcutItems });
 		const audioRowsSorted = Array.from(audioBuckets.entries())
 			.sort(([left], [right]) => left - right)
 			.map(([trackIndex, rowItems]) => ({

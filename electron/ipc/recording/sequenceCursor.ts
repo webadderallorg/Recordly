@@ -20,6 +20,7 @@ export function appendSequenceCursor(
 	const legacy = !points.some(
 		(p) =>
 			p.timeMs < duration &&
+			!p.shortcut &&
 			p.interactionType !== "manual-zoom" &&
 			p.cursorVisible !== undefined,
 	);
@@ -32,7 +33,7 @@ export function appendSequenceCursor(
 			cx: (point.cx * width + (format.width - width) / 2) / format.width,
 			cy: (point.cy * height + (format.height - height) / 2) / format.height,
 		};
-		if (point.interactionType !== "manual-zoom") {
+		if (!point.shortcut && point.interactionType !== "manual-zoom") {
 			if (!last && legacy) {
 				output.push({ timeMs: startMs, cx: mapped.cx, cy: mapped.cy, cursorVisible: true });
 			}

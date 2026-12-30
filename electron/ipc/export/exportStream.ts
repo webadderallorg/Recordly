@@ -234,22 +234,24 @@ export function hasExportStream(streamId: string): boolean {
 	return exportStreamSessions.has(streamId);
 }
 
-export function cleanupAllExportStreams() {
+export function cleanupAllExportStreams({ discardPendingSaves = false } = {}) {
 	if (!exportStreamSessions.size && !ownedExportPaths.size) return;
-	return drainExportStreams();
+	return drainExportStreams(discardPendingSaves);
 }
 
-async function drainExportStreams() {
+async function drainExportStreams(discardPendingSaves: boolean) {
 	const sessions = Array.from(exportStreamSessions.values());
 	exportStreamSessions.clear();
 	const pending: Promise<void>[] = [];
 	for (const [file, entry] of ownedExportPaths) {
-		if (entry.saving) {
+		// Desktop saves retain ownership through their callback. The CLI exits
+		// immediately after this drain, so a pending callback cannot own cleanup.
+		if (entry.saving && !discardPendingSaves) {
 			entry.abandoned = true;
 			continue;
 		}
 		releaseOwnedExportPath(file);
-		if (entry.detach) pending.push(fsp.rm(file, { force: true }));
+		if (entry.detach || entry.saving) pending.push(fsp.rm(file, { force: true }));
 	}
 	await Promise.allSettled(pending);
 	await Promise.allSettled(

@@ -20,6 +20,7 @@ import {
 	Crop,
 	FilmStrip,
 	FolderOpen,
+	Keyboard,
 	MagicWand,
 	MagnifyingGlassPlus,
 	MusicNotes,
@@ -41,6 +42,7 @@ import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { bindingsEqual, CLEAR_ALL_ZOOMS_SHORTCUT, formatBinding } from "@/lib/shortcuts";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { AutoMask } from "../annotations/AutoMask";
+import { buildShortcutBlocks } from "../annotations/shortcuts";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { CaptionEditTarget } from "../captionEditing";
 import { loadEditorPreferences } from "../editorPreferences";
@@ -106,6 +108,7 @@ type Props = {
 	projection: ReturnType<typeof useTimelineProjection>;
 	playback: ReturnType<typeof useEditorPlaybackControls>;
 	zoomCommands: ReturnType<typeof useZoomRegionCommands>;
+	shortcutMarkers: import("@/shared/recordingShortcuts").ShortcutMarker[];
 	annotationCommands: ReturnType<typeof useAnnotationRegionCommands>;
 	effectiveCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
 	effectiveShowCursor: boolean;
@@ -266,6 +269,23 @@ export function EditorPreviewPanel(props: Props) {
 	const importFromClipsLabel = t("ui.importFromClips");
 	const importFromDeviceLabel = t("ui.importFromDevice");
 	const annotationLabel = t("timeline.annotation.label");
+	const shortcutLabel = t("timeline.addShortcut", "Add shortcut");
+	const importLabel = t("timeline.importShortcuts", "Add recorded shortcuts");
+	const shortcutBlocks = useMemo(
+		() =>
+			buildShortcutBlocks(
+				props.shortcutMarkers,
+				timeline.clipRegions,
+				Math.round(projection.timelineDuration * 1000),
+				timeline.annotationRegions,
+			),
+		[
+			props.shortcutMarkers,
+			timeline.clipRegions,
+			projection.timelineDuration,
+			timeline.annotationRegions,
+		],
+	);
 	const audioLabel = t("timeline.audio.label");
 	useEffect(() => {
 		if (cropWasOpen.current && !isCropping) cropButton.current?.focus();
@@ -596,6 +616,28 @@ export function EditorPreviewPanel(props: Props) {
 								/>
 								{annotationLabel}
 							</DropdownMenuItem>
+							<DropdownMenuItem
+								textValue={shortcutLabel}
+								onClick={() => timelineRef.current?.addAnnotation(0, "shortcut")}
+							>
+								<Keyboard
+									className="size-4 shrink-0 text-muted-foreground"
+									aria-hidden="true"
+								/>
+								{shortcutLabel}
+							</DropdownMenuItem>
+							{shortcutBlocks.length > 0 && (
+								<DropdownMenuItem
+									textValue={importLabel}
+									onClick={() => annotationCommands.addShortcuts(shortcutBlocks)}
+								>
+									<Keyboard
+										className="size-4 shrink-0 text-muted-foreground"
+										aria-hidden="true"
+									/>
+									{importLabel} ({shortcutBlocks.length})
+								</DropdownMenuItem>
+							)}
 							<DropdownMenuItem
 								textValue={audioLabel}
 								onClick={() => {

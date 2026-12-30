@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Atalho",
+		"keycapStyle": "Estilo das teclas",
+		"keyboard": "Teclado",
+		"flat": "Plano",
+		"raised": "Em relevo",
+		"deleteShortcut": "Excluir atalho",
 		"settings": "Configurações de anotação",
 		"active": "Ativo",
 		"text": "Texto",

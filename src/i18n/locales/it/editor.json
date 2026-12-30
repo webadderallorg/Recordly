@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Scorciatoia",
+		"keycapStyle": "Stile dei tasti",
+		"keyboard": "Tastiera",
+		"flat": "Piatto",
+		"raised": "In rilievo",
+		"deleteShortcut": "Elimina scorciatoia",
 		"settings": "Impostazioni annotazione",
 		"active": "Attiva",
 		"text": "Testo",

@@ -555,6 +555,8 @@
 		"marketingConsent": "Inviami via e-mail le ultime novità, promozioni e offerte di Recordly."
 	},
 	"application": {
+		"captureCommands": "Registra scorciatoie e tasti di navigazione",
+		"commandsHint": "Salva le scorciatoie e i tasti come Esc, Invio, Tab e le frecce in tutte le app durante la registrazione. Richiede autorizzazioni già concesse. Il testo digitato non viene salvato.",
 		"restart": "Riavvia Recordly per caricare le preferenze dell’applicazione.",
 		"updateFailed": "Impossibile aggiornare le preferenze dell’applicazione. Riprova.",
 		"loading": "Caricamento delle preferenze dell’applicazione…",

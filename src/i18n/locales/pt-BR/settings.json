@@ -555,6 +555,8 @@
 		"marketingConsent": "Quero receber por e-mail as últimas novidades, promoções e ofertas do Recordly."
 	},
 	"application": {
+		"captureCommands": "Gravar atalhos e teclas de navegação",
+		"commandsHint": "Salva os atalhos e as teclas como Esc, Enter, Tab e as setas em todos os apps durante a gravação. Requer permissão prévia. O texto digitado não é salvo.",
 		"restart": "Reinicie o Recordly para carregar as preferências do aplicativo.",
 		"updateFailed": "Não foi possível atualizar as preferências do aplicativo. Tente novamente.",
 		"loading": "Carregando preferências do aplicativo…",
