@@ -200,8 +200,10 @@ export function TeleprompterPanel({
 				<Button
 					variant="ghost"
 					size="sm"
-					onClick={() => setEditing((value) => !value)}
-					disabled={!hasScript}
+					onClick={() => {
+						if (!hasScript) setPlaying(false);
+						setEditing((value) => !value);
+					}}
 				>
 					{editing ? t("teleprompter.done", "Done") : t("teleprompter.edit", "Edit")}
 				</Button>
