@@ -27,40 +27,32 @@ export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 	// snapshot instead of synchronously re-stepping the whole prefix
 	// (which stalls scrubbing on long recordings).
 	const checkpoints = new Map<number, { state: unknown; value: T }>();
-	return (timeMs: number, start: (timeMs: number) => number) => {
+	const sample = (timeMs: number, start: (timeMs: number) => number) => {
 		const position = Number.isFinite(timeMs) ? Math.max(0, timeMs) / MOTION_STEP_MS : 0;
 		const upper = Math.ceil(position - 1e-7);
 		const lower = Math.max(0, upper - 1);
 		if ((lower < index && !recent.has(lower)) || upper - index > REPLAY_THRESHOLD_STEPS) {
 			const first = Math.max(0, Math.floor(start(timeMs) / MOTION_STEP_MS) - 2);
-			if (lower < index || first > index + 1) {
-				// Restore the nearest checkpoint at or before the destination
-				// (never before the intended replay start, so a fresh-start
-				// replay keeps its exact semantics), then step forward.
-				let checkpointIndex = -1;
-				if (step.restore) {
-					for (const candidate of checkpoints.keys()) {
-						if (
-							candidate <= lower &&
-							candidate >= first - 1 &&
-							candidate > checkpointIndex
-						) {
-							checkpointIndex = candidate;
-						}
-					}
-				}
-				if (checkpointIndex >= 0) {
-					const checkpoint = checkpoints.get(checkpointIndex)!;
-					step.restore!(checkpoint.state);
-					index = checkpointIndex;
-					recent.clear();
-					recent.set(index, checkpoint.value);
-				} else {
-					step = createStep();
-					index = first - 1;
-					recent.clear();
-					checkpoints.clear();
-				}
+			// Checkpoints lie on a fixed grid. A lookup also handles a forward
+			// seek back into an interval already replayed by the preview.
+			const candidate =
+				Math.floor(lower / CHECKPOINT_INTERVAL_STEPS) * CHECKPOINT_INTERVAL_STEPS;
+			const checkpoint = checkpoints.get(candidate);
+			if (
+				step.restore &&
+				checkpoint &&
+				candidate >= first - 1 &&
+				(lower < index || candidate > index)
+			) {
+				step.restore(checkpoint.state);
+				index = candidate;
+				recent.clear();
+				recent.set(index, checkpoint.value);
+			} else if (lower < index || first > index + 1) {
+				step = createStep();
+				index = first - 1;
+				recent.clear();
+				checkpoints.clear();
 			}
 		}
 		while (index < upper) {
@@ -82,6 +74,23 @@ export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 			mix: upper - position < 1e-7 ? 1 : position - lower,
 		};
 	};
+
+	// A cold preview seek must yield between replay batches. Keep the exact
+	// spring state and let the next render ask for the latest playhead position.
+	function prepare(timeMs: number, start: (timeMs: number) => number) {
+		if (!Number.isFinite(timeMs)) return true;
+		const deadline = performance.now() + 3;
+		const target = Math.ceil(timeMs / MOTION_STEP_MS - 1e-7);
+		const candidate =
+			Math.floor((target - 1) / CHECKPOINT_INTERVAL_STEPS) * CHECKPOINT_INTERVAL_STEPS;
+		if (checkpoints.has(candidate)) return true;
+		while (target - index > CHECKPOINT_INTERVAL_STEPS) {
+			sample((index + CHECKPOINT_INTERVAL_STEPS) * MOTION_STEP_MS, start);
+			if (performance.now() >= deadline) return false;
+		}
+		return true;
+	}
+	return Object.assign(sample, { prepare });
 }
 
 type FrameInput = Pick<

@@ -239,14 +239,15 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				}
 				return;
 			}
+			const mask = baseMaskRef.current;
+			const frameAt = applyPortraitPan(mask, videoSprite);
+			if (frameAt === null) return;
 			lastRenderedContentTimeRef.current = contentTimeMs;
 			updatePreviewTextureRef.current?.();
 
 			const clips = clipRegionsRef.current;
 			// A cut or a rate change needs separate source and timeline clocks.
 			const direct = !requiresClipTimelineRendering(clips);
-			const mask = baseMaskRef.current;
-			const frameAt = applyPortraitPan(mask, videoSprite);
 			const fixedCamera =
 				(frameAt && zoomRegionsRef.current.length > 0) ||
 				(direct &&

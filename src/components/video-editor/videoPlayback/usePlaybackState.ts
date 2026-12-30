@@ -24,13 +24,14 @@ export function usePlaybackState(input: PlaybackProps) {
 		cameraSpringDampingMultiplierRef,
 		cameraSpringMassMultiplierRef,
 	} = motion;
-	const { clipRegionsRef, timelineTimeRef } = media;
+	const { clipRegionsRef, timelineTimeRef, requestPausedFrameRefresh } = media;
 	const { zoomRegionsRef } = scene;
 	// Layout also runs on paused resizes, when there is no new ticker sample.
 	const applyPortraitPan = useCallback(
 		(mask: PortraitPanMask, sprite: { x: number }) => {
 			if (!mask.portraitSource) return;
-			return pan(
+			let pending = false;
+			const sample = pan(
 				mask,
 				sprite,
 				{
@@ -45,10 +46,16 @@ export function usePlaybackState(input: PlaybackProps) {
 					cameraSpringMassMultiplier: cameraSpringMassMultiplierRef.current,
 				},
 				timelineTimeRef.current * 1000,
+				() => {
+					pending = true;
+					requestPausedFrameRefresh();
+				},
 			);
+			return pending ? null : sample;
 		},
 		[
 			pan,
+			requestPausedFrameRefresh,
 			cursorTelemetryRef,
 			clipRegionsRef,
 			zoomRegionsRef,

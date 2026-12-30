@@ -92,11 +92,14 @@ export function createPortraitPan() {
 			},
 			isCinematicZoomMotion(options),
 		);
-		const manual = options.zoomRegions.filter((z) => z.mode === "manual");
+		const manual = options.zoomRegions
+			.filter((z) => z.mode === "manual")
+			.sort((a, b) => a.startMs - b.startMs);
 		const track = createMotionClock(() => {
 			const camera = createCursorFollowCameraState();
 			const spring = createSpringState(0.5);
 			let lastClip: ClipRegion | null = null;
+			let manualIndex = 0;
 			let range: ReturnType<typeof retainedCursorRange> = null;
 			const step = (t: number) => {
 				// A seek can replay thousands of steps. Sort once and reuse the
@@ -116,7 +119,12 @@ export function createPortraitPan() {
 				if (range) time = Math.max(range.first, Math.min(range.last, time));
 				// A manual edit owns its framing. Hold the crop still and
 				// drop stale momentum before handing control back to the cursor.
-				if (spring.initialized && manual.some((z) => z.startMs <= t && t < z.endMs)) {
+				while (manualIndex < manual.length && manual[manualIndex].endMs <= t) manualIndex++;
+				if (
+					spring.initialized &&
+					manualIndex < manual.length &&
+					manual[manualIndex].startMs <= t
+				) {
 					spring.velocity = 0;
 					return { center: spring.value, time };
 				}
@@ -135,16 +143,22 @@ export function createPortraitPan() {
 				};
 			};
 			return Object.assign(step, {
-				snapshot: () => ({ camera: { ...camera }, spring: { ...spring } }),
+				snapshot: () => ({ camera: { ...camera }, spring: { ...spring }, manualIndex }),
 				restore: (value: unknown) => {
-					const state = value as { camera: typeof camera; spring: typeof spring };
+					const state = value as {
+						camera: typeof camera;
+						spring: typeof spring;
+						manualIndex: number;
+					};
 					Object.assign(camera, state.camera);
 					Object.assign(spring, state.spring);
+					manualIndex = state.manualIndex;
 				},
 			});
 		});
-		return (t: number) => {
-			const { a, b, mix } = track(t, () => 0);
+		const fromStart = () => 0;
+		const sample = (t: number) => {
+			const { a, b, mix } = track(t, fromStart);
 			const center = a.center + (b.center - a.center) * mix;
 			const offset = Math.max(0, Math.min(1 - span, center - span / 2));
 			return {
@@ -157,12 +171,14 @@ export function createPortraitPan() {
 				cursorTelemetry: b.time === undefined ? undefined : samples,
 			};
 		};
+		return Object.assign(sample, { prepare: (t: number) => track.prepare(t, fromStart) });
 	}
 	return (
 		mask: PortraitPanMask,
 		sprite: { x: number },
 		options: PortraitPanOptions,
 		timeMs: number,
+		onPending?: () => void,
 	) => {
 		const source = mask.portraitSource,
 			visible = mask.sourceCrop,
@@ -189,6 +205,12 @@ export function createPortraitPan() {
 		if (!clock || next.some((v, i) => v !== keys[i])) {
 			clock = buildClock(options, source, visible.width, samples);
 			keys = next;
+		}
+		// Export samples synchronously. Preview can leave the last composed
+		// frame untouched while a long seek builds its checkpoints.
+		if (onPending && !clock.prepare(timeMs)) {
+			onPending();
+			return;
 		}
 		mask.sourceCrop = clock(timeMs).sourceCrop;
 		sprite.x = mask.x - (mask.sourceCrop.x * mask.width) / visible.width;

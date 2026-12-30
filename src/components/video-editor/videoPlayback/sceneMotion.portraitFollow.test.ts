@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { updateAnimationState } from "@/lib/exporter/legacyFrameLayout";
 import { FrameMotion } from "@/lib/exporter/modernFrameMotion";
 import { CURSOR_MOTION_PRESETS } from "../cursorMotionPresets";
@@ -116,6 +116,32 @@ it("holds a manual zoom on its subject and follows again after the edit", () => 
 	expect(mask.sourceCrop.x + mask.sourceCrop.width / 2).toBeCloseTo(0.5);
 	pan(mask, sprite, options, 5000);
 	expect(mask.sourceCrop.x + mask.sourceCrop.width).toBeCloseTo(1);
+});
+it("yields during a cold portrait seek, follows a changed playhead and matches export", () => {
+	const preview = setup(),
+		output = setup();
+	const config = {
+		zoomRegions: [manual],
+		cursorTelemetry: [point(0, 0.1), point(40000, 0.85), point(3600000, 0.2)],
+	};
+	const before = preview.sprite.x;
+	const pending = vi.fn();
+	const now = vi.spyOn(performance, "now");
+	let tick = 0;
+	now.mockImplementation(() => (tick += 5));
+	try {
+		expect(preview.pan(preview.mask, preview.sprite, config, 3600000, pending)).toBeUndefined();
+		expect(pending).toHaveBeenCalledTimes(1);
+		expect(preview.sprite.x).toBe(before);
+		for (let i = 0; i < 10; i++) {
+			if (preview.pan(preview.mask, preview.sprite, config, 40000, pending)) break;
+		}
+		output.pan(output.mask, output.sprite, config, 40000);
+		expect(preview.sprite.x).toEqual(output.sprite.x);
+		expect(preview.mask.sourceCrop).toEqual(output.mask.sourceCrop);
+	} finally {
+		now.mockRestore();
+	}
 });
 function createExportPair(config: PortraitPanOptions, padding = 0) {
 	const { mask, sprite } = setup(padding);
