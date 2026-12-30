@@ -42,6 +42,7 @@ export function destroy(
 		| "videoEffectsContainer"
 		| "videoContainer"
 		| "maskGraphics"
+		| "frameStyleGraphics"
 		| "cursorOverlay"
 		| "shadowCanvas"
 		| "shadowCtx"
@@ -85,6 +86,7 @@ export function destroy(
 	context.videoEffectsContainer = null;
 	context.videoContainer = null;
 	context.maskGraphics = null;
+	context.frameStyleGraphics = null;
 	context.zoomBlurFilter = null;
 	context.motionBlurFilter = null;
 	if (context.cursorOverlay) {

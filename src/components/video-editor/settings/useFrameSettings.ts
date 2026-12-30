@@ -3,8 +3,12 @@ import {
 	DEFAULT_EDITOR_PREFERENCES,
 	loadEditorPreferences,
 } from "@/components/video-editor/editorPreferences";
-import type { Padding } from "@/components/video-editor/types";
-import { DEFAULT_WINDOW_PADDING } from "@/components/video-editor/types";
+import {
+	DEFAULT_FRAME_STYLE,
+	DEFAULT_WINDOW_PADDING,
+	type FrameStyle,
+	type Padding,
+} from "@/components/video-editor/types";
 import { isZeroPadding } from "@/components/video-editor/videoPlayback/layoutUtils";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
 
@@ -15,6 +19,8 @@ export const frameSettingsKeys = [
 	"onShadowChange",
 	"onBorderRadiusChange",
 	"defaultBorderRadius",
+	"frameStyle",
+	"onFrameStyleChange",
 	"padding",
 	"onPaddingChange",
 	"defaultPadding",
@@ -30,6 +36,8 @@ export function useFrameSettings(
 		onShadowChange,
 		onBorderRadiusChange,
 		defaultBorderRadius,
+		frameStyle,
+		onFrameStyleChange,
 		padding,
 		onPaddingChange,
 		defaultPadding,
@@ -39,13 +47,16 @@ export function useFrameSettings(
 	const removeBackgroundStateRef = useRef<{
 		aspectRatio: AspectRatio;
 		padding: Padding;
+		frameStyle: FrameStyle;
 	} | null>(null);
 	const handleRemoveBackgroundToggle = (checked: boolean) => {
 		if (checked) {
 			removeBackgroundStateRef.current = {
 				aspectRatio,
 				padding,
+				frameStyle,
 			};
+			onFrameStyleChange?.(DEFAULT_FRAME_STYLE);
 			onAspectRatioChange?.("native");
 			onPaddingChange?.({ top: 0, bottom: 0, left: 0, right: 0, linked: padding.linked });
 			return;
@@ -53,6 +64,7 @@ export function useFrameSettings(
 
 		const previousState = removeBackgroundStateRef.current;
 		if (previousState) {
+			onFrameStyleChange?.(previousState.frameStyle);
 			onAspectRatioChange?.(previousState.aspectRatio);
 			onPaddingChange?.(previousState.padding);
 			removeBackgroundStateRef.current = null;
@@ -108,12 +120,14 @@ export function useFrameSettings(
 		onBackgroundBlurChange?.(DEFAULT_EDITOR_PREFERENCES.backgroundBlur);
 		onShadowChange?.(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
 		onBorderRadiusChange?.(defaultBorderRadius);
+		onFrameStyleChange?.(DEFAULT_EDITOR_PREFERENCES.frameStyle);
 		onAspectRatioChange?.(DEFAULT_EDITOR_PREFERENCES.aspectRatio);
 		onPaddingChange?.({ ...defaultPadding });
 		removeBackgroundStateRef.current = null;
 	};
 
-	const removeBackgroundEnabled = aspectRatio === "native" && isZeroPadding(padding);
+	const removeBackgroundEnabled =
+		aspectRatio === "native" && isZeroPadding(padding) && frameStyle === DEFAULT_FRAME_STYLE;
 
 	return {
 		resetFrameSection,

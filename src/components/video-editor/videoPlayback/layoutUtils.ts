@@ -1,7 +1,14 @@
 import { Application, Graphics, Sprite } from "pixi.js";
 import { drawSquircleOnGraphics, getClampedCornerRadius } from "@/lib/geometry/squircle";
 import { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
-import { ADVANCED_VERTICAL_PADDING_MAX, type CropRegion, type Padding } from "../types";
+import { drawFrameStyleOnGraphics, getFrameStyleRings, getFrameStyleScale } from "../frameStyle";
+import {
+	ADVANCED_VERTICAL_PADDING_MAX,
+	type CropRegion,
+	DEFAULT_FRAME_STYLE,
+	type FrameStyle,
+	type Padding,
+} from "../types";
 
 export { PADDING_SCALE_FACTOR } from "@/lib/paddingScale";
 export const BASE_PREVIEW_WIDTH = 1920;
@@ -45,6 +52,7 @@ export function isZeroPadding(padding: Padding | number): boolean {
 }
 
 export interface PaddedLayoutResult {
+	frameStyleScale: number;
 	scale: number;
 	centerOffsetX: number;
 	centerOffsetY: number;
@@ -64,6 +72,7 @@ export function computePaddedLayout(params: {
 	width: number;
 	height: number;
 	padding: Padding | number;
+	frameStyle?: FrameStyle;
 	frameInsets?: { top: number; right: number; bottom: number; left: number } | null;
 	cropRegion: CropRegion;
 	videoWidth: number;
@@ -96,8 +105,22 @@ export function computePaddedLayout(params: {
 	const availableFracW = Math.max(0, 1.0 - leftPadFrac - rightPadFrac);
 	const availableFracH = Math.max(0, 1.0 - topPadFrac - bottomPadFrac);
 
-	const maxDisplayWidth = width * availableFracW;
-	const maxDisplayHeight = height * availableFracH;
+	// Rings extend beyond the mask. Use existing padding first and only shrink the
+	// recording when the outermost edge would otherwise exceed the canvas.
+	const ringExtent = getFrameStyleRings(params.frameStyle ?? DEFAULT_FRAME_STYLE).reduce(
+		(max, ring) => Math.max(max, ring.offset + ring.width),
+		0,
+	);
+	// Leave at least one pixel of height for the video on very wide canvases.
+	// Use this same scale for layout, ring drawing and the opaque shadow edge.
+	const widthScale = getFrameStyleScale(width);
+	const frameStyleScale =
+		ringExtent > 0
+			? Math.min(widthScale, Math.max(0, height - 1) / (2 * ringExtent))
+			: widthScale;
+	const outset = ringExtent * frameStyleScale;
+	const maxDisplayWidth = Math.min(width * availableFracW, width - 2 * outset);
+	const maxDisplayHeight = Math.min(height * availableFracH, height - 2 * outset);
 
 	const crop = cropRegion;
 	const croppedVideoWidth = videoWidth * crop.width;
@@ -123,7 +146,7 @@ export function computePaddedLayout(params: {
 	const fullFrameDisplayW = fullFrameVideoW * scale;
 	const fullFrameDisplayH = fullFrameVideoH * scale;
 
-	const availableCenterX = leftPadFrac * width + maxDisplayWidth / 2;
+	const availableCenterX = leftPadFrac * width + (width * availableFracW) / 2;
 	const availableCenterY = isAdvancedPadding
 		? (() => {
 				const verticalTravel = Math.max(0, height - fullFrameDisplayH);
@@ -135,10 +158,13 @@ export function computePaddedLayout(params: {
 				const frameOffsetY = Math.min(verticalTravel, Math.max(0, directionalOffsetY));
 				return frameOffsetY + fullFrameDisplayH / 2;
 			})()
-		: topPadFrac * height + maxDisplayHeight / 2;
+		: topPadFrac * height + (height * availableFracH) / 2;
 
-	const frameCenterX = availableCenterX - fullFrameDisplayW / 2;
-	const frameCenterY = availableCenterY - fullFrameDisplayH / 2;
+	// Asymmetric padding can pin the video to an edge. Pin the frame there instead.
+	const fit = (offset: number, travel: number) =>
+		outset > 0 ? Math.max(outset, Math.min(offset, travel - outset)) : offset;
+	const frameCenterX = fit(availableCenterX - fullFrameDisplayW / 2, width - fullFrameDisplayW);
+	const frameCenterY = fit(availableCenterY - fullFrameDisplayH / 2, height - fullFrameDisplayH);
 
 	const centerOffsetX = insets ? frameCenterX + insets.left * fullFrameDisplayW : frameCenterX;
 	const centerOffsetY = insets ? frameCenterY + insets.top * fullFrameDisplayH : frameCenterY;
@@ -147,6 +173,7 @@ export function computePaddedLayout(params: {
 	const spriteY = centerOffsetY - crop.y * fullVideoDisplayHeight;
 
 	return {
+		frameStyleScale,
 		scale,
 		centerOffsetX,
 		centerOffsetY,
@@ -169,10 +196,12 @@ interface LayoutParams {
 	resolution?: number;
 	videoSprite: Sprite;
 	maskGraphics: Graphics;
+	frameStyleGraphics?: Graphics;
 	videoElement: HTMLVideoElement;
 	cropRegion?: CropRegion;
 	lockedVideoDimensions?: { width: number; height: number } | null;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	/** Screen insets from the active device frame, used to scale/center the full frame */
 	frameInsets?: { top: number; right: number; bottom: number; left: number } | null;
@@ -200,10 +229,12 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		resolution,
 		videoSprite,
 		maskGraphics,
+		frameStyleGraphics,
 		videoElement,
 		cropRegion,
 		lockedVideoDimensions,
 		borderRadius = 0,
+		frameStyle = DEFAULT_FRAME_STYLE,
 		padding = 0,
 		frameInsets,
 	} = params;
@@ -231,6 +262,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		width,
 		height,
 		padding,
+		frameStyle,
 		frameInsets,
 		cropRegion: crop,
 		videoWidth,
@@ -240,20 +272,35 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 	videoSprite.scale.set(layout.scale);
 	videoSprite.position.set(layout.spriteX, layout.spriteY);
 
+	const radius = scalePreviewBorderRadius(
+		layout.croppedDisplayWidth,
+		layout.croppedDisplayHeight,
+		borderRadius,
+		{ width, height },
+	);
 	maskGraphics.clear();
 	drawSquircleOnGraphics(maskGraphics, {
 		x: layout.centerOffsetX,
 		y: layout.centerOffsetY,
 		width: layout.croppedDisplayWidth,
 		height: layout.croppedDisplayHeight,
-		radius: scalePreviewBorderRadius(
-			layout.croppedDisplayWidth,
-			layout.croppedDisplayHeight,
-			borderRadius,
-			{ width, height },
-		),
+		radius,
 	});
 	maskGraphics.fill({ color: 0xffffff });
+	if (frameStyleGraphics) {
+		drawFrameStyleOnGraphics(
+			frameStyleGraphics,
+			frameStyle,
+			{
+				x: layout.centerOffsetX,
+				y: layout.centerOffsetY,
+				width: layout.croppedDisplayWidth,
+				height: layout.croppedDisplayHeight,
+				radius,
+			},
+			layout.frameStyleScale,
+		);
+	}
 
 	return {
 		stageSize: { width, height },

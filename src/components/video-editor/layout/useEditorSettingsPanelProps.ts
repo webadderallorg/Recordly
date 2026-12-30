@@ -197,6 +197,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		borderRadius: appearance.borderRadius,
 		defaultBorderRadius: getDefaultBorderRadiusPercent(undefined, sessionCaptureSourceKind),
 		onBorderRadiusChange: appearance.setBorderRadius,
+		frameStyle: appearance.frameStyle,
+		onFrameStyleChange: appearance.setFrameStyle,
 		webcam: appearance.webcam,
 		webcamPreviewSrc: appearance.webcam.sourcePath ? appearance.resolvedWebcamVideoUrl : null,
 		webcamPreviewCurrentTime: activeEffectSection === "webcam" ? previewTimeMs / 1000 : 0,

@@ -2,6 +2,7 @@ import {
 	DEFAULT_CURSOR_CLICK_BOUNCE,
 	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
 	DEFAULT_CURSOR_ZOOM_SCALING,
+	DEFAULT_FRAME_STYLE,
 	hasCustomButtonClickEffects,
 } from "@/components/video-editor/types";
 import {
@@ -258,6 +259,10 @@ export function getNativeStaticLayoutSkipReasons(
 		// Other native GPU compositors use a different corner and shadow model.
 		// Keep webcam exports on the shared renderer used by preview.
 		reasons.push("native-webcam-style-mismatch");
+	}
+	if ((session.config.frameStyle ?? DEFAULT_FRAME_STYLE) !== DEFAULT_FRAME_STYLE) {
+		// Native compositors only know radius and shadow, not frame style rings.
+		reasons.push("unsupported-frame-style");
 	}
 
 	if (session.config.webcam?.enabled && !hooks.getNativeWebcamSourcePath()) {

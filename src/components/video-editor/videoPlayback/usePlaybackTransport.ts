@@ -34,6 +34,7 @@ export type usePlaybackTransportInput = Pick<
 	| "previewVideoSourceRef"
 	| "videoSpriteRef"
 	| "maskGraphicsRef"
+	| "frameStyleGraphicsRef"
 	| "cursorOverlayRef"
 	| "animationStateRef"
 	| "layoutVideoContentRef"
@@ -78,6 +79,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		previewVideoSourceRef,
 		videoSpriteRef,
 		maskGraphicsRef,
+		frameStyleGraphicsRef,
 		cursorOverlayRef,
 		animationStateRef,
 		layoutVideoContentRef,
@@ -327,12 +329,15 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		updatePreviewTexture();
 
 		const maskGraphics = new Graphics();
+		const frameStyleGraphics = new Graphics();
 		videoContainer.addChild(videoSprite);
 		// Match both export renderers: crop/round the source first, then blur
 		// its silhouette. Masking the effects wrapper clips the trails away.
 		videoEffectsContainer.addChild(maskGraphics);
+		videoEffectsContainer.addChild(frameStyleGraphics);
 		videoContainer.mask = maskGraphics;
 		maskGraphicsRef.current = maskGraphics;
+		frameStyleGraphicsRef.current = frameStyleGraphics;
 		if (cursorOverlayRef.current) {
 			cursorContainer.addChild(cursorOverlayRef.current.container);
 		}
@@ -431,6 +436,8 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			destroyPixiContainer(videoSprite);
 			destroyPixiContainer(maskGraphics);
 			maskGraphicsRef.current = null;
+			destroyPixiContainer(frameStyleGraphics);
+			frameStyleGraphicsRef.current = null;
 			frameTexture.dispose();
 			previewVideoSourceRef.current.suspend();
 
@@ -454,6 +461,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		previewVideoSourceRef,
 		videoSpriteRef,
 		maskGraphicsRef,
+		frameStyleGraphicsRef,
 		cursorOverlayRef,
 		animationStateRef,
 		layoutVideoContentRef,

@@ -7,6 +7,7 @@ import type {
 	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
+	FrameStyle,
 	Padding,
 	SpeedRegion,
 	TrimRegion,
@@ -51,6 +52,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	zoomOutEasing?: ZoomTransitionEasing;
 	connectedZoomEasing?: ZoomTransitionEasing;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	videoPadding?: Padding | number;
 	cropRegion: CropRegion;
@@ -155,6 +157,7 @@ export function buildGifFrameRendererConfig(
 		zoomOutEasing: config.zoomOutEasing,
 		connectedZoomEasing: config.connectedZoomEasing,
 		borderRadius: config.borderRadius,
+		frameStyle: config.frameStyle,
 		padding: config.padding,
 		cropRegion: config.cropRegion,
 		webcam: config.webcam,

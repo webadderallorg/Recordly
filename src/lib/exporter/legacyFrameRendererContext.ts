@@ -8,6 +8,7 @@ import type {
 	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
+	FrameStyle,
 	Padding,
 	SpeedRegion,
 	WebcamOverlaySettings,
@@ -53,6 +54,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	zoomOutEasing?: ZoomTransitionEasing;
 	connectedZoomEasing?: ZoomTransitionEasing;
 	borderRadius?: number;
+	frameStyle?: FrameStyle;
 	padding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
@@ -189,6 +191,7 @@ export interface LegacyFrameRendererContext {
 	videoTextureSource: VideoTextureSource | null;
 	backgroundSprite: HTMLCanvasElement | null;
 	maskGraphics: Graphics | null;
+	frameStyleGraphics: Graphics | null;
 	zoomBlurFilter: ZoomBlurFilter | null;
 	motionBlurFilter: MotionBlurFilter | null;
 	shadowCanvas: HTMLCanvasElement | null;

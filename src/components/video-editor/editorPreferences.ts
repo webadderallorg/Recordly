@@ -71,6 +71,7 @@ type PersistedEditorControls = Pick<
 	| "cursorZoomScaling"
 	| "cursorIdleHide"
 	| "borderRadius"
+	| "frameStyle"
 	| "padding"
 	| "webcam"
 	| "aspectRatio"
@@ -170,6 +171,7 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 	cursorZoomScaling: DEFAULT_EDITOR_CONTROLS.cursorZoomScaling,
 	cursorIdleHide: DEFAULT_EDITOR_CONTROLS.cursorIdleHide,
 	borderRadius: DEFAULT_EDITOR_CONTROLS.borderRadius,
+	frameStyle: DEFAULT_EDITOR_CONTROLS.frameStyle,
 	borderRadiusUnit: "percent",
 	screenPadding: { ...DEFAULT_PADDING },
 	windowPadding: { ...DEFAULT_WINDOW_PADDING },
@@ -395,6 +397,7 @@ function normalizeEditorControls(
 		cursorZoomScaling: sanitizedRaw.cursorZoomScaling ?? fallback.cursorZoomScaling,
 		cursorIdleHide: sanitizedRaw.cursorIdleHide ?? fallback.cursorIdleHide,
 		borderRadius: sanitizedRaw.borderRadius ?? fallback.borderRadius,
+		frameStyle: sanitizedRaw.frameStyle ?? fallback.frameStyle,
 		padding: sanitizedRaw.padding ?? fallback.padding,
 		webcam: sanitizedRaw.webcam ?? fallback.webcam,
 		aspectRatio: sanitizedRaw.aspectRatio ?? fallback.aspectRatio,
@@ -442,6 +445,7 @@ function normalizeEditorControls(
 		cursorZoomScaling: normalized.cursorZoomScaling,
 		cursorIdleHide: normalized.cursorIdleHide,
 		borderRadius: normalized.borderRadius,
+		frameStyle: normalized.frameStyle,
 		padding: normalized.padding,
 		webcam: {
 			...normalized.webcam,

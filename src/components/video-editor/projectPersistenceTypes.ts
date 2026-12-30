@@ -11,6 +11,7 @@ import {
 	type CropRegion,
 	type CursorClickEffectStyle,
 	type CursorStyle,
+	type FrameStyle,
 	type Padding,
 	type SpeedRegion,
 	type TrimRegion,
@@ -62,6 +63,7 @@ export interface ProjectEditorState {
 	cursorSway: number;
 	cursorZoomScaling: number;
 	borderRadius: number;
+	frameStyle: FrameStyle;
 	padding: Padding;
 	cropRegion: CropRegion;
 	zoomRegions: ZoomRegion[];

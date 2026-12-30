@@ -62,6 +62,28 @@ describe("panel prop defaults", () => {
 });
 
 describe("frame settings controller", () => {
+	it("removes and restores a visible outline even at native size with no padding", () => {
+		const onFrameStyleChange = vi.fn();
+		const props = panel({
+			aspectRatio: "native",
+			padding: { top: 0, bottom: 0, left: 0, right: 0, linked: true },
+			frameStyle: "outline",
+			onFrameStyleChange,
+		});
+		const controller = captureController(() =>
+			useFrameSettings(props, DEFAULT_EDITOR_PREFERENCES),
+		);
+		expect(controller.removeBackgroundEnabled).toBe(false);
+		controller.handleRemoveBackgroundToggle(true);
+		expect(onFrameStyleChange).toHaveBeenLastCalledWith("default");
+		expect(
+			captureController(() =>
+				useFrameSettings({ ...props, frameStyle: "default" }, DEFAULT_EDITOR_PREFERENCES),
+			).removeBackgroundEnabled,
+		).toBe(true);
+		controller.handleRemoveBackgroundToggle(false);
+		expect(onFrameStyleChange).toHaveBeenLastCalledWith("outline");
+	});
 	it("restores the exact aspect ratio and unlinked padding after temporarily removing a background", () => {
 		const onAspectRatioChange = vi.fn(),
 			onPaddingChange = vi.fn();
@@ -90,7 +112,8 @@ describe("frame settings controller", () => {
 			onPaddingChange = vi.fn(),
 			onBackgroundBlurChange = vi.fn(),
 			onShadowChange = vi.fn(),
-			onBorderRadiusChange = vi.fn();
+			onBorderRadiusChange = vi.fn(),
+			onFrameStyleChange = vi.fn();
 		const initial = { ...DEFAULT_EDITOR_PREFERENCES, aspectRatio: "4:3" as const };
 		const controller = captureController(() =>
 			useFrameSettings(
@@ -101,17 +124,20 @@ describe("frame settings controller", () => {
 					onShadowChange,
 					onBorderRadiusChange,
 					defaultBorderRadius: 4,
+					onFrameStyleChange,
 				}),
 				initial,
 			),
 		);
 		controller.handleRemoveBackgroundToggle(true);
+		onFrameStyleChange.mockClear();
 		controller.resetFrameSection();
 		expect(onBackgroundBlurChange).toHaveBeenCalledWith(
 			DEFAULT_EDITOR_PREFERENCES.backgroundBlur,
 		);
 		expect(onShadowChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
 		expect(onBorderRadiusChange).toHaveBeenCalledWith(4);
+		expect(onFrameStyleChange).toHaveBeenCalledWith(DEFAULT_EDITOR_PREFERENCES.frameStyle);
 		controller.handleRemoveBackgroundToggle(false);
 		expect(onAspectRatioChange).toHaveBeenLastCalledWith("4:3");
 		expect(onPaddingChange).toHaveBeenLastCalledWith(DEFAULT_WINDOW_PADDING);
