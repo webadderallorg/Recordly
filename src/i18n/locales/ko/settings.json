@@ -444,7 +444,14 @@
 			"balanced": "균형",
 			"quality": "품질"
 		},
-		"nativeMetal": "네이티브 Metal 내보내기 사용(베타)"
+		"nativeMetal": "네이티브 Metal 내보내기 사용(베타)",
+		"exportVideos": "동영상 {{count}}개 내보내기",
+		"aspectRatios": {
+			"title": "화면 비율",
+			"current": "{{ratio}} (현재)",
+			"auto": "자동",
+			"hint": "추가한 비율마다 첫 번째 파일 옆에 비율이 들어간 이름의 별도 파일로 저장됩니다."
+		}
 	},
 	"audio": {
 		"title": "오디오",

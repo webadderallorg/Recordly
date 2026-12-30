@@ -10,6 +10,8 @@ export interface PendingExportSave {
 			text: string;
 		}>;
 	};
+	/** Files of a multi-ratio export skipped because this save was canceled. */
+	batchFilesSkipped?: number;
 }
 
 type SaveDiagnostics = Pick<
@@ -79,6 +81,7 @@ export async function saveExportBlob(
 	outputPath: string | null = null,
 	captionSidecar?: PendingExportSave["captionSidecar"],
 	diagnostics?: SaveDiagnostics,
+	besidePath?: string,
 ) {
 	const extension = fileName.split(".").pop()?.toLowerCase() || "bin";
 	const hasExportStreamApi =
@@ -97,6 +100,7 @@ export async function saveExportBlob(
 					tempPath: tempFilePath,
 					fileName,
 					outputPath,
+					besidePath,
 					captionSidecar,
 				}),
 				pendingSave: { fileName, tempFilePath, captionSidecar } satisfies PendingExportSave,

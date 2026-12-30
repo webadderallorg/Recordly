@@ -137,13 +137,27 @@ export function useExportDimensions({
 			quality: ExportQuality = "source",
 			shareResolution?: ShareResolution,
 			route?: Pick<Mp4ExportRouting, "pipelineModel" | "backendPreference">,
+			aspectRatioOverride?: AspectRatio,
 		) => {
+			// Multi-ratio exports re-run this with another canvas ratio.
+			const canvas =
+				aspectRatioOverride && aspectRatioOverride !== aspectRatio
+					? calculateMp4SourceDimensions(
+							sourceDimensions.width,
+							sourceDimensions.height,
+							aspectRatioOverride,
+							cropRegion,
+						)
+					: desiredSourceDimensions;
 			const requested = calculateMp4ExportDimensions(
-				desiredSourceDimensions.width,
-				desiredSourceDimensions.height,
+				canvas.width,
+				canvas.height,
 				quality,
-				customExportResolution,
-				aspectRatio,
+				canvas !== desiredSourceDimensions &&
+					isValidCustomExportResolution(customExportResolution)
+					? fitCustomExportResolution(customExportResolution!, canvas)
+					: customExportResolution,
+				aspectRatioOverride ?? aspectRatio,
 			);
 			const target = shareResolution
 				? capShareDimensions(requested, shareResolution)
@@ -191,7 +205,13 @@ export function useExportDimensions({
 			}
 			return result;
 		},
-		[desiredSourceDimensions, customExportResolution, aspectRatio],
+		[
+			aspectRatio,
+			cropRegion,
+			sourceDimensions,
+			desiredSourceDimensions,
+			customExportResolution,
+		],
 	);
 
 	const sourceProbeRef = useRef(ensureSupportedSourceDimensions);

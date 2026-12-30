@@ -284,6 +284,22 @@ export async function moveExportedTempFile(tempPath: string, destinationPath: st
 	}
 }
 
+function saveStreamedExport(
+	tempPath: string,
+	requestedPath: string,
+	sidecarExtensions: readonly string[],
+) {
+	return saveExportToAvailablePath(
+		requestedPath,
+		async (destination, reservation) => {
+			// Windows requires the reservation to be closed before replacing the file.
+			await reservation.close();
+			await moveExportedTempFile(tempPath, destination);
+		},
+		sidecarExtensions,
+	);
+}
+
 async function resolveAllowedReadableFilePath(
 	filePath: string,
 	label: string,
@@ -407,6 +423,18 @@ function getExportSaveDialogDefaultPath(fileName: string, sidecarExtensions: rea
 
 function reportExportCrash() {
 	dialog.showErrorBox(app.getName(), nativeT("exportInterrupted"));
+}
+
+/**
+ * Files saved by an export save (the dialog, or an earlier file of the same
+ * multi-ratio export). Only these may receive later multi-ratio files without a
+ * dialog; read approvals (e.g. the project's source video) are not enough.
+ */
+const savedExportPaths = new Set<string>();
+
+function approveSavedExportPath(filePath: string) {
+	approveUserPath(filePath);
+	savedExportPaths.add(path.resolve(filePath));
 }
 
 export function registerExportHandlers() {
@@ -1124,7 +1152,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {
@@ -1206,6 +1234,7 @@ export function registerExportHandlers() {
 				tempPath: string;
 				fileName: string;
 				outputPath?: string | null;
+				besidePath?: string | null;
 				captionSidecar?: CaptionSidecarPayload;
 			},
 		) => {
@@ -1276,6 +1305,46 @@ export function registerExportHandlers() {
 					};
 				}
 
+				// Multi-ratio exports save later files beside one this app already wrote,
+				// without asking again. Never overwrite: number the name like the dialog path.
+				const besidePath =
+					typeof payload.besidePath === "string"
+						? path.resolve(payload.besidePath)
+						: null;
+				if (besidePath && savedExportPaths.has(besidePath)) {
+					const name = path.basename(fileName);
+					if (!name || name === "." || name === "..") {
+						operation.finish("blocked");
+						return { success: false, error: "Invalid batch export file name" };
+					}
+					const requestedPath = path.join(path.dirname(besidePath), name);
+					destinationKind = exportDestinationKind(requestedPath);
+					operation.step("write-output-file");
+					const destinationPath = await saveStreamedExport(
+						tempPath,
+						requestedPath,
+						getCaptionSidecarExtensions(sidecarPayload),
+					);
+					releaseOwnedExportPath(tempPath);
+					if (sidecarPayload) operation.step("write-caption-sidecars");
+					const captionSidecarResult = await writeCaptionSidecarsBestEffort(
+						destinationPath,
+						sidecarPayload,
+					);
+					approveSavedExportPath(destinationPath);
+					operation.finish("succeeded");
+					return {
+						success: true,
+						path: destinationPath,
+						canceled: false,
+						message: withCaptionSidecarMessage(
+							"Video exported successfully",
+							captionSidecarResult,
+						),
+						captionSidecarFailed: Boolean(captionSidecarResult.error),
+					};
+				}
+
 				const isGif = fileName.toLowerCase().endsWith(".gif");
 				const filters = isGif
 					? [{ name: nativeT("gifImage"), extensions: ["gif"] }]
@@ -1316,12 +1385,9 @@ export function registerExportHandlers() {
 				operation.step("write-output-file");
 				// The allocator creates a file before the write callback runs.
 				await checkExportDestination(result.filePath);
-				const destinationPath = await saveExportToAvailablePath(
+				const destinationPath = await saveStreamedExport(
+					tempPath,
 					selectedPath,
-					async (destination, reservation) => {
-						await reservation.close();
-						await moveExportedTempFile(tempPath, destination);
-					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				releaseOwnedExportPath(tempPath);
@@ -1330,7 +1396,7 @@ export function registerExportHandlers() {
 					destinationPath,
 					sidecarPayload,
 				);
-				approveUserPath(destinationPath);
+				approveSavedExportPath(destinationPath);
 				operation.finish("succeeded");
 
 				return {

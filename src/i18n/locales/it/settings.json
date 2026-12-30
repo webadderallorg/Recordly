@@ -444,7 +444,14 @@
 			"balanced": "Bilanciata",
 			"quality": "Qualità"
 		},
-		"nativeMetal": "Usa l’esportazione nativa Metal (beta)"
+		"nativeMetal": "Usa l’esportazione nativa Metal (beta)",
+		"exportVideos": "Esporta {{count}} video",
+		"aspectRatios": {
+			"title": "Proporzioni",
+			"current": "{{ratio}} (attuale)",
+			"auto": "Auto",
+			"hint": "Ogni proporzione aggiuntiva viene salvata in un file separato accanto al primo, con la proporzione nel nome."
+		}
 	},
 	"audio": {
 		"title": "Audio",

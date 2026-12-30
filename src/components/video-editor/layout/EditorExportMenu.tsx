@@ -13,6 +13,7 @@ import { useShortcuts } from "@/contexts/ShortcutsContext";
 import { captureProjectThumbnailCanvas } from "@/lib/projectThumbnailCanvas";
 import { matchesShortcut, OPEN_EXPORT_MENU_SHORTCUT } from "@/lib/shortcuts";
 import { uiSpring } from "@/lib/uiSpring";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import { CloudShareButton } from "../cloud/CloudShareButton";
 import { getProjectShare, isProjectShareStale } from "../cloud/projectShareLinks";
 import { ExportSettingsMenu } from "../ExportSettingsMenu";
@@ -36,6 +37,7 @@ type Props = {
 	exportSession: ReturnType<typeof useExportSession>;
 	exportDimensions: ReturnType<typeof useExportDimensions>;
 	exportStatus: ReturnType<typeof useExportStatusViewModel>;
+	aspectRatio?: AspectRatio;
 	hasCaptionsForSidecar: boolean;
 	nvidiaCudaExportAvailable: boolean;
 	experimentalNvidiaCudaExport: boolean;
@@ -286,6 +288,9 @@ export function EditorExportMenu(props: Props) {
 			includeCaptionSidecar={includeCaptionSidecar}
 			onIncludeCaptionSidecarChange={setIncludeCaptionSidecar}
 			mp4OutputDimensions={mp4OutputDimensions}
+			currentAspectRatio={props.aspectRatio}
+			extraAspectRatios={exportSettings.extraExportAspectRatios}
+			onExtraAspectRatiosChange={exportSettings.setExtraExportAspectRatios}
 			onExport={() => {
 				captureThumbnail();
 				handleStartExportFromDropdown();

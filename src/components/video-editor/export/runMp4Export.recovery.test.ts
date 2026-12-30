@@ -369,10 +369,14 @@ describe("project-named output", () => {
 			value.diagnostics,
 		);
 	});
-	it("keeps the project filename for a canceled disk-backed MP4 save", async () => {
+	it.each([
+		true,
+		false,
+	])("retains the filename and skipped sizes after an unsuccessful batch save (canceled: %s)", async (canceled) => {
 		const { value, input } = context();
 		mocks.modernExport.mockResolvedValue({ success: true, tempFilePath: "/tmp/finished.mp4" });
-		const finalize = vi.fn(async () => ({ success: false, canceled: true }));
+		value.options = { destination: "download", batchFilesAfter: 2 };
+		const finalize = vi.fn(async () => ({ success: false, canceled }));
 		vi.stubGlobal("window", { electronAPI: { finalizeExportedVideo: finalize } });
 		try {
 			await runMp4Export(value);
@@ -382,6 +386,7 @@ describe("project-named output", () => {
 			expect(input.exportSession.pendingExportSaveRef.current).toMatchObject({
 				fileName: "Product Walkthrough.mp4",
 				tempFilePath: "/tmp/finished.mp4",
+				batchFilesSkipped: 2,
 			});
 		} finally {
 			vi.unstubAllGlobals();

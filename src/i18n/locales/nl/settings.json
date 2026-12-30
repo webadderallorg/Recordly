@@ -444,7 +444,14 @@
 			"balanced": "Gebalanceerd",
 			"quality": "Kwaliteit"
 		},
-		"nativeMetal": "Native Metal-export gebruiken (bèta)"
+		"nativeMetal": "Native Metal-export gebruiken (bèta)",
+		"exportVideos": "{{count}} video's exporteren",
+		"aspectRatios": {
+			"title": "Beeldverhoudingen",
+			"current": "{{ratio}} (huidig)",
+			"auto": "Auto",
+			"hint": "Elke extra beeldverhouding wordt als apart bestand naast het eerste opgeslagen, met de verhouding in de naam."
+		}
 	},
 	"audio": {
 		"title": "Audio",

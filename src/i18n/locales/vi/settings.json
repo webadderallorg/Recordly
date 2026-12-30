@@ -446,7 +446,14 @@
 			"balanced": "Cân bằng",
 			"quality": "Chất lượng cao"
 		},
-		"nativeMetal": "Xuất trực tiếp bằng Metal (beta)"
+		"nativeMetal": "Xuất trực tiếp bằng Metal (beta)",
+		"exportVideos": "Xuất {{count}} video",
+		"aspectRatios": {
+			"title": "Tỷ lệ khung hình",
+			"current": "{{ratio}} (hiện tại)",
+			"auto": "Tự động",
+			"hint": "Mỗi tỷ lệ bổ sung được lưu thành một tệp riêng cạnh tệp đầu tiên, có tỷ lệ trong tên."
+		}
 	},
 	"audio": {
 		"title": "Âm thanh",

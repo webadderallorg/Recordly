@@ -1,5 +1,6 @@
 import type { useI18n } from "@/contexts/I18nContext";
 import { resolveExportStatusModel } from "../exportStatusModel";
+import { getBatchProgressPercent } from "./aspectRatioBatch";
 import { type ExportLoadingMessage, getExportLoadingMessages } from "./exportLoadingMessages";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
@@ -39,8 +40,21 @@ export function useExportStatusViewModel({ t, session, settings, durationSeconds
 	} else {
 		exportHeadlines = getExportLoadingMessages(durationSeconds);
 	}
+	const batch = session.exportBatch;
+	const exportBatchLabel = batch
+		? t("editor.exportStatus.batchProgress", "File {{current}} of {{total}} · {{ratio}}", {
+				current: batch.index + 1,
+				total: batch.total,
+				ratio:
+					batch.aspectRatio === "native" ? t("editing.auto", "Auto") : batch.aspectRatio,
+			})
+		: null;
 	return {
 		...status,
+		exportDisplayProgress: batch
+			? getBatchProgressPercent(batch.index, batch.total, status.exportDisplayProgress)
+			: status.exportDisplayProgress,
+		exportBatchLabel,
 		exportRenderSpeedLabel,
 		exportPhaseLabel,
 		exportHeadlines,

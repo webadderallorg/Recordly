@@ -619,6 +619,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		tempPath: string;
 		fileName: string;
 		outputPath?: string | null;
+		besidePath?: string | null;
 		captionSidecar?: {
 			format: "srt" | "vtt" | "both";
 			cues: Array<{

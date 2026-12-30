@@ -446,7 +446,14 @@
 			"balanced": "Dengeli",
 			"quality": "Kalite"
 		},
-		"nativeMetal": "Yerel Metal dışa aktarımını kullan (beta)"
+		"nativeMetal": "Yerel Metal dışa aktarımını kullan (beta)",
+		"exportVideos": "{{count}} videoyu dışa aktar",
+		"aspectRatios": {
+			"title": "En boy oranları",
+			"current": "{{ratio}} (geçerli)",
+			"auto": "Otomatik",
+			"hint": "Her ek oran, ilk dosyanın yanına adında oran bulunan ayrı bir dosya olarak kaydedilir."
+		}
 	},
 	"audio": {
 		"title": "Ses",

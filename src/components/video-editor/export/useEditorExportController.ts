@@ -5,6 +5,7 @@ import {
 	estimateMp4FileBytes,
 	getEditedExportDurationSeconds,
 } from "@/lib/exporter/exportSizeEstimate";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import { getShareResolution } from "../cloud/shareResolution";
 import { type AgentExportCommand, createAgentExports } from "../hooks/agentExport";
@@ -27,6 +28,7 @@ type Input = {
 	exportIdentity?: import("../dashboard/libraryExportHistory").LibraryExportIdentity;
 	t: ReturnType<typeof useI18n>["t"];
 	projectName: string;
+	aspectRatio?: AspectRatio;
 	videoPath: string | null;
 	videoSourcePath: string | null;
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
@@ -113,6 +115,8 @@ export function useEditorExportController(input: Input) {
 		session: input.session,
 		handleExport: runner.handleExport,
 		recordSuccessfulExport: runner.recordSuccessfulExport,
+		projectName: input.projectName,
+		aspectRatio: input.aspectRatio,
 	});
 	useSmokeExportAutomation({
 		config: input.smokeConfig,

@@ -444,7 +444,14 @@
 			"balanced": "均衡",
 			"quality": "画质"
 		},
-		"nativeMetal": "使用原生 Metal 导出（测试版）"
+		"nativeMetal": "使用原生 Metal 导出（测试版）",
+		"exportVideos": "导出 {{count}} 个视频",
+		"aspectRatios": {
+			"title": "宽高比",
+			"current": "{{ratio}}（当前）",
+			"auto": "自动",
+			"hint": "每个额外的宽高比都会另存为单独的文件，放在第一个文件旁边，文件名包含该比例。"
+		}
 	},
 	"audio": {
 		"title": "音频",

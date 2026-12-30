@@ -444,7 +444,14 @@
 			"balanced": "Équilibré",
 			"quality": "Qualité"
 		},
-		"nativeMetal": "Utiliser l’exportation native Metal (bêta)"
+		"nativeMetal": "Utiliser l’exportation native Metal (bêta)",
+		"exportVideos": "Exporter {{count}} vidéos",
+		"aspectRatios": {
+			"title": "Formats d’image",
+			"current": "{{ratio}} (actuel)",
+			"auto": "Auto",
+			"hint": "Chaque format supplémentaire est enregistré dans son propre fichier à côté du premier, nommé d’après le format."
+		}
 	},
 	"audio": {
 		"title": "Audio",

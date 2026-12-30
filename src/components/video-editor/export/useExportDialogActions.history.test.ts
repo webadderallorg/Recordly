@@ -23,6 +23,7 @@ function setup(finalize: () => Promise<unknown>, fileName = "fake.mp4") {
 		pendingExportSaveRef: { current: { tempFilePath: `/tmp/${fileName}`, fileName } },
 		exportIdentityRef: { current: original },
 		setHasPendingExportSave: vi.fn(),
+		setBatchFilesSkipped: vi.fn(),
 		setExportError: vi.fn(),
 		setExportedFilePath: vi.fn(),
 		setShowExportDropdown: vi.fn(),
@@ -79,6 +80,15 @@ it.each([
 	await actions.handleRetrySaveExport();
 	expect(saved).not.toHaveBeenCalled();
 });
+it("keeps the skipped size count visible after saving the pending file", async () => {
+	const { actions, session } = setup(async () => ({ success: true, path: "/saved/demo.mp4" }));
+	Object.assign(session.pendingExportSaveRef.current, { batchFilesSkipped: 2 });
+	await actions.handleRetrySaveExport();
+	expect(session.setBatchFilesSkipped).toHaveBeenCalledWith(2);
+	expect(session.setExportedFilePath).toHaveBeenCalledWith("/saved/demo.mp4");
+	expect(session.pendingExportSaveRef.current).toBeNull();
+});
+
 it("Save Again keeps the original export identity while its save dialog is pending", async () => {
 	let resolve!: (value: unknown) => void;
 	const response = new Promise((r) => {

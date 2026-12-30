@@ -6,6 +6,7 @@ import {
 	RENDERER_LAYER_OMITTED_EVENT,
 	RENDERER_LAYER_SUBSTITUTED_EVENT,
 } from "@/lib/exporter/rendererMedia";
+import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import type { ShareResolution } from "../cloud/shareResolution";
 import type { Mp4ExportRouting } from "../mp4ExportRouting";
@@ -39,11 +40,27 @@ export type ExportRunnerInput = {
 		quality?: ExportQuality,
 		shareResolution?: ShareResolution,
 		route?: Pick<Mp4ExportRouting, "pipelineModel" | "backendPreference">,
+		aspectRatio?: AspectRatio,
 	) => Promise<SupportedMp4Dimensions>;
 	captionSidecarPayload?: PendingExportSave["captionSidecar"];
 	experimentalNvidiaCudaExport: boolean;
 	nvidiaCudaExportAvailable: boolean;
 };
+
+/** Error line shown while a canceled save waits for Save Again. */
+export function getSaveDialogCanceledMessage(pending?: PendingExportSave | null): string {
+	if (pending?.batchFilesSkipped) {
+		return translate(
+			"notifications.batchSaveDialogCanceled",
+			"Save dialog canceled. Save Again saves only this file; export again to make the other {{count}} sizes.",
+			{ count: pending.batchFilesSkipped },
+		);
+	}
+	return translate(
+		"notifications.saveDialogCanceled",
+		"Save dialog canceled. Click Save Again to save without re-rendering.",
+	);
+}
 
 export function showExportErrorToast(message: string) {
 	const summary = summarizeErrorMessage(message);

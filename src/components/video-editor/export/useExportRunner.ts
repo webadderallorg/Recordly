@@ -8,7 +8,8 @@ import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
 import { type LibraryExportIdentity, recordLibraryExport } from "../dashboard/libraryExportHistory";
 import { fromFileUrl } from "../projectMediaPaths";
 import { createSmokeExportProgressSampler } from "../smokeExportProgress";
-import type { ExportBranchContext } from "./exportBranchContext";
+import { isSameExportProject } from "./aspectRatioBatch";
+import type { ExportBranchContext, ExportRunOptions } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import { type PendingExportSave, writeSmokeExportReport } from "./exportPersistence";
 import { type ExportRunnerInput, showExportErrorToast } from "./exportRunnerSupport";
@@ -34,7 +35,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 	const handleExport = useCallback(
 		async (
 			settings: ExportSettings,
-			options?: { destination?: "download" | "share"; agentOutputPath?: string },
+			options?: ExportRunOptions,
 		): Promise<string | undefined> => {
 			const operation = beginAppOperation("export.run");
 			const diagnostics = createExportDiagnostics(
@@ -42,15 +43,17 @@ export function useExportRunner(input: ExportRunnerInput) {
 				options?.destination ?? "download",
 				operation,
 			);
-			const runInput = inputRef.current;
+			const currentInput = inputRef.current;
+			const batch = options?.batchProject;
+			const runInput = batch?.render?.input ?? currentInput;
 			const exportIdentity = {
 				...runInput.exportIdentity,
 				sourcePath:
 					runInput.exportIdentity?.sourcePath ??
 					(runInput.videoPath ? fromFileUrl(runInput.videoPath) : undefined),
 			};
-			const { videoPath, videoPlaybackRef, appearance, exportSession, smokeExportConfig } =
-				runInput;
+			const { videoPath, videoPlaybackRef, exportSession } = currentInput;
+			const { appearance, smokeExportConfig } = runInput;
 			const { shadowIntensity } = appearance;
 			const {
 				setIsExporting,
@@ -77,8 +80,37 @@ export function useExportRunner(input: ExportRunnerInput) {
 				return;
 			}
 
-			if (runInput.exportSession.exportIdentityRef)
-				runInput.exportSession.exportIdentityRef.current = exportIdentity;
+			if (batch) {
+				const project = {
+					videoPath,
+					projectId: currentInput.exportIdentity?.projectId,
+					projectPath: currentInput.exportIdentity?.projectPath,
+				};
+				batch.pinned ??= project;
+				if (!isSameExportProject(batch.pinned, project)) {
+					diagnostics.block("batch-project-changed");
+					diagnostics.complete(false);
+					const message = translate(
+						"notifications.batchProjectChanged",
+						"Another project was opened, so the remaining sizes were not exported.",
+					);
+					setExportError(message);
+					toast.error(message);
+					return;
+				}
+			}
+
+			if (exportSession.exportIdentityRef)
+				exportSession.exportIdentityRef.current = exportIdentity;
+
+			// Keep the first edit and its preview scale across ratios. Session refs stay live.
+			const container = playback?.containerRef?.current;
+			const render = batch?.render ?? {
+				input: runInput,
+				previewWidth: container?.clientWidth || 1920,
+				previewHeight: container?.clientHeight || 1080,
+			};
+			if (batch) batch.render = render;
 
 			const exportRunId = exportRunIdRef.current + 1;
 			exportRunIdRef.current = exportRunId;
@@ -100,20 +132,24 @@ export function useExportRunner(input: ExportRunnerInput) {
 			setExportError(null);
 			clearPendingExportSave();
 			if (options?.destination !== "share") {
-				const fileName = getExportFileName(runInput.projectName, settings.format);
+				const fileName =
+					options?.fileName ?? getExportFileName(runInput.projectName, settings.format);
 				exportSession.setSuggestedFileName(fileName);
 				const sidecarFormat =
 					settings.format === "mp4" && settings.includeCaptionSidecar
 						? runInput.captionSidecarPayload?.format
 						: undefined;
-				void window.electronAPI
-					.suggestExportFileName?.(fileName, sidecarFormat)
-					.then((suggested) => {
-						if (suggested && !exportWasCancelled()) {
-							exportSession.setSuggestedFileName(suggested);
-						}
-					})
-					.catch(() => undefined);
+				// Later files of a multi-ratio export land beside the first, not in Downloads.
+				if (!options?.saveBesidePath) {
+					void window.electronAPI
+						.suggestExportFileName?.(fileName, sidecarFormat)
+						.then((suggested) => {
+							if (suggested && !exportWasCancelled()) {
+								exportSession.setSuggestedFileName(suggested);
+							}
+						})
+						.catch(() => undefined);
+				}
 			}
 			const smokeExportStartedAt = smokeExportConfig.enabled ? performance.now() : null;
 
@@ -123,12 +159,8 @@ export function useExportRunner(input: ExportRunnerInput) {
 				await stopGifSizeEstimates();
 				if (exportWasCancelled()) return;
 
-				// Get preview CONTAINER dimensions for scaling
 				diagnostics.stage("prepare-preview");
-				const playbackRef = videoPlaybackRef.current;
-				const containerElement = playbackRef?.containerRef?.current;
-				const previewWidth = containerElement?.clientWidth || 1920;
-				const previewHeight = containerElement?.clientHeight || 1080;
+				const { previewWidth, previewHeight } = render;
 				const effectiveShadowIntensity =
 					smokeExportConfig.enabled && smokeExportConfig.shadowIntensity !== undefined
 						? smokeExportConfig.shadowIntensity
@@ -142,7 +174,7 @@ export function useExportRunner(input: ExportRunnerInput) {
 				const recordSmokeProgress = smokeProgressSampler.record;
 
 				const branchContext: ExportBranchContext = {
-					input: { ...runInput, videoPath },
+					input: { ...runInput, videoPath, exportSession, videoPlaybackRef },
 					settings,
 					options,
 					billingRef,

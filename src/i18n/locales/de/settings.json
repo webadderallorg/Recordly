@@ -444,7 +444,14 @@
 			"balanced": "Ausgewogen",
 			"quality": "Qualität"
 		},
-		"nativeMetal": "Nativen Metal-Export verwenden (Beta)"
+		"nativeMetal": "Nativen Metal-Export verwenden (Beta)",
+		"exportVideos": "{{count}} Videos exportieren",
+		"aspectRatios": {
+			"title": "Seitenverhältnisse",
+			"current": "{{ratio}} (aktuell)",
+			"auto": "Auto",
+			"hint": "Jedes zusätzliche Seitenverhältnis wird als eigene Datei neben der ersten gespeichert und nach dem Verhältnis benannt."
+		}
 	},
 	"audio": {
 		"title": "Audio",
