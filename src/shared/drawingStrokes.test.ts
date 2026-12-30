@@ -52,7 +52,7 @@ describe("normalizeDrawingStrokes", () => {
 			{
 				tool: "arrow",
 				color: "#ff3b30",
-				width: 0.08,
+				width: 5,
 				points: [
 					[-1, 2],
 					[0.5, 0.5],
@@ -72,6 +72,27 @@ describe("normalizeDrawingStrokes", () => {
 		expect(result.points[0]).toEqual([0, 0.5]);
 		expect(result.points.at(-1)).toEqual([1, 0.5]);
 		expect(result.points[MAX_POINTS_PER_STROKE / 2]?.[0]).toBeCloseTo(0.5, 2);
+	});
+
+	it("resamples times alongside points and offsets both to board time", () => {
+		const total = MAX_POINTS_PER_STROKE + 100;
+		const points = Array.from({ length: total }, (_, i) => [i / total, 0.5]);
+		const pointTimesMs = points.map((_, i) => 1000 + i);
+		const strokes = normalizeDrawingStrokes([
+			{ ...stroke(), points, pointTimesMs, endMs: 1000 + total, removedMs: 6000 },
+		]);
+		const [board] = groupStrokesIntoBoards(strokes, 7000);
+		const [timed] = board.strokes;
+		expect(timed.pointTimesMs).toEqual(timed.points.map(([x]) => Math.round(x * total)));
+	});
+
+	it("bounds timestamps monotonically and drops incomplete timing data", () => {
+		const [bounded, legacy] = normalizeDrawingStrokes([
+			stroke({ pointTimesMs: [1700, 800] }),
+			stroke({ pointTimesMs: [1000] }),
+		]);
+		expect(bounded.pointTimesMs).toEqual([1400, 1400]);
+		expect(legacy.pointTimesMs).toBeUndefined();
 	});
 
 	it("ignores non arrays", () => {

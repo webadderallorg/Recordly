@@ -52,6 +52,34 @@ function createContext() {
 }
 
 describe("renderAnnotations drawing annotations", () => {
+	it("exports only the samples reached at the adjusted time in cropped coordinates", async () => {
+		const drawing = drawingRegion();
+		const region = {
+			...drawing,
+			drawingPlaybackRate: 2,
+			drawingOffsetMs: 100,
+			drawingStrokes: [
+				{
+					...drawing.drawingStrokes![0],
+					points: [
+						[0.5, 0.25],
+						[0.75, 0.5],
+						[1, 1],
+					] as Array<[number, number]>,
+					pointTimesMs: [500, 700, 900],
+				},
+			],
+		};
+		const { ctx, lineEnds } = createContext();
+		await renderAnnotations(ctx, [region], 1920, 1080, 2300, 1, undefined, undefined, {
+			x: 0,
+			y: 0,
+			width: 1600,
+			height: 900,
+			sourceCrop: { x: 0.5, y: 0.25, width: 0.5, height: 0.5 },
+		});
+		expect(lineEnds).toEqual([[800, 450]]);
+	});
 	it("draws strokes relative to the annotation start while it is active", async () => {
 		const active = createContext();
 		await renderAnnotations(active.ctx, [drawingRegion()], 1920, 1080, 3000);

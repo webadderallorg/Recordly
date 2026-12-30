@@ -29,9 +29,9 @@ import {
 	setPendingCursorSamples,
 	windowsNativeCaptureActive,
 } from "../../state";
+import { closeDrawingOverlay, setRecordingDrawingShortcutActive } from "../drawingOverlay";
 import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
-import { closeDrawingOverlay, setRecordingDrawingShortcutActive } from "../drawingOverlay";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
@@ -113,8 +113,12 @@ export function applyRecordingState(
 	}
 
 	setRecordingZoomShortcutActive(recording);
-	// Portal captures run no cursor clock, so strokes could not be timed against the video.
-	setRecordingDrawingShortcutActive(recording, !isLinuxPortalCaptureActive());
+	// Electron cannot exclude the overlay on Linux. Portal capture also lacks a cursor clock.
+	const supportsContentProtection = process.platform === "darwin" || process.platform === "win32";
+	setRecordingDrawingShortcutActive(
+		recording,
+		supportsContentProtection && !isLinuxPortalCaptureActive(),
+	);
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;

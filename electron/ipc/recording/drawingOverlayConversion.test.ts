@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertOverlayStrokes } from "./drawingOverlayConversion";
+import { convertOverlayStrokes, type ProjectedStroke } from "./drawingOverlayConversion";
 
 const display = { width: 2000, height: 1000 };
 
@@ -89,6 +89,73 @@ describe("convertOverlayStrokes", () => {
 			[1.5, 0.7],
 		]);
 		expect(result[0].width).toBeCloseTo(6 / 500);
+	});
+
+	it("projects only newly appended points after a window moves and resizes", () => {
+		const history: ProjectedStroke[] = [];
+		const capture = (origin: number, width: number) =>
+			context({
+				normalizePoint: ({ x, y }: { x: number; y: number }) => ({
+					cx: (x - origin) / width,
+					cy: (y - 50) / 500,
+				}),
+			});
+		const first = { ...raw, points: [[50, 100]], pointTimes: [11000] };
+		const [before] = convertOverlayStrokes([first], capture(100, 500), history);
+		const later = {
+			...first,
+			points: [...first.points, [700, 200]],
+			pointTimes: [11000, 11200],
+		};
+		const [after] = convertOverlayStrokes([later], capture(300, 1000), history);
+		expect(before.points).toEqual([[0.1, 0.2]]);
+		expect(after.points).toEqual([
+			[0.1, 0.2],
+			[0.5, 0.4],
+		]);
+		expect(after.pointTimesMs).toEqual([1000, 1200]);
+		expect(after.width).toBeCloseTo(6 / 500);
+	});
+
+	it("keeps overlapping pen edges, arrowheads and the widest highlighter", () => {
+		const capture = context({
+			normalizePoint: ({ x, y }: { x: number; y: number }) => ({
+				cx: (x - 500) / 500,
+				cy: (y - 50) / 100,
+			}),
+		});
+		const result = convertOverlayStrokes(
+			[
+				{
+					...raw,
+					width: 4,
+					points: [
+						[399, 0],
+						[399, 80],
+					],
+				},
+				{
+					...raw,
+					tool: "arrow",
+					width: 4,
+					points: [
+						[410, -4],
+						[470, -4],
+					],
+				},
+				{
+					...raw,
+					tool: "highlighter",
+					width: 160,
+					points: [
+						[480, 10],
+						[500, 50],
+					],
+				},
+			],
+			capture,
+		);
+		expect(result.map((stroke) => stroke.width)).toEqual([0.008, 0.008, 0.32]);
 	});
 
 	it("skips malformed entries", () => {

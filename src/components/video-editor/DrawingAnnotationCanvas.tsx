@@ -2,10 +2,11 @@ import { useEffect, useRef } from "react";
 import { drawDrawingStrokes } from "@/lib/drawingRender";
 import type { resolveAnnotationMotion } from "./annotationMotion";
 import { annotationGeometry } from "./annotations/geometry";
-import type { AnnotationRegion } from "./types";
+import type { AnnotationRegion, CropRegion } from "./types";
 
 interface DrawingAnnotationCanvasProps {
 	annotation: AnnotationRegion;
+	crop?: CropRegion;
 	pose?: ReturnType<typeof resolveAnnotationMotion>;
 	timeMs: number;
 	recordingRect: { x: number; y: number; width: number; height: number };
@@ -15,6 +16,7 @@ interface DrawingAnnotationCanvasProps {
 /** Preview of a recorded drawing session. It never takes pointer input from the video. */
 export function DrawingAnnotationCanvas({
 	annotation,
+	crop,
 	pose,
 	timeMs,
 	recordingRect,
@@ -43,8 +45,8 @@ export function DrawingAnnotationCanvas({
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, canvas.width, canvas.height);
 		ctx.scale(ratio, ratio);
-		drawDrawingStrokes(ctx, strokes ?? [], width, height, relativeTimeMs);
-	}, [strokes, width, height, relativeTimeMs]);
+		drawDrawingStrokes(ctx, strokes ?? [], width, height, relativeTimeMs, crop);
+	}, [strokes, width, height, relativeTimeMs, crop]);
 
 	return (
 		<canvas

@@ -6,6 +6,7 @@ export interface OverlayStroke {
 	color: string;
 	width: number;
 	points: Array<[number, number]>;
+	pointTimes?: number[];
 	startAt: number;
 	endAt: number;
 	removedAt: number | null;
@@ -23,30 +24,74 @@ interface ConversionContext {
 	closeAtMs: number;
 }
 
-// Sample a horizontal span instead of one pixel to reduce DPI rounding errors.
-function measureHorizontalScale({ displayOrigin, displaySize, normalizePoint }: ConversionContext) {
-	const span = Math.max(1, displaySize.width / 2);
-	const from = normalizePoint(displayOrigin).cx;
-	const to = normalizePoint({ x: displayOrigin.x + span, y: displayOrigin.y }).cx;
-	return (to - from) / span;
+export interface ProjectedStroke {
+	points: DrawingStroke["points"];
+	width: number;
+	paddingX: number;
+	paddingY: number;
+}
+
+function projectBrush(
+	stroke: Partial<OverlayStroke>,
+	{ displayOrigin, displaySize, normalizePoint }: ConversionContext,
+): ProjectedStroke {
+	// Measure spans rather than single pixels to limit DPI rounding error.
+	const dx = Math.max(1, displaySize.width / 2);
+	const dy = Math.max(1, displaySize.height / 2);
+	const origin = normalizePoint(displayOrigin);
+	const xScale =
+		Math.abs(normalizePoint({ x: displayOrigin.x + dx, y: displayOrigin.y }).cx - origin.cx) /
+		dx;
+	const yScale =
+		Math.abs(normalizePoint({ x: displayOrigin.x, y: displayOrigin.y + dy }).cy - origin.cy) /
+		dy;
+	const width = Number(stroke.width);
+	// Conservatively include the round cap, shadow and arrowhead before rejecting
+	// wholly unrelated marks. The canvas performs exact clipping.
+	const extent = width * 4 + (stroke.tool === "arrow" ? Math.max(10, width * 4) : 0);
+	return {
+		points: [],
+		width: width * xScale,
+		paddingX: extent * xScale,
+		paddingY: extent * yScale,
+	};
 }
 
 /**
  * Turn overlay strokes into recording-relative strokes. A stroke that is still
  * visible when the overlay closes is removed at `closeAtMs`.
  */
-export function convertOverlayStrokes(raw: unknown, context: ConversionContext): DrawingStroke[] {
+export function convertOverlayStrokes(
+	raw: unknown,
+	context: ConversionContext,
+	history: ProjectedStroke[] = [],
+): DrawingStroke[] {
 	if (!Array.isArray(raw)) return [];
 	const { displayOrigin, normalizePoint, toElapsedMs, closeAtMs } = context;
 
-	const probeRatio = measureHorizontalScale(context);
-
-	const converted = raw.flatMap((entry) => {
+	const converted = raw.flatMap((entry, index) => {
 		const stroke = entry as Partial<OverlayStroke> | null;
 		if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return [];
 		const startAt = Number(stroke.startAt);
 		const endAt = Number(stroke.endAt);
 		if (!Number.isFinite(startAt) || !Number.isFinite(endAt)) return [];
+		// The page only appends strokes and points, even on undo. Index the
+		// original arrays before filtering or resampling so old points stay put
+		// when the captured window moves or resizes between snapshots.
+		const projected = (history[index] ??= projectBrush(stroke, context));
+		const { points, width, paddingX, paddingY } = projected;
+		for (let i = points.length; i < stroke.points.length; i++) {
+			const [x, y] = stroke.points[i];
+			const { cx, cy } = normalizePoint({ x: displayOrigin.x + x, y: displayOrigin.y + y });
+			points.push([cx, cy]);
+		}
+		if (
+			points.every(([x]) => x < -paddingX) ||
+			points.every(([x]) => x > 1 + paddingX) ||
+			points.every(([, y]) => y < -paddingY) ||
+			points.every(([, y]) => y > 1 + paddingY)
+		)
+			return [];
 		const removedAt =
 			typeof stroke.removedAt === "number" && Number.isFinite(stroke.removedAt)
 				? stroke.removedAt
@@ -55,14 +100,11 @@ export function convertOverlayStrokes(raw: unknown, context: ConversionContext):
 			{
 				tool: stroke.tool,
 				color: stroke.color,
-				width: Math.abs(Number(stroke.width) * probeRatio),
-				points: stroke.points.map(([x, y]) => {
-					const { cx, cy } = normalizePoint({
-						x: displayOrigin.x + x,
-						y: displayOrigin.y + y,
-					});
-					return [cx, cy] as [number, number];
-				}),
+				width,
+				points,
+				pointTimesMs: Array.isArray(stroke.pointTimes)
+					? stroke.pointTimes.map((at) => toElapsedMs(at))
+					: undefined,
 				startMs: toElapsedMs(startAt),
 				endMs: toElapsedMs(endAt),
 				removedMs: toElapsedMs(removedAt),

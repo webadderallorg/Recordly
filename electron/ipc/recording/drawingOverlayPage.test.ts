@@ -68,6 +68,40 @@ describe("buildDrawingOverlayHtml", () => {
 		}
 	});
 
+	it.each([
+		false,
+		true,
+	])("keeps the original motion times after a long hold (line %s)", (shiftKey) => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(11000);
+			const page = runPage();
+			page.canvasListeners.get("pointerdown")?.({ ...page.pointer(10, 10), shiftKey });
+			vi.advanceTimersByTime(200);
+			page.canvasListeners.get("pointermove")?.({
+				...page.pointer(30, 30),
+				timeStamp: 200,
+				getCoalescedEvents: () => [
+					{ ...page.pointer(20, 20), timeStamp: 100 },
+					{ ...page.pointer(30, 30), timeStamp: 200 },
+				],
+			});
+			vi.advanceTimersByTime(9800);
+			page.canvasListeners.get("pointerup")?.(page.pointer(30, 30));
+			expect(page.strokes()[0]).toMatchObject({
+				points: [
+					[10, 10],
+					[20, 20],
+					[30, 30],
+				],
+				pointTimes: [11000, 11100, 11200],
+				endAt: 11200,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("hands strokes to the main process as they are drawn", () => {
 		const page = runPage();
 		page.canvasListeners.get("pointerdown")?.(page.pointer(10, 10));

@@ -54,6 +54,51 @@ const strokeCount = (calls: Array<[string, ...unknown[]]>) =>
 	calls.filter(([name]) => name === "stroke").length;
 
 describe("drawDrawingStrokes", () => {
+	it("projects full-recording points through the crop without clamping the path", () => {
+		const { ctx, calls } = createContext();
+		drawDrawingStrokes(
+			ctx,
+			[
+				stroke({
+					points: [
+						[0, 0],
+						[0.75, 0.5],
+					],
+				}),
+			],
+			800,
+			400,
+			3000,
+			{ x: 0.5, y: 0.25, width: 0.5, height: 0.5 },
+		);
+		expect(calls).toContainEqual(["rect", 0, 0, 800, 400]);
+		expect(calls).toContainEqual(["moveTo", -800, -200]);
+		expect(calls).toContainEqual(["lineTo", 400, 200]);
+		expect(calls).toContainEqual(["stroke", 1, 16]);
+	});
+
+	it("holds ink during pauses and reveals simultaneous samples together", () => {
+		const timed = stroke({ pointTimesMs: [1000, 1900, 1900] });
+		const held = createContext();
+		drawDrawingStrokes(held.ctx, [timed], 1000, 500, 1899);
+		expect(held.calls).toContainEqual(["lineTo", 0.01, 0]);
+		const resumed = createContext();
+		drawDrawingStrokes(resumed.ctx, [timed], 1000, 500, 1900);
+		expect(resumed.calls).toContainEqual(["lineTo", 1000, 500]);
+	});
+
+	it("uses the last sampled shape endpoint during a drag", () => {
+		const { ctx, calls } = createContext();
+		drawDrawingStrokes(
+			ctx,
+			[stroke({ tool: "line", pointTimesMs: [1000, 1100, 1950] })],
+			1000,
+			500,
+			1200,
+		);
+		expect(calls).toContainEqual(["lineTo", 500, 250]);
+	});
+
 	it("preserves the inherited annotation opacity", () => {
 		for (const tool of ["pen", "highlighter"] as const) {
 			const { ctx, calls, state } = createContext();

@@ -129,6 +129,7 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 			color,
 			width: tool === "highlighter" ? size * 4 : size,
 			points: [[event.clientX, event.clientY]],
+			pointTimes: [now],
 			startAt: now,
 			endAt: now,
 			removedAt: null,
@@ -144,24 +145,24 @@ const DRAWING_OVERLAY_SCRIPT = String.raw`
 		if (!active) return;
 		// Fast mice report several positions per frame; keep them all for smooth curves.
 		const samples = event.getCoalescedEvents ? event.getCoalescedEvents() : [event];
+		const now = Date.now();
 		for (const sample of samples.length ? samples : [event]) {
 			const point = [sample.clientX, sample.clientY];
-			if (active.tool === "pen" || active.tool === "highlighter") {
-				const last = active.points[active.points.length - 1];
-				if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 1.5) continue;
-				active.points.push(point);
-			} else {
-				active.points = [active.points[0], point];
-			}
+			const last = active.points[active.points.length - 1];
+			const threshold = active.tool === "pen" || active.tool === "highlighter" ? 1.5 : 0;
+			if (Math.hypot(point[0] - last[0], point[1] - last[1]) < threshold) continue;
+			// Keep every shape endpoint too, so playback can follow direction changes.
+			const age = Math.max(0, event.timeStamp - sample.timeStamp) || 0;
+			active.endAt = Math.max(active.endAt, now - age);
+			active.points.push(point);
+			active.pointTimes.push(active.endAt);
 		}
-		active.endAt = Date.now();
 		render();
 		push(false);
 	});
 
 	const finish = () => {
 		if (!active) return;
-		active.endAt = Date.now();
 		active = null;
 		push(true);
 	};

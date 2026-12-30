@@ -21,6 +21,8 @@ export interface DrawingStroke {
 	color: string;
 	width: number;
 	points: Array<[number, number]>;
+	/** On the same clock as startMs. Older recordings use uniform reveal. */
+	pointTimesMs?: number[];
 	startMs: number;
 	endMs: number;
 	removedMs?: number;
@@ -29,7 +31,8 @@ export interface DrawingStroke {
 export const MAX_DRAWING_STROKES = 2000;
 export const MAX_POINTS_PER_STROKE = 4000;
 const MIN_STROKE_WIDTH = 0.0005;
-const MAX_STROKE_WIDTH = 0.08;
+// Overlay widths range up to 160 px on areas as small as 32 px.
+const MAX_STROKE_WIDTH = 160 / 32;
 // Bound untrusted coordinates while allowing paths across a small captured area.
 // Both renderers clip the actual path, including curves and shapes, on canvas.
 const MAX_OVERSCAN = 32;
@@ -50,7 +53,7 @@ export function isDrawingTool(value: unknown): value is DrawingTool {
 }
 
 /** Evenly thin a long path, keeping both endpoints, instead of cutting off its tail. */
-function resamplePoints(points: Array<[number, number]>, limit: number) {
+function resamplePoints<T>(points: T[], limit: number) {
 	if (points.length <= limit) return points;
 	const last = points.length - 1;
 	return Array.from(
@@ -69,8 +72,12 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 		const candidate = entry as Partial<DrawingStroke>;
 		if (!isDrawingTool(candidate.tool) || !Array.isArray(candidate.points)) continue;
 
-		let points: Array<[number, number]> = [];
-		for (const point of candidate.points) {
+		const startMs = Math.max(0, finiteOr(candidate.startMs, 0));
+		const endMs = Math.max(startMs, finiteOr(candidate.endMs, startMs));
+		const points: Array<[number, number]> = [];
+		const times = candidate.pointTimesMs;
+		const pointTimesMs: number[] = [];
+		for (const [index, point] of candidate.points.entries()) {
 			if (!Array.isArray(point) || point.length < 2) continue;
 			const x = finiteOr(point[0], Number.NaN);
 			const y = finiteOr(point[1], Number.NaN);
@@ -79,18 +86,15 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 				clamp(x, -MAX_OVERSCAN, 1 + MAX_OVERSCAN),
 				clamp(y, -MAX_OVERSCAN, 1 + MAX_OVERSCAN),
 			]);
+			if (Array.isArray(times) && Number.isFinite(times[index])) {
+				pointTimesMs.push(
+					clamp(times[index], pointTimesMs[pointTimesMs.length - 1] ?? startMs, endMs),
+				);
+			}
 		}
-		if (
-			points.every(([x]) => x < 0) ||
-			points.every(([x]) => x > 1) ||
-			points.every(([, y]) => y < 0) ||
-			points.every(([, y]) => y > 1)
-		)
-			continue;
-		points = resamplePoints(points, MAX_POINTS_PER_STROKE);
-
-		const startMs = Math.max(0, finiteOr(candidate.startMs, 0));
-		const endMs = Math.max(startMs, finiteOr(candidate.endMs, startMs));
+		// Brush and arrowhead overlap depends on the frame aspect ratio. Leave
+		// clipping to the canvas when only normalized coordinates are available.
+		if (!points.length) continue;
 		const stroke: DrawingStroke = {
 			tool: candidate.tool,
 			color:
@@ -98,7 +102,10 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 					? candidate.color.toLowerCase()
 					: DEFAULT_DRAWING_COLOR,
 			width: clamp(finiteOr(candidate.width, 0.004), MIN_STROKE_WIDTH, MAX_STROKE_WIDTH),
-			points,
+			points: resamplePoints(points, MAX_POINTS_PER_STROKE),
+			...(pointTimesMs.length === points.length
+				? { pointTimesMs: resamplePoints(pointTimesMs, MAX_POINTS_PER_STROKE) }
+				: {}),
 			startMs,
 			endMs,
 		};
@@ -147,6 +154,9 @@ export function groupStrokesIntoBoards(strokes: DrawingStroke[], totalMs: number
 			endMs,
 			strokes: group.map((stroke) => ({
 				...stroke,
+				...(stroke.pointTimesMs
+					? { pointTimesMs: stroke.pointTimesMs.map((time) => time - startMs) }
+					: {}),
 				startMs: stroke.startMs - startMs,
 				endMs: stroke.endMs - startMs,
 				...(stroke.removedMs === undefined

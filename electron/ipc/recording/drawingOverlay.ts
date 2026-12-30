@@ -6,7 +6,7 @@ import {
 	projectScreenPoint,
 	setRecordingDrawings,
 } from "../cursor/telemetry";
-import { convertOverlayStrokes } from "./drawingOverlayConversion";
+import { convertOverlayStrokes, type ProjectedStroke } from "./drawingOverlayConversion";
 import { buildDrawingOverlayHtml } from "./drawingOverlayPage";
 
 const accelerator = "CommandOrControl+Alt+D";
@@ -18,6 +18,7 @@ interface OverlaySession {
 	origin: { x: number; y: number };
 	size: { width: number; height: number };
 	raw: unknown;
+	history: ProjectedStroke[];
 	timer: ReturnType<typeof setInterval>;
 }
 
@@ -26,17 +27,21 @@ let session: OverlaySession | null = null;
 let finishedStrokes: DrawingStroke[] = [];
 
 function convertSession(active: OverlaySession, closeAtMs: number) {
-	return convertOverlayStrokes(active.raw, {
-		displayOrigin: active.origin,
-		displaySize: active.size,
-		normalizePoint: (point) =>
-			projectScreenPoint(point) ?? {
-				cx: (point.x - active.origin.x) / active.size.width,
-				cy: (point.y - active.origin.y) / active.size.height,
-			},
-		toElapsedMs: getCursorCaptureElapsedMs,
-		closeAtMs,
-	});
+	return convertOverlayStrokes(
+		active.raw,
+		{
+			displayOrigin: active.origin,
+			displaySize: active.size,
+			normalizePoint: (point) =>
+				projectScreenPoint(point) ?? {
+					cx: (point.x - active.origin.x) / active.size.width,
+					cy: (point.y - active.origin.y) / active.size.height,
+				},
+			toElapsedMs: getCursorCaptureElapsedMs,
+			closeAtMs,
+		},
+		active.history,
+	);
 }
 
 /** Mirror the board into the recording telemetry so a stop never has to wait for the page. */
@@ -50,9 +55,13 @@ async function syncStrokes() {
 		return;
 	}
 	try {
-		active.raw = await active.window.webContents.executeJavaScript(
+		const previous = active.raw;
+		const snapshot = await active.window.webContents.executeJavaScript(
 			"window.__recordlyDraw ? window.__recordlyDraw.snapshot() : []",
 		);
+		// A live push or a newer poll can overtake the snapshot.
+		if (active.raw !== previous) return;
+		active.raw = snapshot;
 	} catch {
 		return;
 	}
@@ -127,7 +136,7 @@ async function openDrawingOverlay() {
 	});
 
 	const timer = setInterval(() => void syncStrokes(), SYNC_INTERVAL_MS);
-	session = { window, origin: { x, y }, size: { width, height }, raw: [], timer };
+	session = { window, origin: { x, y }, size: { width, height }, raw: [], history: [], timer };
 	try {
 		await window.loadURL(
 			`data:text/html;charset=utf-8,${encodeURIComponent(buildDrawingOverlayHtml())}`,

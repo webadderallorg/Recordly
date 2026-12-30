@@ -1,3 +1,4 @@
+import type { CropRegion } from "@/components/video-editor/types";
 import type { DrawingStroke } from "@/shared/drawingStrokes";
 
 type DrawingContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -21,8 +22,16 @@ function smoothPath(ctx: DrawingContext, points: Array<[number, number]>) {
 	ctx.lineTo(last[0], last[1]);
 }
 
-function pointsAtProgress(stroke: DrawingStroke, progress: number): Array<[number, number]> {
-	const { points } = stroke;
+function pointsAtTime(stroke: DrawingStroke, timeMs: number): Array<[number, number]> {
+	const { points, pointTimesMs } = stroke;
+	if (pointTimesMs?.length === points.length) {
+		if (timeMs >= stroke.endMs) return points;
+		const next = pointTimesMs.findIndex((time) => time > timeMs);
+		return next < 0 ? points : points.slice(0, next);
+	}
+	// Older recordings only have the stroke's start and end.
+	const duration = stroke.endMs - stroke.startMs;
+	const progress = duration > 0 ? Math.min(1, (timeMs - stroke.startMs) / duration) : 1;
 	if (progress >= 1 || points.length < 2) return points;
 	if (stroke.tool === "pen" || stroke.tool === "highlighter") {
 		const count = Math.max(1, Math.ceil(points.length * progress));
@@ -63,10 +72,15 @@ function drawStroke(
 	stroke: DrawingStroke,
 	width: number,
 	height: number,
-	progress: number,
+	timeMs: number,
+	crop?: CropRegion,
 ) {
-	const visible = pointsAtProgress(stroke, progress);
-	const pixels = visible.map(([x, y]) => [x * width, y * height] as [number, number]);
+	const visible = pointsAtTime(stroke, timeMs);
+	if (!visible.length) return;
+	const pixels = visible.map(
+		([x, y]) =>
+			[(x - (crop?.x ?? 0)) * width, (y - (crop?.y ?? 0)) * height] as [number, number],
+	);
 	const lineWidth = Math.max(1, stroke.width * width);
 	const highlighter = stroke.tool === "highlighter";
 
@@ -130,7 +144,18 @@ export function drawDrawingStrokes(
 	width: number,
 	height: number,
 	timeMs: number,
+	crop?: CropRegion,
 ) {
+	// Points and brush widths are normalized to the uncropped recording.
+	const sourceWidth = width / (crop?.width ?? 1);
+	const sourceHeight = height / (crop?.height ?? 1);
+	if (
+		!Number.isFinite(sourceWidth) ||
+		!Number.isFinite(sourceHeight) ||
+		sourceWidth <= 0 ||
+		sourceHeight <= 0
+	)
+		return;
 	ctx.save();
 	// Preview and export share the annotation bounds, so round caps never spill outside them.
 	ctx.beginPath();
@@ -139,9 +164,7 @@ export function drawDrawingStrokes(
 	for (const stroke of strokes) {
 		if (timeMs < stroke.startMs) continue;
 		if (stroke.removedMs !== undefined && timeMs >= stroke.removedMs) continue;
-		const duration = stroke.endMs - stroke.startMs;
-		const progress = duration > 0 ? Math.min(1, (timeMs - stroke.startMs) / duration) : 1;
-		drawStroke(ctx, stroke, width, height, progress);
+		drawStroke(ctx, stroke, sourceWidth, sourceHeight, timeMs, crop);
 	}
 	ctx.restore();
 }
