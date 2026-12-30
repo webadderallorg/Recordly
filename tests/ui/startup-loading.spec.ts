@@ -73,7 +73,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 	});
 }
 
-test("Home keeps its dashboard skeleton while the shared editor module loads", async ({ page }) => {
+test("Home keeps its dashboard skeleton while the standalone Home module loads", async ({
+	page,
+}) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
@@ -82,7 +84,7 @@ test("Home keeps its dashboard skeleton while the shared editor module loads", a
 	const paused = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.route("**/components/video-editor/EditorWindow.tsx*", async (route) => {
+	await page.route("**/components/video-editor/dashboard/HomeWindow.tsx*", async (route) => {
 		await paused;
 		await route.continue();
 	});
@@ -95,38 +97,38 @@ test("Home keeps its dashboard skeleton while the shared editor module loads", a
 	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
 });
 
-test("Home retains its skeleton during session lookup and then opens the dashboard", async ({
+test("cold Home exposes controls while its project list loads without restoring the editor", async ({
 	page,
 }) => {
 	await installDesktopBridge(page);
 	await installDesktopBridgeOverrides(page, () => {
 		window.electronAPI.getEditorStartupView = () => "home";
 		window.electronAPI.loadCurrentProjectFile = async () => {
+			document.documentElement.dataset.editorRestoreRequested = "true";
+			return { success: false };
+		};
+		window.electronAPI.listProjectFiles = async () => {
 			await new Promise<void>((resolve) => {
-				window.addEventListener("test-release-initial-project", () => resolve(), {
+				window.addEventListener("test-release-initial-projects", () => resolve(), {
 					once: true,
 				});
 				document.documentElement.dataset.homeLookupPending = "true";
 			});
-			return { success: false };
+			return { success: true, entries: [] };
 		};
-		window.electronAPI.getCurrentRecordingSession = async () => ({
-			success: false,
-			session: null,
-		});
-		window.electronAPI.getCurrentVideoPath = async () => ({ success: false, path: null });
 	});
 	await page.goto("/?windowType=editor");
 	await expect(page.locator("html")).toHaveAttribute("data-home-lookup-pending", "true", {
 		timeout: 30000,
 	});
-	await expect(page.getByRole("status", { name: "Loading home", exact: true })).toBeVisible();
+	const home = page.getByRole("dialog", { name: "Projects dashboard", exact: true });
+	await expect(home.getByRole("textbox", { name: "Search projects" })).toBeVisible();
+	await expect(home.getByLabel("Loading projects")).toBeVisible();
+	await expect(page.locator("html")).not.toHaveAttribute("data-editor-restore-requested");
 	await expect(page.getByRole("status", { name: "Loading editor", exact: true })).toHaveCount(0);
-	await page.evaluate(() => window.dispatchEvent(new Event("test-release-initial-project")));
-	await expect(
-		page.getByRole("dialog", { name: "Projects dashboard", exact: true }),
-	).toBeVisible();
-	await expect(page.getByRole("status", { name: "Loading home", exact: true })).toHaveCount(0);
+	await page.evaluate(() => window.dispatchEvent(new Event("test-release-initial-projects")));
+	await expect(home.getByRole("heading", { name: "No projects yet", exact: true })).toBeVisible();
+	await expect(home.getByLabel("Loading projects")).toHaveCount(0);
 });
 
 test("a Home window switches to the editor wireframe on reload after a recording", async ({
@@ -208,11 +210,25 @@ test("Home navigation keeps the Home skeleton while a retained project finishes 
 	).toBeVisible();
 });
 
-for (const width of [1440, 800]) {
+for (const width of [1440, 1060, 800]) {
 	test(`startup editor wireframe matches the live frame at ${width}px`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 900 });
 		await installDesktopBridge(page);
 		await installDesktopBridgeOverrides(page, () => {
+			window.electronAPI.agentSettings = async () => ({
+				clients: {},
+				captureSupported: false,
+			});
+			const video = window.electronAPI.getCurrentVideoPath;
+			window.electronAPI.getCurrentVideoPath = async () => {
+				await new Promise<void>((resolve) => {
+					window.addEventListener("release-editor-frame", () => resolve(), {
+						once: true,
+					});
+					document.documentElement.dataset.editorHeld = "true";
+				});
+				return video();
+			};
 			// Compare the normal editor frame; the bootstrap has no update notification.
 			window.electronAPI.getCurrentUpdateToastPayload = async () => null;
 		});
@@ -220,32 +236,72 @@ for (const width of [1440, 800]) {
 		await page.goto("/?windowType=editor");
 		const wireframe = {
 			header: await page.locator(".boot-editor .boot-header").boundingBox(),
+			rail: await page.locator(".boot-rail").boundingBox(),
+			gallery: await page.locator(".boot-swatches").boundingBox(),
+			clip: await page.locator(".boot-timeline .loading-track-clip").boundingBox(),
 			inspector: await page.locator(".boot-settings").boundingBox(),
 			timeline: await page.locator(".boot-timeline").boundingBox(),
 			preview: await page.locator(".boot-canvas .loading-preview-frame").boundingBox(),
 			playback: await page.locator(".boot-editor .loading-playback").boundingBox(),
 		};
-		await expect(page.locator(".boot-rail i")).toHaveCount(4);
+		await expect(page.locator(".boot-rail i")).toHaveCount(6);
+		await expect(page.locator(".boot-editor .loading-mcp")).toBeVisible();
 		await page.screenshot({ path: `test-results/editor-wireframe-${width}.png` });
 		await page.unroute("**/src/main.tsx*");
 		await page.reload();
+		await expect(page.locator("html")).toHaveAttribute("data-editor-held", "true", {
+			timeout: 20000,
+		});
+		const skeleton = {
+			header: await page.locator(".app-frame-header").boundingBox(),
+			rail: await page.locator("[data-loading-rail]").boundingBox(),
+			gallery: await page.locator("[data-loading-inspector] .grid-cols-5").boundingBox(),
+			clip: await page.locator(".loading-track-clip").boundingBox(),
+			inspector: await page.locator("[data-loading-inspector]").boundingBox(),
+			timeline: await page.locator("[data-loading-timeline]").boundingBox(),
+			preview: await page.locator(".loading-preview-frame").boundingBox(),
+			playback: await page.locator(".loading-playback").boundingBox(),
+		};
+		await page.screenshot({
+			path: `test-results/editor-skeleton-${width}.png`,
+			animations: "disabled",
+		});
+		await page.evaluate(() => window.dispatchEvent(new Event("release-editor-frame")));
 		await expect(page.locator(".editor-inspector")).toBeVisible();
 		await expect(page.locator(".app-update-banner")).toHaveCount(0);
+		await expect(page.locator('[data-variant="clip"]').first()).toBeVisible();
+		await expect(
+			page.locator(".editor-header").getByRole("button", { name: "Connect agents" }),
+		).toBeVisible();
 		const live = {
+			rail: await page.getByRole("navigation", { name: "Editor tools" }).boundingBox(),
+			gallery: await page.getByTestId("background-slider").boundingBox(),
+			clip: await page.locator('[data-variant="clip"] .timeline-block').first().boundingBox(),
 			header: await page.locator(".editor-header").boundingBox(),
 			inspector: await page.locator(".editor-inspector .app-frame-surface").boundingBox(),
 			timeline: await page.locator("[data-timeline-panel]").boundingBox(),
 			preview: await page.locator(".editor-preview-frame").boundingBox(),
 			playback: await page.locator(".editor-playback").boundingBox(),
 		};
-		for (const region of ["header", "inspector", "timeline", "preview", "playback"] as const) {
-			for (const dimension of ["x", "y", "width", "height"] as const) {
-				expect(
-					Math.abs(wireframe[region]![dimension] - live[region]![dimension]),
-					`${region} ${dimension}`,
-				).toBeLessThan(2);
+		await page.screenshot({ path: `test-results/editor-live-${width}.png` });
+		for (const region of [
+			"header",
+			"inspector",
+			"timeline",
+			"preview",
+			"playback",
+			"rail",
+			"gallery",
+			"clip",
+		] as const) {
+			for (const placeholder of [wireframe, skeleton]) {
+				for (const dimension of ["x", "y", "width", "height"] as const) {
+					expect(
+						Math.abs(placeholder[region]![dimension] - live[region]![dimension]),
+						`${region} ${dimension}`,
+					).toBeLessThan(2);
+				}
 			}
 		}
-		await page.screenshot({ path: `test-results/editor-live-${width}.png` });
 	});
 }

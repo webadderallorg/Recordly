@@ -1,13 +1,22 @@
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { createInterface } from "node:readline";
+import {
+	commands,
+	navigationKeys,
+	type RecordedCommand,
+} from "../../../src/shared/recordingShortcuts";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
+import { getPrebundledNativeHelperPath } from "../paths/binaries";
 import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import {
 	hasLoggedInteractionHookFailure,
 	interactionCaptureCleanup,
 	isCursorCaptureActive,
 	lastLeftClick,
+	portalMonitorActive,
 	setHasLoggedInteractionHookFailure,
 	setInteractionCaptureCleanup,
 	setLastLeftClick,
@@ -15,17 +24,26 @@ import {
 } from "../state";
 import type {
 	CursorInteractionType,
+	HookEventListener,
 	HookMouseEvent,
 	UiohookLike,
 	UiohookModuleNamespace,
 } from "../types";
-import { getScreen } from "../utils";
 import {
+	isLinuxWaylandPointerCaptureAvailable,
+	startLinuxWaylandPointerCapture,
+} from "./linuxWaylandPointer";
+import {
+	captureShortcut,
 	getCursorCaptureElapsedMs,
+	getCursorScreenPoint,
 	getHookCursorScreenPoint,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
 	isCursorCapturePaused,
+	isWaylandPressInCapture,
 	pushCursorSample,
+	releaseWaylandButton,
 } from "./telemetry";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -197,15 +215,11 @@ export function shouldStartGlobalInteractionHook(
 	return platform !== "darwin";
 }
 
-export function recordCursorMouseDown(button: 1 | 2 | 3) {
-	if (!isCursorCaptureActive || isCursorCapturePaused()) {
-		return;
-	}
-
+function overInteractiveHud() {
 	const hudBounds = getHudOverlayInteractiveBounds();
 	const hud = getHudOverlayWindow();
 	if (hud?.isVisible() && !hud.isMinimized() && hudBounds) {
-		const cursor = getScreen().getCursorScreenPoint();
+		const cursor = getCursorScreenPoint();
 		const isInsideHudInteractiveElement = hudBounds.some(
 			(bounds) =>
 				cursor.x >= bounds.left &&
@@ -214,16 +228,25 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 				cursor.y <= bounds.bottom,
 		);
 		if (isInsideHudInteractiveElement) {
-			return;
+			return true;
 		}
 	}
 
+	return false;
+}
+
+export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
+	if (!isCursorCaptureActive || isCursorCapturePaused()) {
+		return;
+	}
+
+	if (overInteractiveHud()) return;
 	const point = getNormalizedCursorPoint();
 	if (!point) {
 		return;
 	}
 
-	const timeMs = getCursorCaptureElapsedMs();
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
 	let interactionType: CursorInteractionType = "click";
 
 	if (button === 2) {
@@ -236,17 +259,24 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 			? Math.hypot(point.cx - lastLeftClick.cx, point.cy - lastLeftClick.cy)
 			: Number.POSITIVE_INFINITY;
 
-		if (lastLeftClick && timeMs - lastLeftClick.timeMs <= thresholdMs && distance <= 0.04) {
+		if (
+			lastLeftClick &&
+			timeMs >= lastLeftClick.timeMs &&
+			timeMs - lastLeftClick.timeMs <= thresholdMs &&
+			distance <= 0.04
+		) {
 			interactionType = "double-click";
 		}
 
-		setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
+		if (!lastLeftClick || timeMs >= lastLeftClick.timeMs)
+			setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
 	}
 
 	pushCursorSample(point.cx, point.cy, timeMs, interactionType, undefined, button);
+	return true;
 }
 
-export function recordCursorMouseUp(button?: 1 | 2 | 3) {
+export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
@@ -256,10 +286,113 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3) {
 		return;
 	}
 
-	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "mouseup", undefined, button);
+	pushCursorSample(
+		point.cx,
+		point.cy,
+		getCursorCaptureElapsedMs(eventMs),
+		"mouseup",
+		undefined,
+		button,
+	);
 }
 
-export async function startInteractionCapture() {
+function watchX11Layout(apply: (layout: string | null) => void) {
+	const helper = getPrebundledNativeHelperPath("recordly-x11-shortcut-layout");
+	const child = spawn(helper, [], { stdio: ["pipe", "pipe", "ignore"] });
+	const lines = createInterface({ input: child.stdout });
+	lines.on("line", apply);
+	let stopped = false;
+	child.once("error", (error) => console.warn("X11 shortcut layout unavailable:", error));
+	child.once("close", () => {
+		if (!stopped) apply(null);
+	});
+	return () => {
+		stopped = true;
+		lines.close();
+		child.stdin.end();
+	};
+}
+
+// uiohook reports the physical key, not the XKB lock state. Never infer
+// the state from press parity (recording can start with Caps Lock on).
+function readX11CapsLock(onState: (enabled: boolean) => void) {
+	const owner = interactionCaptureCleanup;
+	execFile("/usr/bin/xset", ["q"], { timeout: 500, encoding: "utf8" }, (error, stdout) => {
+		if (error || !owner || owner !== interactionCaptureCleanup) return;
+		const state = /Caps Lock:\s+(on|off)\b/i.exec(stdout)?.[1].toLowerCase();
+		if (state) onState(state === "on");
+	});
+}
+
+// Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
+// represent AltGr text entry on international keyboards.
+export function createCommandListener(keys: Record<string, number>, watchLayout = false) {
+	const plain = new Map<number, RecordedCommand>();
+	const shifted = new Map<number, RecordedCommand>();
+	const standalone = new Map<number, RecordedCommand>();
+	for (const key of navigationKeys) {
+		const code = keys?.[key];
+		if (typeof code === "number") standalone.set(code, key);
+	}
+	if (typeof keys?.NumpadEnter === "number") standalone.set(keys.NumpadEnter, "Enter");
+	function mapCommands(letters: Record<string, number>) {
+		plain.clear();
+		shifted.clear();
+		for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
+			const chord = commands[name];
+			const code = letters?.[chord.slice(-1)];
+			if (typeof code === "number")
+				(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
+		}
+	}
+	// Windows uiohook converts virtual keys to its named codes. X11 reports
+	// physical positions, so replace the US mapping with the server keymap.
+	if (!watchLayout) mapCommands(keys);
+	function applyX11Layout(layout: string | null) {
+		// Older development builds may not have the Linux helper yet.
+		if (layout === null) return mapCommands(keys);
+		if (!/^[a-z-]{96}$/.test(layout)) return;
+		const letters: Record<string, number> = {};
+		for (let i = 0; i < layout.length; i++) {
+			if (layout[i] !== "-") letters[layout[i].toUpperCase()] = i + 1;
+		}
+		mapCommands(Object.keys(letters).length ? letters : keys);
+	}
+	let capsQuery = 0;
+	let lastCapsState: boolean | undefined;
+	const held = new Set<number>();
+	const keyup: HookEventListener = ({ keycode }) => {
+		if (keycode) held.delete(keycode);
+	};
+	const keydown: HookEventListener = (event) => {
+		if (!event.keycode || !isCursorCaptureActive || held.has(event.keycode)) return;
+		if (process.platform === "linux" && event.keycode === keys?.CapsLock) {
+			held.add(event.keycode);
+			const query = ++capsQuery;
+			if (isCursorCapturePaused()) {
+				lastCapsState = undefined;
+				return;
+			}
+			readX11CapsLock((enabled) => {
+				if (query !== capsQuery || lastCapsState === enabled) return;
+				lastCapsState = enabled;
+				captureShortcut(enabled ? "CapsLockOn" : "CapsLockOff", "Ctrl");
+			});
+			return;
+		}
+		if (event.altKey || event.metaKey || isCursorCapturePaused()) return;
+		if (!event.ctrlKey && event.shiftKey) return;
+		const modified = event.shiftKey ? shifted : plain;
+		const command = (event.ctrlKey ? modified : standalone).get(event.keycode);
+		if (command) {
+			held.add(event.keycode);
+			captureShortcut(command, "Ctrl");
+		}
+	};
+	return { keydown, keyup, applyX11Layout };
+}
+
+export async function startInteractionCapture(shortcuts = false) {
 	if (!isCursorCaptureActive) {
 		return;
 	}
@@ -268,10 +401,42 @@ export async function startInteractionCapture() {
 		return;
 	}
 
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
+		if (portalMonitorActive && isLinuxWaylandPointerCaptureAvailable()) {
+			stopInteractionCapture();
+			setInteractionCaptureCleanup(
+				startLinuxWaylandPointerCapture({
+					isCurrentPress: isCurrentWaylandEvent,
+					canJoinPress: () => isWaylandPressInCapture() && !overInteractiveHud(),
+					onUnavailable: () => setLinuxCursorScreenPoint(null),
+					onPoint: (point) => {
+						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
+						setLinuxCursorScreenPoint({
+							...point,
+							space: "dip",
+							updatedAt: Date.now(),
+						});
+					},
+					onButton: (button, pressed, eventMs, downMs) => {
+						if (!isCurrentWaylandEvent(downMs)) return false;
+						if (pressed)
+							return (
+								isWaylandPressInCapture() &&
+								recordCursorMouseDown(button, eventMs) === true
+							);
+						releaseWaylandButton(button, eventMs);
+						return true;
+					},
+				}),
+			);
+			return;
+		}
+	}
+
 	if (!shouldStartGlobalInteractionHook()) {
 		console.warn(
 			process.platform === "linux"
-				? "[CursorTelemetry] Skipping the global interaction hook without an X11 session and display."
+				? "[CursorTelemetry] No pointer source for this session: needs X11 or Hyprland."
 				: "[CursorTelemetry] Skipping the blocking global interaction hook on macOS.",
 		);
 		return;
@@ -316,24 +481,49 @@ export async function startInteractionCapture() {
 				return;
 			}
 
-			setLinuxCursorScreenPoint({ x: point.x, y: point.y, updatedAt: Date.now() });
+			setLinuxCursorScreenPoint({
+				x: point.x,
+				y: point.y,
+				space: "x11-root",
+				updatedAt: Date.now(),
+			});
 		};
 
+		const onCommand = shortcuts
+			? createCommandListener(
+					nodeRequire("uiohook-napi").UiohookKey,
+					process.platform === "linux",
+				)
+			: undefined;
+		if (onCommand) {
+			hook.on("keydown", onCommand.keydown);
+			hook.on("keyup", onCommand.keyup);
+		}
 		hook.on("mousedown", onMouseDown);
 		hook.on("mouseup", onMouseUp);
 		if (process.platform === "linux") {
 			hook.on("mousemove", onMouseMove);
 		}
 
+		let stopLayout: (() => void) | undefined;
 		setInteractionCaptureCleanup(() => {
+			stopLayout?.();
 			try {
 				if (typeof hook.off === "function") {
+					if (onCommand) {
+						hook.off("keydown", onCommand.keydown);
+						hook.off("keyup", onCommand.keyup);
+					}
 					hook.off("mousedown", onMouseDown);
 					hook.off("mouseup", onMouseUp);
 					if (process.platform === "linux") {
 						hook.off("mousemove", onMouseMove);
 					}
 				} else if (typeof hook.removeListener === "function") {
+					if (onCommand) {
+						hook.removeListener("keydown", onCommand.keydown);
+						hook.removeListener("keyup", onCommand.keyup);
+					}
 					hook.removeListener("mousedown", onMouseDown);
 					hook.removeListener("mouseup", onMouseUp);
 					if (process.platform === "linux") {
@@ -354,6 +544,9 @@ export async function startInteractionCapture() {
 		});
 
 		hook.start();
+		if (onCommand && process.platform === "linux") {
+			stopLayout = watchX11Layout(onCommand.applyX11Layout);
+		}
 	} catch (error) {
 		if (!hasLoggedInteractionHookFailure) {
 			setHasLoggedInteractionHookFailure(true);

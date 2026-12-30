@@ -46,6 +46,9 @@ const REGULAR_MOTION_VALUES = {
 
 const SMOOTH_MOTION_SPEED = 0.7;
 
+// Earlier presets used these strengths with the same timings.
+const PREVIOUS_CLICK_STRENGTHS = [2, 2.5];
+
 // Published projects store preset values, so retain the old Smooth identity
 // when its complete tuple predates the current Cinematic tuning.
 const LEGACY_SMOOTH_MOTION_VALUES: CursorMotionPresetSelectionInput = {
@@ -95,7 +98,8 @@ export function getMatchingCursorMotionPresetId(
 			preset.cursorSpringStiffnessMultiplier === values.cursorSpringStiffnessMultiplier &&
 			preset.cursorSpringDampingMultiplier === values.cursorSpringDampingMultiplier &&
 			preset.cursorSpringMassMultiplier === values.cursorSpringMassMultiplier &&
-			preset.cursorClickBounce === values.cursorClickBounce &&
+			(preset.cursorClickBounce === values.cursorClickBounce ||
+				PREVIOUS_CLICK_STRENGTHS.includes(values.cursorClickBounce)) &&
 			preset.cursorClickBounceDuration === values.cursorClickBounceDuration
 		) {
 			return presetId;

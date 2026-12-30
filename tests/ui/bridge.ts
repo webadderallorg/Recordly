@@ -48,8 +48,12 @@ export async function installDesktopBridge(
 			};
 			const success = async () => ({ success: true });
 			const subscribe = () => () => undefined;
+			const folderKey = "recordly.project-folders.v1";
+			const nativeFolderKey = "test-native-project-folders";
 			const getAppSetting = (key: string) => {
 				if (key === "recordly.onboarding.v1.seen") return onboarded ?? null;
+				if (key === folderKey)
+					return JSON.parse(sessionStorage.getItem(nativeFolderKey) || "null");
 				if (key !== "recordly.editor.preferences.v2") return null;
 
 				const defaultPreferences = { autoApplyFreshRecordingAutoZooms: false };
@@ -128,7 +132,11 @@ export async function installDesktopBridge(
 						success: false,
 						error: "Unavailable",
 					}),
-					setAppSetting: () => true,
+					setAppSetting: (key: string, value: unknown) => {
+						if (key === folderKey)
+							sessionStorage.setItem(nativeFolderKey, JSON.stringify(value));
+						return true;
+					},
 					getApplicationPreferences: async () => applicationPreferences,
 					setApplicationPreferences: async (
 						patch: Partial<typeof applicationPreferences>,
@@ -154,6 +162,8 @@ export async function installDesktopBridge(
 					},
 					openScreenRecordingPreferences: success,
 					openAccessibilityPreferences: success,
+					preloadPermissionAccessories: async () => undefined,
+					requestRecordingPermissionPrompt: success,
 					getScreenRecordingPermissionStatus: async () => ({
 						success: true,
 						status: "granted",

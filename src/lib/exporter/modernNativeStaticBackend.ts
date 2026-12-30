@@ -5,7 +5,10 @@ import {
 } from "@/components/video-editor/videoPlayback/layoutUtils";
 import { getSceneEffectMetrics } from "@/components/video-editor/videoPlayback/sceneEffects";
 import { redactDiagnostic } from "@/lib/feedback/diagnosticRedaction";
+import { DEFAULT_WALLPAPER_PATH, isVideoWallpaperSource } from "@/lib/wallpapers";
 import { normalizeLightningRuntimePlatform } from "./backendPolicy";
+import { getLocalFilePath } from "./localMediaSource";
+import { buildMetalFrames, metalVideoCoversOutput } from "./metalFrames";
 import {
 	getNowMs,
 	NATIVE_STATIC_LAYOUT_FRAME_COMPLETE_PROGRESS,
@@ -14,9 +17,12 @@ import {
 } from "./modernExportConstants";
 import type { ModernExportHooks } from "./modernExportHooks";
 import type { ModernExportSession } from "./modernExportSession";
+import { usesMetalExport } from "./modernNativeStaticEligibility";
 import { type NativeAudioPlan } from "./nativeExportAudioPlan";
-
+import { metalSourceTimes } from "./nativeExportTimeline";
 import { roundNativeStaticLayoutContentSize } from "./nativeStaticLayoutGeometry";
+import { getNativeStaticLayoutCursorSize } from "./nativeStaticLayoutOverlays";
+import { resolveExportWallpaper } from "./rendererMedia";
 
 import { type DecodedVideoInfo } from "./streamingDecoder";
 import type { ExportFfmpegAudioMuxBreakdown, ExportResult } from "./types";
@@ -53,6 +59,15 @@ export async function tryExportNativeStaticLayout(
 	totalFrames: number,
 ): Promise<ExportResult | null> {
 	session.metrics.recordBackendAttempt({ route: "native-static-layout", status: "attempted" });
+	const metal = usesMetalExport(session.config);
+	const start = getNowMs();
+	if (metal)
+		session.config.onDiagnostic?.("metal-export-started", {
+			width: session.config.width,
+			height: session.config.height,
+			frameRate: session.config.frameRate,
+			totalFrames,
+		});
 	const result = await exportNativeStaticLayout(
 		session,
 		hooks,
@@ -66,6 +81,13 @@ export async function tryExportNativeStaticLayout(
 		status: result?.success ? "selected" : "unavailable",
 		reason: session.native.nativeStaticLayoutSkipReasons.join(", ") || result?.error,
 	});
+	if (metal) {
+		const status = session.cancelled ? "cancelled" : result?.success ? "completed" : "fallback";
+		session.config.onDiagnostic?.("metal-export-" + status, {
+			elapsedMs: Math.round(getNowMs() - start),
+			reason: session.native.nativeStaticLayoutSkipReason ?? undefined,
+		});
+	}
 	// Capture the selected route in metrics returned by a successful native export.
 	if (result?.metrics) result.metrics.diagnostics = session.metrics.buildDiagnosticSnapshot();
 	return result;
@@ -108,6 +130,7 @@ export async function exportNativeStaticLayout(
 	}
 
 	const sourcePath = hooks.getNativeVideoSourcePath();
+	session.config.onStage?.("prepare-native-audio");
 	const audioOptions = await hooks.getNativeStaticLayoutAudioOptions(audioPlan, totalFrames);
 	if (!sourcePath || !audioOptions) {
 		session.native.nativeStaticLayoutSkipReason = !sourcePath
@@ -118,7 +141,13 @@ export async function exportNativeStaticLayout(
 		];
 		return null;
 	}
-	const background = await hooks.resolveNativeStaticLayoutBackground();
+	session.config.onStage?.("prepare-native-background");
+	const metal = usesMetalExport(session.config);
+	const wallpaper = session.config.wallpaper?.trim() || DEFAULT_WALLPAPER_PATH;
+	const paintWallpaper = metal && !/^#?[0-9a-f]{6}$/i.test(wallpaper);
+	const background = paintWallpaper
+		? { backgroundColor: "#000000", backgroundImagePath: null }
+		: await hooks.resolveNativeStaticLayoutBackground();
 	if (!background) {
 		session.native.nativeStaticLayoutSkipReason =
 			session.native.nativeStaticLayoutBackgroundSkipReason ?? "unsupported-background";
@@ -177,16 +206,36 @@ export async function exportNativeStaticLayout(
 					contentHeight,
 					session.config.borderRadius ?? 0,
 				);
-	const shadowIntensity = session.config.showShadow
-		? Math.min(1, Math.max(0, session.config.shadowIntensity))
-		: 0;
 	const webcamOverlay = hooks.getNativeStaticLayoutWebcamOverlay();
-	const cursorTelemetry = hooks.getNativeStaticLayoutCursorTelemetry();
-	const zoomTelemetry = hooks.getNativeStaticLayoutZoomTelemetry(layout, totalFrames);
-	const needsTimelineMap = hooks.shouldUseNativeStaticLayoutTimelineMap(
-		videoInfo,
-		effectiveDuration,
+
+	const cursorTelemetry = metal ? undefined : hooks.getNativeStaticLayoutCursorTelemetry();
+	const needsCursor = metal
+		? session.config.showCursor !== false && !!session.config.cursorTelemetry?.length
+		: !!cursorTelemetry?.length;
+	const sourceTimes = metal
+		? metalSourceTimes(session.config, videoInfo, totalFrames)
+		: undefined;
+	const zoomTelemetry = hooks.getNativeStaticLayoutZoomTelemetry(
+		layout,
+		totalFrames,
+		sourceTimes,
 	);
+	const mask = {
+		x: layout.centerOffsetX,
+		y: layout.centerOffsetY,
+		width: layout.croppedDisplayWidth,
+		height: layout.croppedDisplayHeight,
+	};
+	const covered =
+		metal &&
+		!sourceTimes?.includes(-1) &&
+		metalVideoCoversOutput(session.config, mask, logicalBorderRadius, zoomTelemetry);
+	const shadowIntensity =
+		!covered && session.config.showShadow
+			? Math.min(1, Math.max(0, session.config.shadowIntensity))
+			: 0;
+	const needsTimelineMap =
+		!metal && hooks.shouldUseNativeStaticLayoutTimelineMap(videoInfo, effectiveDuration);
 	const timelineSegments = needsTimelineMap
 		? hooks.buildNativeStaticLayoutVideoTimelineSegments(videoInfo)
 		: undefined;
@@ -201,14 +250,22 @@ export async function exportNativeStaticLayout(
 		await hooks.cleanupNativeStaticLayoutBackground(background);
 		return null;
 	}
-	const cursorAtlas =
-		cursorTelemetry && cursorTelemetry.length > 0
-			? await buildNativeCursorAtlas(session.config.cursorStyle ?? "tahoe").catch((error) => {
-					console.warn("[VideoExporter] Native cursor atlas unavailable", error);
-					return null;
-				})
-			: null;
-	if (cursorTelemetry && cursorTelemetry.length > 0 && !cursorAtlas) {
+	const cursorSize = metal
+		? getNativeStaticLayoutCursorSize(
+				{ ...session.config, cursorSize: session.config.cursorSize ?? 1.4 },
+				layout.croppedDisplayWidth,
+			)
+		: hooks.getNativeStaticLayoutCursorSize(contentWidth);
+	const cursorAtlas = needsCursor
+		? await buildNativeCursorAtlas(
+				session.config.cursorStyle ?? "tahoe",
+				metal ? cursorSize : undefined,
+			).catch((error) => {
+				console.warn("[VideoExporter] Native cursor atlas unavailable", error);
+				return null;
+			})
+		: null;
+	if (needsCursor && !cursorAtlas) {
 		session.native.nativeStaticLayoutSkipReason = "cursor-atlas-unavailable";
 		session.native.nativeStaticLayoutSkipReasons = [
 			session.native.nativeStaticLayoutSkipReason,
@@ -247,9 +304,11 @@ export async function exportNativeStaticLayout(
 			? normalizeLightningRuntimePlatform(navigator.userAgent)
 			: "unknown";
 	session.metrics.encoderName =
-		session.config.experimentalNativeExport === true && runtimePlatform === "win32"
-			? "windows-native-compositor"
-			: "static-layout-h264-nvenc";
+		runtimePlatform === "darwin" && metal
+			? "macos-metal-compositor"
+			: session.config.experimentalNativeExport === true && runtimePlatform === "win32"
+				? "windows-native-compositor"
+				: "static-layout-h264-nvenc";
 	session.progress.reportProgress(0, totalFrames, "preparing");
 	let unsubscribeNativeProgress: (() => void) | undefined;
 	unsubscribeNativeProgress = window.electronAPI.onNativeStaticLayoutExportProgress?.(
@@ -269,6 +328,7 @@ export async function exportNativeStaticLayout(
 				: 0;
 			if (
 				progress.backend === "nvidia-cuda-compositor" ||
+				progress.backend === "macos-metal-compositor" ||
 				progress.backend === "windows-d3d11-compositor"
 			) {
 				session.metrics.encoderName = progress.backend;
@@ -330,7 +390,60 @@ export async function exportNativeStaticLayout(
 
 	try {
 		session.throwIfCancelled();
+		session.config.onStage?.("run-native-compositor");
+		let metalWallpaper: string | undefined;
+		let backgroundVideoPath: string | undefined;
+		if (paintWallpaper && !covered && isVideoWallpaperSource(wallpaper)) {
+			backgroundVideoPath = wallpaper.startsWith("/wallpapers/")
+				? wallpaper
+				: (getLocalFilePath(wallpaper) ?? undefined);
+			if (!backgroundVideoPath) throw Error("Video wallpaper requires renderer playback");
+		} else if (paintWallpaper && !covered) {
+			const { resolveWallpaperForExport, renderStaticBackground } = await import(
+				"./staticBackgroundCanvas"
+			);
+			const resolved = await resolveExportWallpaper(() =>
+				resolveWallpaperForExport(wallpaper),
+			);
+			session.throwIfCancelled();
+			const canvas = await renderStaticBackground(resolved, session.config);
+			metalWallpaper = canvas.toDataURL("image/png");
+			session.throwIfCancelled();
+		}
+		const frames = metal
+			? buildMetalFrames(
+					session.config,
+					mask,
+					zoomTelemetry,
+					cursorAtlas,
+					cursorSize,
+					totalFrames,
+					logicalBorderRadius,
+					shadowIntensity,
+					sourceTimes,
+				)
+			: undefined;
+		let metalLayers;
+		if (
+			metal &&
+			(session.config.annotationRegions?.length || session.config.autoCaptions?.length)
+		) {
+			const { buildMetalLayers } = await import("./metalLayers");
+			metalLayers = await buildMetalLayers(
+				session.config,
+				mask,
+				zoomTelemetry,
+				sourceTimes,
+				totalFrames,
+				() => session.throwIfCancelled(),
+			);
+			session.throwIfCancelled();
+		}
 		const result = await window.electronAPI.nativeStaticLayoutExport({
+			backgroundVideoPath,
+			metalLayers,
+			...frames,
+			metalWallpaper,
 			sessionId,
 			inputPath: sourcePath,
 			width: session.config.width,
@@ -365,10 +478,10 @@ export async function exportNativeStaticLayout(
 			webcamMirror: webcamOverlay?.mirror,
 			webcamTimeOffsetMs: webcamOverlay?.timeOffsetMs,
 			cursorTelemetry,
-			cursorSize: hooks.getNativeStaticLayoutCursorSize(contentWidth),
+			cursorSize,
 			cursorAtlasPngDataUrl: cursorAtlas?.dataUrl ?? null,
-			cursorAtlasEntries: cursorAtlas?.entries,
-			zoomTelemetry,
+			cursorAtlasEntries: metal ? undefined : cursorAtlas?.entries,
+			zoomTelemetry: metal ? undefined : zoomTelemetry,
 			timelineSegments,
 			chunkDurationSec: STATIC_LAYOUT_CHUNK_DURATION_SEC,
 			experimentalWindowsGpuCompositor: session.config.experimentalNativeExport === true,
@@ -380,6 +493,9 @@ export async function exportNativeStaticLayout(
 		});
 
 		if (session.cancelled) {
+			// Native finalization may already have retired the session, leaving
+			// cancellation with no handle to the completed temporary file.
+			if (result.tempPath) await window.electronAPI.discardExportedTemp(result.tempPath);
 			return {
 				success: false,
 				error: "Export cancelled",
@@ -389,7 +505,7 @@ export async function exportNativeStaticLayout(
 
 		if (!result.success || !result.tempPath) {
 			console.warn("[VideoExporter] Native static layout export unavailable", {
-				error: result.error,
+				error: redactDiagnostic(result.error ?? "").slice(0, 300),
 			});
 			session.native.nativeStaticLayoutSkipReason = redactDiagnostic(
 				result.error || "native-static-export-unavailable",
@@ -447,7 +563,11 @@ export async function exportNativeStaticLayout(
 			};
 		}
 
-		console.warn("[VideoExporter] Native static layout export failed; falling back", error);
+		const reason = redactDiagnostic(
+			error instanceof Error ? error.message : String(error),
+		).slice(0, 300);
+		console.warn("[VideoExporter] Native static layout export failed; falling back", reason);
+		if (metal) session.config.onDiagnostic?.("metal-export-error", { reason });
 		session.native.nativeStaticLayoutSkipReason = "native-static-runtime-failed";
 		session.native.nativeStaticLayoutSkipReasons = [
 			session.native.nativeStaticLayoutSkipReason,

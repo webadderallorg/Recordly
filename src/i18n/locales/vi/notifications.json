@@ -31,6 +31,8 @@
 	"windowsUnavailable": "Không dùng được tính năng ghi màn hình gốc của Windows. Đang chuyển sang ghi qua trình duyệt.",
 	"windowsCheckFailed": "Không kiểm tra được tính năng ghi màn hình gốc của Windows. Đang chuyển sang ghi qua trình duyệt.",
 	"windowsStartFailed": "Không bắt đầu được phiên ghi màn hình gốc của Windows. Đang chuyển sang ghi qua trình duyệt.",
+	"microphoneUnavailable": "Đang ghi không có âm thanh micrô. Hãy kết nối lại micrô đã chọn hoặc chọn micrô khác trước lần ghi tiếp theo.",
+	"microphoneBusy": "Đang ghi không có âm thanh micrô. Hãy kiểm tra xem ứng dụng khác có đang dùng micrô không.",
 	"microphoneDenied": "Chưa có quyền dùng micrô. Bản ghi sẽ tiếp tục mà không có tiếng micrô.",
 	"systemAudioUnavailable": "Không có âm thanh hệ thống cho nguồn này. Quá trình ghi sẽ tiếp tục mà không có âm thanh hệ thống.",
 	"timelineDuplicateNoRoom": "Không đủ chỗ trên dòng thời gian để nhân bản mục này.",
@@ -71,6 +73,8 @@
 	"unexpectedError": "Đã xảy ra lỗi ngoài dự kiến",
 	"webcamUnavailable": "Không dùng được webcam",
 	"webcamUnavailableDescription": "Webcam không khởi động được. Hãy kiểm tra camera đã chọn và quyền truy cập trước lần ghi tiếp theo.",
+	"diskFull": "Ổ đĩa đã đầy",
+	"recordingDiskFullDescription": "Quá trình ghi đã dừng vì ổ đĩa đã đầy. Hãy giải phóng dung lượng trước lần ghi tiếp theo.",
 	"pauseRecordingFailed": "Không tạm dừng ghi được",
 	"resumeRecordingFailed": "Không tiếp tục ghi được",
 	"recordingControlFailedDescription": "Hãy thử lại hoặc dừng ghi để giữ phần đã ghi được.",
@@ -78,5 +82,6 @@
 	"recordingRelinkFailed": "Không liên kết lại được bản ghi",
 	"pauseRecordingTrackFailed": "Ứng dụng đã tạm dừng ghi màn hình nhưng chưa tạm dừng được một luồng camera hoặc âm thanh.",
 	"resumeRecordingTrackFailed": "Ứng dụng đã tiếp tục ghi màn hình nhưng chưa tiếp tục được một luồng camera hoặc âm thanh.",
-	"captionFilesSaveFailed": "Đã lưu video nhưng không lưu được một số tệp phụ đề."
+	"captionFilesSaveFailed": "Đã lưu video nhưng không lưu được một số tệp phụ đề.",
+	"checkpointPending": "Tác nhân đang chỉnh sửa. Hãy lưu lại sau khi chỉnh sửa xong."
 }

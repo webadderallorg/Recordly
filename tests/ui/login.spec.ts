@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { openHomeAccount } from "./account-navigation";
 import { completeSupabaseSignIn } from "./auth";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest as test } from "./production";
@@ -15,60 +16,54 @@ async function captureSignInReports(page: Page) {
 	return reports;
 }
 
-for (const returning of [false, true]) {
-	test(`Windows ${returning ? "existing profiles" : "new profiles"} use the same sign-in and Start recording flow`, async ({
-		page,
-	}) => {
-		test.slow();
-		await page.emulateMedia({ reducedMotion: "reduce" });
-		await page.setViewportSize({ width: 760, height: 760 });
-		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: returning });
-		await installDesktopBridgeOverrides(page, () => {
-			window.electronAPI.getPlatform = async () => "win32";
-			window.electronAPI.resolveStartupOnboarding = async (action) => {
-				if (action === "continue") document.documentElement.dataset.hudOpened = "true";
-				return true;
-			};
-			window.electronAPI.showProjectDashboard = async () => {
-				document.documentElement.dataset.dashboardOpened = "true";
-			};
-		});
-		await page.goto("/?windowType=onboarding&startup=1", {
-			waitUntil: "commit",
-		});
-		const login = page.getByRole("dialog", { name: "Welcome to Recordly" });
-		const email = login.getByRole("textbox", { name: /^Email\*?$/ });
-		const artwork = login.locator("[data-onboarding-artwork]");
-		await expect(email).toBeVisible({ timeout: 45_000 });
-		await expect
-			.poll(() =>
-				email.evaluate((field: HTMLInputElement) =>
-					Math.abs(field.getBoundingClientRect().width - field.offsetWidth),
-				),
-			)
-			.toBeLessThan(2);
-		await artwork.evaluate((element) => element.setAttribute("data-layout-check", "same"));
-		await expect(login.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-		await email.fill("test@email.com");
-		await login.getByRole("button", { name: "Email me a code" }).click();
-		await login
-			.getByRole("textbox", { name: "Enter code sent to test@email.com" })
-			.fill("123456");
-		await login.getByRole("button", { name: "Verify and continue", exact: true }).click();
-
-		const documentRoot = page.locator("html");
-		// Windows has no permissions page, so sign-in finishes on the account page.
-		const start = login.getByRole("button", { name: "Start recording", exact: true });
-		await expect(start).toBeEnabled();
-		await expect(login).toHaveAttribute("data-onboarding-state", "login");
-		await expect(artwork).toHaveAttribute("data-layout-check", "same");
-		await expect(email).toHaveCount(0);
-		await expect(documentRoot).not.toHaveAttribute("data-hud-opened");
-		await start.click();
-		await expect(documentRoot).toHaveAttribute("data-hud-opened", "true");
-		await expect(documentRoot).not.toHaveAttribute("data-dashboard-opened");
+test("Windows first-run sign-in continues to Start recording", async ({ page }) => {
+	test.slow();
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.setViewportSize({ width: 760, height: 760 });
+	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getPlatform = async () => "win32";
+		window.electronAPI.resolveStartupOnboarding = async (action) => {
+			if (action === "continue") document.documentElement.dataset.hudOpened = "true";
+			return true;
+		};
+		window.electronAPI.showProjectDashboard = async () => {
+			document.documentElement.dataset.dashboardOpened = "true";
+		};
 	});
-}
+	await page.goto("/?windowType=onboarding&startup=1", {
+		waitUntil: "commit",
+	});
+	const login = page.getByRole("dialog", { name: "Welcome to Recordly" });
+	const email = login.getByRole("textbox", { name: /^Email\*?$/ });
+	const artwork = login.locator("[data-onboarding-artwork]");
+	await expect(email).toBeVisible({ timeout: 45_000 });
+	await expect
+		.poll(() =>
+			email.evaluate((field: HTMLInputElement) =>
+				Math.abs(field.getBoundingClientRect().width - field.offsetWidth),
+			),
+		)
+		.toBeLessThan(2);
+	await artwork.evaluate((element) => element.setAttribute("data-layout-check", "same"));
+	await expect(login.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
+	await email.fill("test@email.com");
+	await login.getByRole("button", { name: "Email me a code" }).click();
+	await login.getByRole("textbox", { name: "Enter code sent to test@email.com" }).fill("123456");
+	await login.getByRole("button", { name: "Verify and continue", exact: true }).click();
+
+	const documentRoot = page.locator("html");
+	// Windows has no permissions page, so sign-in finishes on the account page.
+	const start = login.getByRole("button", { name: "Start recording", exact: true });
+	await expect(start).toBeEnabled();
+	await expect(login).toHaveAttribute("data-onboarding-state", "login");
+	await expect(artwork).toHaveAttribute("data-layout-check", "same");
+	await expect(email).toHaveCount(0);
+	await expect(documentRoot).not.toHaveAttribute("data-hud-opened");
+	await start.click();
+	await expect(documentRoot).toHaveAttribute("data-hud-opened", "true");
+	await expect(documentRoot).not.toHaveAttribute("data-dashboard-opened");
+});
 
 test("sign-in keeps all providers visible and marks unavailable providers disabled", async ({
 	page,
@@ -166,6 +161,42 @@ test("production onboarding allows OAuth before provider discovery finishes", as
 	await expect(page.locator("html")).toHaveAttribute("data-auth-provider", "google");
 	await expect(login.getByRole("button", { name: "Permissions", exact: true })).toBeDisabled();
 });
+
+for (const browserOpened of [true, false]) {
+	test(`Google sign-in offers the same link when browser launch reports ${browserOpened}`, async ({
+		page,
+	}) => {
+		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
+		await page.addInitScript((opened) => {
+			let attemptedUrl: string;
+			window.electronAPI.openExternalUrl = async (url) => {
+				attemptedUrl = url;
+				return { success: opened };
+			};
+			window.electronAPI.writeClipboardText = async (url) => {
+				document.documentElement.dataset.copiedExactOAuthLink = String(
+					url === attemptedUrl,
+				);
+				return { success: true };
+			};
+		}, browserOpened);
+		await page.goto("/?windowType=onboarding");
+		const login = page.getByRole("dialog", { name: "Welcome to Recordly" });
+		await login.getByRole("button", { name: "Continue with Google" }).click();
+		await expect(
+			login.getByRole(browserOpened ? "status" : "alert").filter({
+				hasText: browserOpened
+					? "If it didn’t open"
+					: "Recordly couldn’t open the sign-in page",
+			}),
+		).toBeVisible();
+		await login.getByRole("button", { name: "Copy sign-in link" }).click();
+		await expect(page.locator("html")).toHaveAttribute("data-copied-exact-o-auth-link", "true");
+		await expect(
+			login.getByText("Link copied. Paste it into your browser to continue."),
+		).toBeVisible();
+	});
+}
 
 test("email sign-in reports localized failures and allows retry without granting access", async ({
 	page,
@@ -293,55 +324,34 @@ for (const [label, provider] of [
 	});
 }
 
-test("restored Supabase sessions show the account and sign-out offers guest onboarding", async ({
-	page,
-}) => {
-	await installDesktopBridge(page);
+test("signing out keeps the returning editor available", async ({ page }) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: true, onboarded: true });
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+	await openHomeAccount(page);
 	const account = page.getByRole("dialog", { name: "Account menu", exact: true });
 	await expect(account.getByText("Test User", { exact: true })).toBeVisible();
 	await expect(
 		account.getByRole("button", { name: "Manage account", exact: true }),
 	).toBeVisible();
-	await expect(account.locator('img[src$="login-banner.png"]')).toHaveCount(0);
 	const logout = page.waitForRequest((request) => request.url().includes("/auth/v1/logout"));
 	await account.getByRole("button", { name: "Log out", exact: true }).click();
 	await logout;
-	const login = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-	await expect(login).toBeVisible();
-	await page.reload();
-	await expect(login).toBeVisible();
 	await expect(
-		login.getByRole("button", { name: "Continue as guest", exact: true }),
-	).toBeEnabled();
+		page.getByRole("dialog", { name: "Projects dashboard", exact: true }),
+	).toBeVisible();
+	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible({
+		timeout: 15000,
+	});
+	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
 });
 
-test("existing signed-out profiles sign in through shared onboarding", async ({ page }) => {
+test("existing signed-out profiles can use the local editor", async ({ page }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 	await page.goto("/?windowType=editor");
-	const login = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-	await expect(login).toBeVisible({ timeout: 20000 });
-	await expect(
-		login.getByRole("heading", {
-			name: "Welcome to Recordly",
-			exact: true,
-		}),
-	).toBeVisible();
-	await expect(login.getByRole("heading")).toHaveCount(1);
-	await expect(login.getByText("Sign in to get started", { exact: true })).toHaveCount(0);
-	await expect(login.getByRole("navigation", { name: "Onboarding pages" })).toBeVisible();
-	await expect(login.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-	await page.keyboard.press("Escape");
-	await expect(login).toBeVisible();
-	await login.getByRole("textbox", { name: /^Email\*?$/ }).fill("test@email.com");
-	await login.getByRole("button", { name: "Email me a code" }).click();
-	await login.getByRole("textbox", { name: "Enter code sent to test@email.com" }).fill("123456");
-	await login.getByRole("button", { name: "Verify and continue", exact: true }).click();
-	await login.getByRole("button", { name: "Start recording", exact: true }).click();
-	await expect(login).not.toBeVisible();
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await expect(page.getByRole("dialog", { name: "Account menu", exact: true })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Home", exact: true })).toBeVisible();
+	await expect(page.getByRole("dialog", { name: "Welcome to Recordly" })).toHaveCount(0);
 });
 
 test("editor and onboarding share one exchange for a broadcast sign-in callback", async ({
@@ -455,7 +465,7 @@ for (const fails of [false, true]) {
 				return route.fallback();
 			});
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+		await openHomeAccount(page);
 		await page
 			.getByRole("dialog", { name: "Account menu", exact: true })
 			.getByRole("button", { name: "Manage account" })
@@ -499,7 +509,7 @@ for (const fails of [false, true]) {
 			});
 			await settings.getByRole("button", { name: "Close", exact: true }).click();
 			await expect(settings).not.toBeVisible();
-			await page.getByRole("button", { name: "Recordly account", exact: true }).click();
+			await openHomeAccount(page);
 			await page
 				.getByRole("dialog", { name: "Account menu", exact: true })
 				.getByRole("button", { name: "Manage account" })

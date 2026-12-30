@@ -415,7 +415,7 @@ export function WebcamCropControl({
 			) : null}
 			<div
 				className={cn(
-					"absolute inset-0 bg-editor-dialog-alt transition-opacity",
+					"absolute inset-0 bg-editor-dialog-alt motion-opacity",
 					previewSrc && hasPreviewFrame ? "opacity-0" : "opacity-100",
 				)}
 			/>
@@ -460,7 +460,7 @@ export function WebcamCropControl({
 				onBlur={() => setActiveHandle(null)}
 				onKeyDown={(event) => handleKeyboardAdjust(event, "move")}
 			>
-				<div className="pointer-events-none absolute inset-0 opacity-0 transition-opacity group-hover/webcam-crop:opacity-100 group-focus-within/webcam-crop:opacity-100">
+				<div className="pointer-events-none absolute inset-0 opacity-0 motion-opacity group-hover/webcam-crop:opacity-100 group-focus-within/webcam-crop:opacity-100">
 					<div className="absolute left-1/3 top-0 h-full w-px bg-white/30" />
 					<div className="absolute left-2/3 top-0 h-full w-px bg-white/30" />
 					<div className="absolute left-0 top-1/3 h-px w-full bg-white/30" />

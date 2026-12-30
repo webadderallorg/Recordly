@@ -6,11 +6,7 @@ for (const width of [1440, 760, 420, 320]) {
 		await page.setViewportSize({ width, height: 900 });
 		await installDesktopBridge(page);
 		await page.goto("/?windowType=editor");
-		await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-		await page
-			.getByRole("dialog", { name: "Account menu", exact: true })
-			.getByRole("button", { name: "Appearance", exact: true })
-			.click();
+		await page.getByRole("button", { name: "Settings", exact: true }).click();
 		const settings = page.getByRole("dialog", { name: "Settings", exact: true });
 		await expect(settings).not.toHaveAttribute("data-entering");
 		for (const theme of ["Light", "Dark"]) {
@@ -18,13 +14,14 @@ for (const width of [1440, 760, 420, 320]) {
 			const picker = settings.getByRole("radiogroup", { name: "Appearance", exact: true });
 			await expect(picker.getByRole("radio")).toHaveCount(3);
 			const pickerBounds = (await picker.boundingBox())!;
-			const rowBounds = (await settings
-				.locator(".settings-language-field .settings-row")
-				.boundingBox())!;
-			expect(
-				Math.abs(pickerBounds.x - rowBounds.x),
-				"Appearance shares the settings label edge",
-			).toBeLessThan(1);
+			const row = settings.locator(".settings-appearance .settings-row");
+			const rowBounds = (await row.boundingBox())!;
+			if (width === 1440) {
+				const label = (await row.locator(".settings-row-copy").boundingBox())!;
+				expect(pickerBounds.x).toBeGreaterThanOrEqual(label.x + label.width);
+			} else {
+				expect(Math.abs(pickerBounds.x - rowBounds.x)).toBeLessThan(1);
+			}
 			expect(
 				Math.abs(pickerBounds.x + pickerBounds.width - rowBounds.x - rowBounds.width),
 				"Appearance extends to the settings control edge",

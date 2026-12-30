@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
 import { useI18n } from "@/contexts/I18nContext";
+import { readAppSetting, saveAppSetting } from "@/lib/appSettings";
+import { RECORD_SHORTCUTS_SETTING, shouldRecordShortcuts } from "@/shared/recordingShortcuts";
 
 type Preferences = Awaited<ReturnType<Window["electronAPI"]["getApplicationPreferences"]>>;
 type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferences"]>[0];
@@ -11,6 +13,9 @@ type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferenc
 export function ApplicationSettings() {
 	const { t } = useI18n();
 	const [preferences, setPreferences] = useState<Preferences | null>(null);
+	const [captureCommands, setCaptureCommands] = useState(() =>
+		shouldRecordShortcuts(readAppSetting(RECORD_SHORTCUTS_SETTING)),
+	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const pending = useRef(false);
@@ -74,10 +79,10 @@ export function ApplicationSettings() {
 		: t("settings.application.hideTaskbar", "Hide from taskbar while recording");
 	const toggle = (
 		label: string,
-		description: string,
 		selected: boolean,
 		disabled: boolean,
 		onChange: (selected: boolean) => void,
+		description?: string,
 	) => (
 		<Switch
 			aria-label={label}
@@ -109,16 +114,31 @@ export function ApplicationSettings() {
 					</header>
 					<div className="settings-group">
 						{toggle(
+							t(
+								"settings.application.captureCommands",
+								"Record shortcuts and navigation keys",
+							),
+							captureCommands,
+							false,
+							(enabled) => {
+								if (saveAppSetting(RECORD_SHORTCUTS_SETTING, enabled)) {
+									setCaptureCommands(enabled);
+									setError(null);
+								} else
+									setError(
+										t(
+											"settings.application.updateFailed",
+											"Could not update application preferences. Try again.",
+										),
+									);
+							},
+							t(
+								"settings.application.commandsHint",
+								"Save shortcuts and keys like Esc, Enter, Tab and arrows across apps during recordings. Requires existing access. Typed text is excluded.",
+							),
+						)}
+						{toggle(
 							showLabel,
-							isMac
-								? t(
-										"settings.application.dockDescription",
-										"Keep Recordly available in the Dock while the app is open.",
-									)
-								: t(
-										"settings.application.taskbarDescription",
-										"Keep Recordly available in the taskbar while the app is open.",
-									),
 							preferences.showInDock,
 							false,
 							(showInDock) => void run({ showInDock }),
@@ -126,6 +146,9 @@ export function ApplicationSettings() {
 						<div className="settings-dependent-row">
 							{toggle(
 								hideLabel,
+								preferences.hideWhileRecording,
+								!preferences.showInDock,
+								(hideWhileRecording) => void run({ hideWhileRecording }),
 								!preferences.showInDock
 									? isMac
 										? t(
@@ -145,18 +168,20 @@ export function ApplicationSettings() {
 												"settings.application.trayDescription",
 												"Recording controls stay available in the system tray and on screen.",
 											),
-								preferences.hideWhileRecording,
-								!preferences.showInDock,
-								(hideWhileRecording) => void run({ hideWhileRecording }),
 							)}
 						</div>
+						{toggle(
+							t(
+								"settings.application.dimOutsideRecording",
+								"Dim the screen outside the recording area",
+							),
+							preferences.dimOutsideRecording ?? true,
+							false,
+							(dimOutsideRecording) => void run({ dimOutsideRecording }),
+						)}
 						{preferences.launchAtLoginSupported &&
 							toggle(
 								t("settings.application.launch", "Launch at login"),
-								t(
-									"settings.application.launchDescription",
-									"Open Recordly automatically when you sign in to your computer.",
-								),
 								preferences.launchAtLogin,
 								false,
 								(launchAtLogin) => void run({ launchAtLogin }),

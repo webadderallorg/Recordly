@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowsMerge, Scissors, Trash } from "@/components/ui/icons";
 import { Input, TextArea } from "@/components/ui/input";
 import { useScopedT } from "@/contexts/I18nContext";
-import type { CaptionRetimeSpan } from "./captionOps";
+import { type CaptionRetimeSpan, canSplitCue, compatibleCaptionTracks } from "./captionOps";
 import type { CaptionCue } from "./types";
 
 interface CaptionListPanelProps {
@@ -43,7 +43,7 @@ function parseTimecode(value: string): number | null {
 
 interface CaptionEditorProps {
 	cue: CaptionCue;
-	canMerge: boolean;
+	nextCue?: CaptionCue;
 	currentTimeMs: number;
 	onBeginEdit: (id: string) => void;
 	onTextEdit: (id: string, text: string) => void;
@@ -55,7 +55,7 @@ interface CaptionEditorProps {
 
 function CaptionEditor({
 	cue,
-	canMerge,
+	nextCue,
 	currentTimeMs,
 	onBeginEdit,
 	onTextEdit,
@@ -65,6 +65,8 @@ function CaptionEditor({
 	onDelete,
 }: CaptionEditorProps) {
 	const t = useScopedT("settings");
+	const canSplit = canSplitCue(cue);
+	const compatible = !nextCue || compatibleCaptionTracks(cue, nextCue);
 	const [draftText, setDraftText] = useState(cue.text);
 	const [startValue, setStartValue] = useState(formatTimecode(cue.startMs));
 	const [endValue, setEndValue] = useState(formatTimecode(cue.endMs));
@@ -176,6 +178,7 @@ function CaptionEditor({
 				<Button
 					variant="ghost"
 					type="button"
+					disabled={!canSplit}
 					onClick={() =>
 						onSplit(cue.id, clampNumber(currentTimeMs, cue.startMs, cue.endMs))
 					}
@@ -187,7 +190,7 @@ function CaptionEditor({
 				<Button
 					variant="ghost"
 					type="button"
-					disabled={!canMerge}
+					disabled={!nextCue || !compatible}
 					onClick={() => onMerge(cue.id)}
 					className="flex h-9 items-center justify-center gap-1.5 text-xs"
 				>
@@ -205,6 +208,22 @@ function CaptionEditor({
 					{t("captions.editor.delete", "Delete")}
 				</Button>
 			</div>
+			{!canSplit && (
+				<p className="text-xs text-muted-foreground">
+					{t(
+						"captions.editor.splitNeedsWords",
+						"To split, every language needs at least two words.",
+					)}
+				</p>
+			)}
+			{!compatible && (
+				<p className="text-xs text-muted-foreground">
+					{t(
+						"captions.editor.mergeNeedsTracks",
+						"To merge, both captions need the same language tracks and active language.",
+					)}
+				</p>
+			)}
 		</div>
 	);
 }
@@ -232,7 +251,7 @@ export default function CaptionListPanel({
 		<CaptionEditor
 			key={cue.id}
 			cue={cue}
-			canMerge={canMerge}
+			nextCue={cues[index + 1]}
 			currentTimeMs={currentTimeMs}
 			onBeginEdit={onBeginCaptionEdit}
 			onTextEdit={onCaptionTextEdit}

@@ -10,8 +10,13 @@
 		"build:web": "npm --prefix web ci && npm --prefix web run build:release"
 	},
 	"devDependencies": {
-		"@cloudflare/vitest-plugin": "^1.4.7",
+		"@cloudflare/vitest-plugin": "^1.13.2",
 		"vitest": "^4.1.12",
-		"wrangler": "^4.152.0"
+		"wrangler": "^4.177.0"
+	},
+	"dependencies": {
+		"@cloudflare/workers-oauth-provider": "1.4.2",
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"zod": "4.6.7"
 	}
 }

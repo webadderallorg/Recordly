@@ -266,6 +266,22 @@ describe("timeline dnd engine", () => {
 		expect(resolveResizeEnd("a", { start: NaN, end: 1000 }, sequenceConfig)).toBeNull();
 	});
 
+	it.each([
+		[7000, 7000, 7070],
+		[7470, 7430, 7500],
+		[8990, 8930, 9000],
+	])("keeps a 70 ms shortcut intact when dragged to %i ms", (target, start, end) => {
+		const rowId = "row-shortcuts";
+		const sibling = { id: "next", rowId, start: 7500, end: 8000 };
+		const result = resolveDragEnd("key", { start: target, end: target + 70 }, rowId, {
+			allRegionSpans: [{ id: "key", rowId, start: 4980, end: 5050 }, sibling],
+			totalMs: 9000,
+			minItemDurationMs: 100,
+			hasOverlap: (span) => span.start < sibling.end && span.end > sibling.start,
+		});
+		expect(result).toEqual({ rowId, span: { start, end } });
+	});
+
 	it("keeps non-clip drags bounded by the current timeline duration", () => {
 		const result = resolveDragEnd("aud-1", { start: 5200, end: 5600 }, "row-audio-0", {
 			allRegionSpans: BASE_SPANS,
@@ -294,5 +310,46 @@ describe("timeline dnd engine", () => {
 			hasOverlap: () => false,
 		});
 		expect(result?.rowId).toBe("row-audio-2");
+	});
+});
+
+it("keeps the right edge fixed when resizing an audio span", () => {
+	const config = {
+		totalMs: 8000,
+		minItemDurationMs: 500,
+		allRegionSpans: [
+			{ id: "audio-1", rowId: "row-audio-0", start: 3000, end: 6000, minResizeStartMs: 1000 },
+		],
+		hasOverlap: () => false,
+	};
+
+	expect(resolveResizeEnd("audio-1", { start: 0, end: 6000 }, config)).toEqual({
+		start: 1000,
+		end: 6000,
+	});
+	expect(resolveResizeEnd("audio-1", { start: 5900, end: 6000 }, config)).toEqual({
+		start: 5500,
+		end: 6000,
+	});
+});
+
+it.each([
+	{ start: 2200, end: 2800 },
+	{ start: 2999, end: 3000 },
+])("keeps an audio trim against a preceding region ending at $end", (sibling) => {
+	const config = {
+		totalMs: 8000,
+		minItemDurationMs: 500,
+		allRegionSpans: [
+			{ id: "audio-1", rowId: "row-audio-0", start: 3000, end: 6000, minResizeStartMs: 2000 },
+			{ id: "previous", rowId: "row-audio-0", ...sibling },
+		],
+		hasOverlap: (span: { start: number; end: number }) =>
+			span.start < sibling.end && sibling.start < span.end,
+	};
+
+	expect(resolveResizeEnd("audio-1", { start: 0, end: 6000 }, config)).toEqual({
+		start: sibling.end,
+		end: 6000,
 	});
 });

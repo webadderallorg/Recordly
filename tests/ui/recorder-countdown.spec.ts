@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
+import { openHud } from "./hud";
 
 for (const cancel of ["none", "pointer", "escape"] as const) {
 	test(`countdown stays inside the record button and ${cancel === "none" ? "starts after 3/2/1" : `cancels via ${cancel}`}`, async ({
@@ -55,7 +56,7 @@ for (const cancel of ["none", "pointer", "escape"] as const) {
 				},
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		const bar = page.locator("[data-recording-state]");
 		const record = page.getByRole("button", { name: "Record", exact: true });
 		await expect(record).toBeEnabled();
@@ -110,14 +111,15 @@ test("compact microphone and camera selectors preserve their original choices", 
 				},
 			] as MediaDeviceInfo[];
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const microphone = page.getByRole("button", { name: "Audio settings", exact: true });
 	await expect(microphone).toHaveText("");
 	await microphone.click();
 	await expect(page.getByText("Microphone", { exact: true })).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: "Computer audio", exact: true }),
-	).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", { name: "Computer audio", exact: true })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	await expect(page.getByText("Select a microphone to enable", { exact: true })).toBeVisible();
 	await page.keyboard.press("Escape");
 	const camera = page.getByRole("button", { name: "Camera settings", exact: true });
@@ -155,7 +157,7 @@ test("finds microphone and camera on a fresh profile with an empty device list",
 			return new MediaStream();
 		};
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	await page.getByRole("button", { name: "Audio settings", exact: true }).click();
 	await expect(page.getByRole("button", { name: /^Desk microphone\b/ })).toBeVisible({
 		timeout: 5000,
@@ -221,7 +223,7 @@ test("records the camera already open in the floating preview", async ({ page })
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const preview = page.locator("[data-floating-webcam-preview] video");
 	await expect
 		.poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime))
@@ -266,7 +268,7 @@ for (const reducedMotion of [false, true]) {
 				pauseNativeScreenRecording: async () => ({ success: true }),
 			});
 		});
-		await page.goto("/?windowType=hud-overlay");
+		await openHud(page);
 		await page.getByRole("button", { name: "Record", exact: true }).click();
 		const countdown = page.getByRole("button", { name: "Cancel countdown", exact: true });
 		await expect(countdown.getByRole("status")).toHaveText("3");
@@ -406,7 +408,7 @@ test("retains the chosen USB microphone while recording preferences load", async
 			},
 		});
 	});
-	await page.goto("/?windowType=hud-overlay");
+	await openHud(page);
 	const record = page.getByRole("button", { name: "Record", exact: true });
 	await expect(record).toBeEnabled({ timeout: 15000 });
 	await page.evaluate(() => window.dispatchEvent(new Event("test:read-recording-preferences")));

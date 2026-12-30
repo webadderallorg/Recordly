@@ -1,5 +1,5 @@
 import type { Range, Span } from "dnd-timeline";
-import { CLIP_ROW_ID } from "../core/constants";
+import { CLIP_ROW_ID, SHORTCUT_ROW_ID } from "../core/constants";
 import type { ClipSequenceSpan, TimelineRegionSpan } from "../core/timelineTypes";
 
 export interface DndEngineConfig {
@@ -187,16 +187,17 @@ export function resolveResizeEnd(
 		"totalMs" | "minItemDurationMs" | "allRegionSpans" | "hasOverlap"
 	>,
 ): Span | null {
+	if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
+
 	const { totalMs, minItemDurationMs, allRegionSpans, hasOverlap } = config;
 	const activeItem = allRegionSpans.find((region) => region.id === activeItemId);
+	const resizedStart =
+		activeItem && updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
 	if (activeItem?.rowId === CLIP_ROW_ID) {
-		if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
 		// Source limits are enforced by the clip command. Negative left edges and
 		// extension beyond the old sequence end reveal trimmed source before repacking.
 		const minDuration = Math.max(1, minItemDurationMs);
-		const resizedLeft =
-			updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
-		return resizedLeft
+		return resizedStart
 			? {
 					start: Math.min(updatedSpan.start, updatedSpan.end - minDuration),
 					end: updatedSpan.end,
@@ -205,6 +206,31 @@ export function resolveResizeEnd(
 					start: updatedSpan.start,
 					end: Math.max(updatedSpan.end, updatedSpan.start + minDuration),
 				};
+	}
+	if (resizedStart && activeItem?.minResizeStartMs !== undefined) {
+		// Audio left trims are bounded by the file start and the preceding
+		// region. Moving the right edge would also change which audio plays.
+		const earliestStart = getSiblingSpans(
+			activeItemId,
+			activeItem.rowId,
+			allRegionSpans,
+		).reduce(
+			(start, sibling) =>
+				sibling.end <= activeItem.start ? Math.max(start, sibling.end) : start,
+			activeItem.minResizeStartMs,
+		);
+		const minDuration = Math.min(
+			Math.max(1, minItemDurationMs),
+			activeItem.end - activeItem.start,
+		);
+		const latestStart = activeItem.end - minDuration;
+		if (earliestStart > latestStart || (totalMs > 0 && activeItem.end > totalMs)) return null;
+
+		const span = {
+			start: Math.max(earliestStart, Math.min(updatedSpan.start, latestStart)),
+			end: activeItem.end,
+		};
+		return hasOverlap(span, activeItemId) ? null : span;
 	}
 	let clamped = clampSpanToBounds(updatedSpan, { totalMs, minItemDurationMs });
 	const effectiveMinDuration =
@@ -240,7 +266,7 @@ export function resolveDragEnd(
 	>,
 	resolveTargetRowId?: (id: string, proposedRowId: string) => string,
 ): { span: ClipSequenceSpan; rowId: string } | null {
-	const { allRegionSpans, totalMs, minItemDurationMs, hasOverlap } = config;
+	const { allRegionSpans, totalMs, hasOverlap } = config;
 	const resolvedRowId = resolveTargetRowId?.(activeItemId, proposedRowId) ?? proposedRowId;
 
 	const activeItem = allRegionSpans.find((r) => r.id === activeItemId);
@@ -262,14 +288,17 @@ export function resolveDragEnd(
 			rowId: resolvedRowId,
 		};
 	}
-	const effectiveTotalMs = totalMs;
-
-	let clamped = clampSpanToBounds(dragSpan, { totalMs: effectiveTotalMs, minItemDurationMs });
+	// Cuts and closely spaced presses can leave shortcuts shorter than the resize minimum.
+	const minItemDurationMs =
+		activeItem?.rowId === SHORTCUT_ROW_ID && originalDuration > 0
+			? Math.min(config.minItemDurationMs, originalDuration)
+			: config.minItemDurationMs;
+	let clamped = clampSpanToBounds(dragSpan, { totalMs, minItemDurationMs });
 	if (hasOverlap(clamped, activeItemId, resolvedRowId)) {
 		clamped = clampDraggedSpanToNeighbours(clamped, activeItemId, resolvedRowId, {
 			allRegionSpans,
 			minItemDurationMs,
-			totalMs: effectiveTotalMs,
+			totalMs,
 		});
 		if (hasOverlap(clamped, activeItemId, resolvedRowId)) {
 			return null;

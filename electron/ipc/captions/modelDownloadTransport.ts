@@ -2,6 +2,8 @@ import { isIP } from "node:net";
 import type { Readable } from "node:stream";
 import { type IncomingMessage, net, type Session, session } from "electron";
 
+const TRANSIENT_CONNECTION_ERROR =
+	/^net::ERR_(?:CONNECTION_(?:RESET|REFUSED|TIMED_OUT|CLOSED)|TIMED_OUT|NETWORK_CHANGED)$/;
 const IDLE_TIMEOUT_MS = 30_000;
 const PROXY_DEFAULT_PORTS = new Map([
 	["http:", 80],
@@ -111,6 +113,28 @@ export async function receiveCaptionDownload(
 	if (new URL(url).protocol !== "https:")
 		throw new Error("Caption model downloads require HTTPS.");
 	const proxy = await proxyForCaptionDownloads();
+	// Consumers stream into exclusive staging files. Retry connection failures
+	// only before handing off a response, never after partial writes or failed verification.
+	let started = false;
+	try {
+		await receiveOnce(url, maxRedirects, proxy, (response) => {
+			started = true;
+			return consume(response);
+		});
+	} catch (error) {
+		if (started || !(error instanceof Error) || !TRANSIENT_CONNECTION_ERROR.test(error.message))
+			throw error;
+		await new Promise((resolve) => setTimeout(resolve, 750));
+		await receiveOnce(url, maxRedirects, proxy, consume);
+	}
+}
+
+async function receiveOnce(
+	url: string,
+	maxRedirects: number,
+	proxy: CaptionProxy | undefined,
+	consume: (response: DownloadResponse) => Promise<void>,
+) {
 	const request = net.request({ url, redirect: "manual", session: proxy?.session });
 	const credentials = proxy?.credentials;
 	if (credentials && (credentials.username || credentials.password)) {
@@ -134,9 +158,11 @@ export async function receiveCaptionDownload(
 	let response: DownloadResponse | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let redirects = 0;
+	let failed = false;
 	try {
 		await new Promise<void>((resolve, reject) => {
 			const fail = (error: Error) => {
+				failed = true;
 				if (response) response.destroy(error);
 				else reject(error);
 			};
@@ -160,6 +186,10 @@ export async function receiveCaptionDownload(
 			});
 			request.once("response", (message) => {
 				const incoming = message as DownloadResponse;
+				if (failed) {
+					incoming.destroy();
+					return;
+				}
 				response = incoming;
 				resetTimer();
 				incoming.on("aborted", () =>

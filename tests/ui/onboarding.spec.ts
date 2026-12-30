@@ -4,11 +4,7 @@ import { installDesktopBridge, installDesktopBridgeOverrides } from "./bridge";
 import { productionTest } from "./production";
 
 async function openDevSettings(page: Page) {
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Settings", exact: true })
 		.getByRole("tab", { name: "Dev", exact: true })
@@ -39,6 +35,62 @@ test("dedicated onboarding route fills its own window", async ({ page }) => {
 		.toBe(true);
 	await tour.getByRole("button", { name: "Close onboarding window" }).click();
 	await expect(page.locator("html")).toHaveAttribute("data-onboarding-closed", "true");
+});
+
+test("onboarding keeps boxed actions separate from its page and footer highlights", async ({
+	page,
+}) => {
+	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
+	await page.addInitScript(() => {
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (...args) {
+			const animation = animate.apply(this, args);
+			if (this.classList.contains("sliding-highlight")) {
+				if (animation.id === "highlight-slide") this.setAttribute("data-test-slide", "");
+			}
+			return animation;
+		};
+	});
+	await page.goto("/?windowType=onboarding&onboardingPreview=1");
+	const tour = page.getByRole("dialog", { name: "Welcome to Recordly" });
+	const google = tour.getByRole("button", { name: "Continue with Google" });
+	await google.hover();
+	await expect(google).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(google.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+
+	const pages = tour.getByRole("navigation", { name: "Onboarding pages" });
+	const permissions = pages.getByRole("button", { name: "Permissions" });
+	const selection = pages.locator(".sliding-highlight[data-selection]");
+	const preview = pages.locator(".sliding-highlight[data-preview]");
+	await expect(pages.getByRole("button", { name: "Account" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await permissions.hover();
+	await expect(preview).toHaveAttribute("data-visible", "");
+	await permissions.click();
+	await expect(permissions).toHaveAttribute("aria-current", "page");
+	await expect(selection).toHaveAttribute("data-visible", "");
+	await expect(selection).toHaveAttribute("data-test-slide", "");
+	await expect(preview).not.toHaveAttribute("data-visible");
+
+	const allow = tour.getByRole("button", { name: "Allow Screen Recording" });
+	const simulate = tour.getByRole("button", { name: "Simulate permissions" });
+	await simulate.hover();
+	await expect(simulate.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+	await simulate.click();
+	await allow.hover();
+	await expect(allow.locator("..").locator(".sliding-highlight")).toHaveCount(0);
+	await tour.getByRole("button", { name: "Back to account" }).hover();
+	await expect(tour.locator(".onboarding-footer .sliding-highlight")).toHaveAttribute(
+		"data-visible",
+		"",
+	);
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	const account = pages.getByRole("button", { name: "Account" });
+	await account.click();
+	await expect(account).toHaveAttribute("aria-current", "page");
+	expect(await selection.evaluate((element) => element.getAnimations().length)).toBe(0);
 });
 
 test("Replay logo reveal stays in Dev settings and can be used again", async ({ page }) => {
@@ -384,25 +436,20 @@ productionTest(
 );
 
 productionTest(
-	"an existing signed-out profile gets the same guest onboarding",
+	"an existing signed-out profile goes straight to the editor without onboarding",
 	async ({ page }) => {
 		await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: true });
 		await page.addInitScript(() => sessionStorage.setItem("recordly.demo-session", "1"));
 		await page.goto("/?windowType=editor");
+		// Onboarded profiles skip the welcome flow whether or not they are signed in.
+		await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible({
+			timeout: 20000,
+		});
 		const tour = page.getByRole("dialog", { name: "Welcome to Recordly", exact: true });
-		await expect(tour).toBeVisible({ timeout: 20000 });
-		await expect(tour.getByRole("button", { name: "Continue as guest" })).toBeEnabled();
-		await expect(tour.getByText("Optional", { exact: true })).toHaveCount(0);
-		await expect(tour.getByText("Sign in to continue", { exact: true })).toHaveCount(0);
-		const pages = tour.getByRole("navigation", { name: "Onboarding pages" });
-		await expect(pages).toBeVisible();
-		await expect(tour.getByRole("button", { name: "Start recording" })).toHaveCount(0);
-		await expect(tour.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
-		await page.keyboard.press("Escape");
-		await page.mouse.click(5, 5);
-		await expect(tour).toBeVisible();
+		await expect(tour).toHaveCount(0);
 		await page.reload();
-		await expect(tour).toBeVisible();
+		await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+		await expect(tour).toHaveCount(0);
 	},
 );
 
@@ -654,7 +701,7 @@ for (const signedIn of [true, false]) {
 		await expect(tour.getByText("Your account", { exact: true })).toHaveCount(0);
 		const music = tour.getByRole("button", { name: "Mute welcome music", exact: true });
 		const pausedMusic = tour.getByRole("button", { name: "Unmute welcome music", exact: true });
-		const audio = tour.locator("audio");
+		const audio = page.locator("[data-welcome-soundtrack]");
 		const expectPlaying = async () => {
 			await expect(music.or(pausedMusic)).toBeVisible();
 			if (await pausedMusic.isVisible()) await pausedMusic.click();
@@ -663,10 +710,17 @@ for (const signedIn of [true, false]) {
 			await expect(audio).toHaveJSProperty("muted", false);
 		};
 		await expectPlaying();
-		const soundBounds = await music.boundingBox();
-		expect(soundBounds).not.toBeNull();
-		expect(soundBounds!.x).toBeLessThan(64);
-		expect(soundBounds!.y).toBeLessThan(64);
+		const close = tour.getByRole("button", { name: "Close onboarding window" });
+		for (const button of [music, close]) {
+			await expect(button).toHaveCSS("width", "32px");
+			await expect(button).toHaveCSS("height", "32px");
+			await expect(button).toHaveCSS("top", "8px");
+			await expect(button).toHaveCSS("corner-shape", /^(round|superellipse\(1\))$/);
+			const radius = await button.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+			expect(Number.parseFloat(radius)).toBeGreaterThanOrEqual(16);
+		}
+		await expect(music).toHaveCSS("left", "8px");
+		await expect(close).toHaveCSS("right", "8px");
 		await page.screenshot({
 			path: `test-results/onboarding-sound-toggle-${signedIn}.png`,
 			animations: "disabled",
@@ -717,11 +771,7 @@ test("Review permission setup uses onboarding preview in development", async ({ 
 		};
 	});
 	await page.goto("/?windowType=editor");
-	await page.getByRole("button", { name: "Recordly account", exact: true }).click();
-	await page
-		.getByRole("dialog", { name: "Account menu", exact: true })
-		.getByRole("button", { name: "Settings", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Settings", exact: true }).click();
 	await page
 		.getByRole("dialog", { name: "Settings", exact: true })
 		.getByRole("tab", { name: "Recording", exact: true })
@@ -736,7 +786,7 @@ test("Review permission setup uses onboarding preview in development", async ({ 
 	await expect(tour.getByRole("heading", { name: "Allow Recordly to record" })).toBeVisible();
 });
 
-test("welcome mark and video blend into floating blue blobs regardless of reduced motion", async ({
+test("welcome mark and video blend into blue blobs that respect reduced motion", async ({
 	page,
 }) => {
 	await installDesktopBridge(page, "preview.mp4", { signedIn: false, onboarded: false });
@@ -745,26 +795,25 @@ test("welcome mark and video blend into floating blue blobs regardless of reduce
 	await page.goto("/?windowType=onboarding&onboardingPreview=1");
 	await expect(page.getByRole("heading", { name: "Welcome to Recordly" })).toBeVisible();
 	const styles = await page.locator(".onboarding-title-logo").evaluate((logo) => {
-		const style = getComputedStyle(logo);
-		const root = document.querySelector(".onboarding-layout")!;
-		const pulse = getComputedStyle(root.querySelector(".onboarding-blob")!);
+		const style = getComputedStyle(logo, "::before");
 		const artwork = getComputedStyle(document.querySelector(".onboarding-artwork")!);
 		return {
 			color: style.backgroundColor,
 			mask: style.maskImage,
-			pulse: pulse.animationName,
-			duration: pulse.animationDuration,
 			fade: artwork.maskImage,
 		};
 	});
 	expect(styles.color).not.toBe("rgba(0, 0, 0, 0)");
 	expect(styles.mask).toContain("recordly-mark.svg");
-	expect(styles.pulse).toBe("onboarding-blob-one");
-	expect(styles.duration).toBe("12s");
 	expect(styles.fade).toContain("rgba(0, 0, 0, 0) 100%");
-	await expect(page.locator(".onboarding-blob")).toHaveCount(3);
-	const position = () =>
-		page.locator(".onboarding-blob-one").evaluate((el) => el.getBoundingClientRect().x);
+	const blobs = page.locator(".onboarding-blob");
+	await expect(blobs).toHaveCount(3);
+	for (const blob of await blobs.all()) await expect(blob).toHaveCSS("animation-name", "none");
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	const pulse = page.locator(".onboarding-blob-one");
+	await expect(pulse).toHaveCSS("animation-name", "onboarding-blob-one");
+	await expect(pulse).toHaveCSS("animation-duration", "12s");
+	const position = () => pulse.evaluate((el) => el.getBoundingClientRect().x);
 	const initialPosition = await position();
 	await expect
 		.poll(async () => Math.abs((await position()) - initialPosition), { timeout: 6000 })

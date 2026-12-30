@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -41,7 +42,17 @@ beforeEach(async () => {
 	state.mux.mockReset();
 });
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await fs.rm(state.directory, { recursive: true, force: true });
+});
+it("rejects a requested audio track without an input instead of returning video alone", async () => {
+	await expect(
+		muxExportedVideoAudioBuffer(new ArrayBuffer(16), {
+			audioMode: "copy-source",
+		}),
+	).rejects.toThrow("audio source is missing");
+	expect(state.mux).not.toHaveBeenCalled();
+	expect(await fs.readdir(state.directory)).toEqual([]);
 });
 for (const reason of ["mux failed", "mux timed out"]) {
 	it(`removes the partial final output and buffer intermediate when ${reason}`, async () => {
@@ -138,27 +149,36 @@ it("removes its edited-audio temporary after output reservation fails, preservin
 });
 
 it("preserves pre-existing media through the static export caller's failure cleanup", async () => {
-	const audio = path.join(state.directory, "test-session-final.mp4");
-	await fs.writeFile(audio, "selected existing media");
+	// This fixture provides a synthetic FFmpeg renderer.
+	vi.stubEnv("RECORDLY_METAL_EXPORT", undefined);
+	let audio = "";
 	await expect(
-		exportNativeStaticLayoutVideo("synthetic-ffmpeg", {
-			sessionId: "test-session",
-			inputPath: "/screen.mp4",
-			width: 64,
-			height: 64,
-			frameRate: 30,
-			bitrate: 1000000,
-			encodingMode: "balanced",
-			durationSec: 1,
-			contentWidth: 64,
-			contentHeight: 64,
-			offsetX: 0,
-			offsetY: 0,
-			backgroundColor: "#000000",
-			audioOptions: { audioMode: "copy-source", audioSourcePath: audio },
-		}),
+		exportNativeStaticLayoutVideo(
+			"synthetic-ffmpeg",
+			{
+				sessionId: "test-session",
+				inputPath: "/screen.mp4",
+				width: 64,
+				height: 64,
+				frameRate: 30,
+				bitrate: 1000000,
+				encodingMode: "balanced",
+				durationSec: 1,
+				contentWidth: 64,
+				contentHeight: 64,
+				offsetX: 0,
+				offsetY: 0,
+				backgroundColor: "#000000",
+				audioOptions: { audioMode: "copy-source", audioSourcePath: "/source.wav" },
+			},
+			undefined,
+			(file) => {
+				audio = file.replace(/\.mp4$/, "-final.mp4");
+				writeFileSync(audio, "selected existing media", { flag: "wx" });
+			},
+		),
 	).rejects.toMatchObject({ code: "EEXIST" });
 	expect(state.mux).not.toHaveBeenCalled();
 	expect(await fs.readFile(audio, "utf8")).toBe("selected existing media");
-	expect(await fs.readdir(state.directory)).toEqual(["test-session-final.mp4"]);
+	expect(await fs.readdir(state.directory)).toEqual([path.basename(audio)]);
 });

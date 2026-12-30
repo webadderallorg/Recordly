@@ -1,4 +1,5 @@
 import { translate } from "@/i18n/runtime";
+import { agentRegion, cropDisplayTrack } from "./agentRegion";
 import { acquireBrowserScreenCapture, LINUX_PORTAL_SOURCE_ID } from "./browserScreenCapture";
 import {
 	CHROME_MEDIA_SOURCE,
@@ -10,7 +11,10 @@ import {
 	TARGET_WIDTH,
 } from "./recorderCaptureOptions";
 import type { RecorderContext } from "./recorderContext";
-import { createProcessedMicrophoneConstraints } from "./recordingMicrophoneFallback";
+import {
+	createProcessedMicrophoneConstraints,
+	microphoneStartupMessage,
+} from "./recordingMicrophoneFallback";
 
 type DesktopCaptureMediaDevices = {
 	getUserMedia: (constraints: unknown) => Promise<MediaStream>;
@@ -56,13 +60,26 @@ export async function acquireRecorderBrowserStream(
 		mixingContext,
 	} = context;
 
-	const browserCursorPolicy = resolveBrowserCaptureCursorPolicy({
-		nativeWindowsCaptureStartFailed,
-	});
+	const region = agentRegion(selectedSource.id);
+	const browserCursorPolicy = region
+		? {
+				streamCursor: "always",
+				hideEditorOverlayCursorByDefault: true,
+				hideOsCursorBeforeRecording: false,
+			}
+		: resolveBrowserCaptureCursorPolicy({
+				nativeWindowsCaptureStartFailed,
+			});
 	hideEditorOverlayCursorByDefault.current = browserCursorPolicy.hideEditorOverlayCursorByDefault;
 
 	const wantsAudioCapture = microphoneEnabled || systemAudioEnabled;
 	const browserCaptureSource = await resolveBrowserCaptureSource(selectedSource);
+	if (
+		region &&
+		(browserCaptureSource.id !== selectedSource.id ||
+			browserCaptureSource.display_id !== selectedSource.display_id)
+	)
+		throw Error("Display changed before capture.");
 
 	if (
 		browserCaptureSource?.id?.startsWith("screen:fallback:") ||
@@ -162,12 +179,7 @@ export async function acquireRecorderBrowserStream(
 				);
 			} catch (audioError) {
 				console.warn("Failed to get microphone access:", audioError);
-				alert(
-					translate(
-						"notifications.microphoneDenied",
-						"Microphone permission denied. Recording will continue without microphone audio.",
-					),
-				);
+				alert(microphoneStartupMessage(audioError));
 				setMicrophoneEnabled(false);
 			}
 		}
@@ -249,5 +261,11 @@ export async function acquireRecorderBrowserStream(
 		);
 	}
 
+	if (region) {
+		const cropped = await cropDisplayTrack(videoTrack, region, useLinuxPortal);
+		screenStream.current ??= stream.current;
+		stream.current = new MediaStream([cropped, ...stream.current.getAudioTracks()]);
+		videoTrack = cropped;
+	}
 	return { videoTrack, systemAudioIncluded };
 }

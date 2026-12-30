@@ -85,8 +85,6 @@ extension ScreenCaptureRecorder {
         check(adaptor.append(pixel!, withPresentationTime: time(0.4)), "partial last video frame")
         self.assetWriter = writer
         self.videoInput = video
-        self.videoPixelBufferAdaptor = adaptor
-        self.lastCroppedPixelBuffer = pixel
         var videoFormat: CMVideoFormatDescription?
         check(CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel!, formatDescriptionOut: &videoFormat) == noErr, "video format")
         var videoTiming = CMSampleTimingInfo(duration: time(1.0 / 60), presentationTimeStamp: time(0.4), decodeTimeStamp: .invalid)
@@ -108,6 +106,24 @@ extension ScreenCaptureRecorder {
             self.startStillFrameTimer()
         }
     }
+    func exerciseWindowFrames() throws {
+        try prepareWindowFrames(width: 16, height: 16)
+        guard let held = lastSampleBuffer else { fatalError("missing first frame") }
+        check(enqueueWindowFrame(held, at: time(0.45)), "window frame accepted")
+        let pending = pendingWindowFrames[0]
+        check(pending.sample.imageBuffer !== held.imageBuffer, "delayed frame releases the capture surface")
+        writePendingWindowFrames(now: pending.received + time(0.59))
+        check(lastSampleBuffer === held, "do not publish the minimize animation")
+        windowLeftScreen.withLock { $0 = true }
+        writePendingWindowFrames(now: pending.received + time(0.61))
+        check(isTrackedWindowHidden && pendingWindowFrames.isEmpty, "quick hide invalidates queued frames")
+        check(lastSampleBuffer === held, "tail keeps the last safe frame")
+        isTrackedWindowHidden = false
+        windowLeftScreen.withLock { $0 = false }
+        check(enqueueWindowFrame(held, at: time(0.48)), "restored frame accepted")
+        writePendingWindowFrames(now: pendingWindowFrames[0].received + time(0.61))
+        check(lastSampleBuffer?.presentationTimeStamp == time(0.48), "publish a static restore without new stream frames")
+    }
     func simulateEmptyAudioCallbacks() {
         let invalid = sample(0)
         check(CMSampleBufferInvalidate(invalid) == noErr, "invalidate callback buffer")
@@ -119,6 +135,13 @@ extension ScreenCaptureRecorder {
     }
 }
 func run(_ mode: String) async {
+    if mode == "window-frames" {
+        let recorder = ScreenCaptureRecorder()
+        try! recorder.simulateInterruptedStream(CommandLine.arguments[2], interrupt: false)
+        try! recorder.exerciseWindowFrames()
+        _ = try! await recorder.stopCapture()
+        return
+    }
     if mode == "empty-callback" {
         let recorder = ScreenCaptureRecorder()
         try! recorder.simulateInterruptedStream(CommandLine.arguments[2], interrupt: false)
@@ -293,6 +316,14 @@ dispatchMain()
 		"delivery",
 	])("handles %s with real PCM buffers", (mode) => {
 		const result = spawnSync(executable, [mode], { encoding: "utf8", timeout: 10_000 });
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout).toContain("PASS");
+	});
+	it("discards delayed window frames on a hide and publishes the restored still", () => {
+		const result = spawnSync(executable, ["window-frames", join(directory, "window.mp4")], {
+			encoding: "utf8",
+			timeout: 10_000,
+		});
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stdout).toContain("PASS");
 	});

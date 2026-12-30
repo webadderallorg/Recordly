@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
+import { SlidingHighlightGroup } from "@/components/ui/sliding-highlight";
 import { toast } from "@/components/ui/toast";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import { subscribeShareCapacityChanges } from "../cloud/shareCapacity";
@@ -125,18 +126,18 @@ export function RecentSharedVideos({
 	);
 	if (!videos.length) {
 		return failure ? (
-			<section aria-label={uiText("ui.recentlySharedVideos")} className="mb-3 min-w-0">
+			<section aria-label={uiText("ui.recentlySharedVideos")} className="mt-8 min-w-0">
 				{failure}
 			</section>
 		) : null;
 	}
 	return (
-		<section aria-label={uiText("ui.recentlySharedVideos")} className="mb-8 min-w-0">
+		<section aria-label={uiText("ui.recentlySharedVideos")} className="mt-8 min-w-0">
 			<div className="mb-4 flex items-center justify-between gap-3">
 				<h2 className="text-lg font-medium text-foreground">
 					{uiText("ui.recentlyShared")}
 				</h2>
-				<div className="flex items-center gap-1">
+				<SlidingHighlightGroup className="flex items-center gap-1">
 					<Button variant="ghost" size="sm" onPress={onViewAll}>
 						{uiText("ui.viewAll")}
 					</Button>
@@ -158,9 +159,8 @@ export function RecentSharedVideos({
 					>
 						<ArrowRight size={18} />
 					</Button>
-				</div>
+				</SlidingHighlightGroup>
 			</div>
-			{failure}
 			<ul
 				ref={track}
 				aria-label={uiText("ui.sharedVideoCarousel")}
@@ -198,6 +198,7 @@ export function RecentSharedVideos({
 					</li>
 				))}
 			</ul>
+			{failure}
 		</section>
 	);
 }

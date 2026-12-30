@@ -10,6 +10,7 @@ import {
 	VideoCameraSlashIcon,
 	XIcon,
 } from "@/components/ui/icons";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "../../contexts/I18nContext";
 import { useMicrophoneDevices } from "../../hooks/useMicrophoneDevices";
@@ -23,7 +24,6 @@ import { canToggleFloatingWebcamPreview } from "./floatingWebcamPreview";
 import { HudTooltip } from "./HudTooltip";
 import { useCameraPermission } from "./hooks/useCameraPermission";
 import { useHudBarDrag } from "./hooks/useHudBarDrag";
-import { useHudHideAnimation } from "./hooks/useHudHideAnimation";
 import { useHudStateTransition } from "./hooks/useHudStateTransition";
 import { useLaunchHudInteractionState } from "./hooks/useLaunchHudInteractionState";
 import { useLaunchWindowActions } from "./hooks/useLaunchWindowActions";
@@ -31,6 +31,7 @@ import { useLaunchWindowSystemState } from "./hooks/useLaunchWindowSystemState";
 import { useRecordingTimer } from "./hooks/useRecordingTimer";
 import { useWebcamPreviewOverlay } from "./hooks/useWebcamPreviewOverlay";
 import { getHudInteractiveBounds } from "./hudMousePassthrough";
+import { HUD_BOTTOM } from "./hudRestingPlace";
 import styles from "./LaunchWindow.module.css";
 import { MarqueeText } from "./MarqueeText";
 import { CountdownPopover } from "./popovers/CountdownPopover";
@@ -42,6 +43,42 @@ import { MicPopover } from "./popovers/MicPopover";
 import { WebcamPopover } from "./popovers/WebcamPopover";
 import { RecordButton } from "./RecordButton";
 import { RecordingControls } from "./RecordingControls";
+import { useSkydive } from "./skydive/useSkydive";
+
+function SelectedSourceIcon({ sourceId }: { sourceId?: string }) {
+	const [icon, setIcon] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
+	useEffect(() => {
+		if (!sourceId?.startsWith("window:")) return;
+		let current = true;
+		void window.electronAPI.getSelectedWindowIcon?.(sourceId).then(
+			(result) => {
+				if (current) setIcon(result);
+			},
+			() => {
+				// A failed lookup leaves the generic icon visible.
+			},
+		);
+		return () => {
+			current = false;
+		};
+	}, [sourceId]);
+
+	return (
+		<span aria-hidden="true" className="relative grid size-5 shrink-0 place-items-center">
+			{(!icon || !loaded) && <MonitorIcon size={18} className="m-0 size-5" />}
+			{icon && (
+				<img
+					src={icon}
+					alt=""
+					className={`absolute inset-0 size-full object-contain ${loaded ? "" : "invisible"}`}
+					onLoad={() => setLoaded(true)}
+					onError={() => setIcon(null)}
+				/>
+			)}
+		</span>
+	);
+}
 
 export function LaunchWindow() {
 	return (
@@ -87,9 +124,12 @@ function LaunchWindowContent() {
 	const { elapsed, formatTime } = useRecordingTimer(recording, paused);
 	const hudContentRef = useRef<HTMLDivElement>(null);
 	const hudBarRef = useRef<HTMLDivElement>(null);
-	const hideHud = useHudHideAnimation(hudBarRef);
+	const ready = !recording && !restarting && !finalizing && !countdownActive;
+	const skydive = useSkydive(() => hudBarRef.current, ready);
+	const prepareSkydive = skydive.prepare;
 
-	const { selectedSource, hasSelectedSource, syncSelectedSource } = useLaunchWindowActions();
+	const { selectedSource, selectedSourceId, hasSelectedSource, syncSelectedSource } =
+		useLaunchWindowActions();
 	const sourceDescriptionId = useId();
 
 	const { hudOverlayMousePassthroughSupported, platform, dragX11Window } =
@@ -175,6 +215,8 @@ function LaunchWindowContent() {
 
 	const useRecordingShape = dragX11Window && (recording || restarting || finalizing);
 	useEffect(() => {
+		let lastReportKey: string | null = null;
+		let pendingFrame: number | null = null;
 		const reportInteractiveBounds = () => {
 			const interactiveBounds = getHudInteractiveBounds(document);
 			const recordingShape = useRecordingShape
@@ -185,16 +227,25 @@ function LaunchWindowContent() {
 						}),
 					)
 				: undefined;
-			window.electronAPI?.hudOverlaySetInteractiveBounds?.(
-				interactiveBounds.map((rect) => ({
-					left: window.screenX + rect.left,
-					top: window.screenY + rect.top,
-					right: window.screenX + rect.right,
-					bottom: window.screenY + rect.bottom,
-					shape: rect.shape,
-				})),
-				recordingShape,
-			);
+			const screenBounds = interactiveBounds.map((rect) => ({
+				left: window.screenX + rect.left,
+				top: window.screenY + rect.top,
+				right: window.screenX + rect.right,
+				bottom: window.screenY + rect.bottom,
+				shape: rect.shape,
+			}));
+			// The timer and mouse moves fire constantly; only cross the IPC boundary on a change.
+			const reportKey = JSON.stringify([screenBounds, recordingShape]);
+			if (reportKey === lastReportKey) return;
+			lastReportKey = reportKey;
+			window.electronAPI?.hudOverlaySetInteractiveBounds?.(screenBounds, recordingShape);
+		};
+		const scheduleInteractiveBoundsReport = () => {
+			if (pendingFrame !== null) return;
+			pendingFrame = window.requestAnimationFrame(() => {
+				pendingFrame = null;
+				reportInteractiveBounds();
+			});
 		};
 
 		reportInteractiveBounds();
@@ -206,14 +257,15 @@ function LaunchWindowContent() {
 		if (recordingWebcamPreviewContainerRef.current) {
 			resizeObserver.observe(recordingWebcamPreviewContainerRef.current);
 		}
-		window.addEventListener("mousemove", reportInteractiveBounds);
-		window.addEventListener("resize", reportInteractiveBounds);
+		window.addEventListener("mousemove", scheduleInteractiveBoundsReport);
+		window.addEventListener("resize", scheduleInteractiveBoundsReport);
 
 		return () => {
 			window.clearInterval(boundsTimer);
+			if (pendingFrame !== null) window.cancelAnimationFrame(pendingFrame);
 			resizeObserver.disconnect();
-			window.removeEventListener("mousemove", reportInteractiveBounds);
-			window.removeEventListener("resize", reportInteractiveBounds);
+			window.removeEventListener("mousemove", scheduleInteractiveBoundsReport);
+			window.removeEventListener("resize", scheduleInteractiveBoundsReport);
 			window.electronAPI?.hudOverlaySetInteractiveBounds?.(null);
 		};
 	}, [useRecordingShape, recordingWebcamPreviewContainerRef]);
@@ -229,16 +281,17 @@ function LaunchWindowContent() {
 		});
 
 	const pickerPending = useRef(false);
+	const hidePending = useRef(false);
 	const [isPickerPending, setIsPickerPending] = useState(false);
 	const [sourceReady, setSourceReady] = useState(false);
-	const handlePickOnScreen = useCallback(async () => {
-		if (pickerPending.current || recording || finalizing) return false;
+	const handlePickOnScreen = async (recordAfterPick = false) => {
+		if (pickerPending.current || hidePending.current || recording || finalizing) return;
 		pickerPending.current = true;
 		setIsPickerPending(true);
 		beginInteractiveHudAction();
 		try {
-			if (!(await cancelRecordingStart())) return false;
-			if (!(await preparePermissions())) return false;
+			if (!(await cancelRecordingStart())) return;
+			if (!(await preparePermissions())) return;
 			const result = await window.electronAPI.pickCaptureTarget();
 			const source = result.success && !result.canceled ? result.source : undefined;
 			if (source) syncSelectedSource(source);
@@ -246,31 +299,19 @@ function LaunchWindowContent() {
 				if (result.success) toast.info(result.message);
 				else toast.error(result.message);
 			}
-			return Boolean(source);
+			if (source && recordAfterPick) {
+				const recordingPlatform =
+					platform ?? (await window.electronAPI.getPlatform().catch(() => null));
+				if (recordingPlatform === "win32" || recordingPlatform === "darwin")
+					await toggleRecording();
+			}
 		} catch {
 			toast.error(captureT("pickerError"));
-			return false;
 		} finally {
 			pickerPending.current = false;
 			setIsPickerPending(false);
 			// The native picker temporarily overrides passthrough outside this hook.
 			beginInteractiveHudAction();
-		}
-	}, [
-		captureT,
-		recording,
-		cancelRecordingStart,
-		preparePermissions,
-		finalizing,
-		beginInteractiveHudAction,
-		syncSelectedSource,
-	]);
-	const recordAfterPickingSource = async () => {
-		if (!(await handlePickOnScreen())) return;
-		const recordingPlatform =
-			platform ?? (await window.electronAPI.getPlatform().catch(() => null));
-		if (recordingPlatform === "win32" || recordingPlatform === "darwin") {
-			await toggleRecording();
 		}
 	};
 
@@ -312,25 +353,6 @@ function LaunchWindowContent() {
 			return false;
 		}
 	}, [cancelRecordingStart]);
-	const openHome = async () => {
-		if (!(await cancelPendingStart())) return;
-		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
-		void window.electronAPI.showProjectDashboard();
-	};
-	const homeButton = (
-		<HudTooltip label={t("recording.home")}>
-			<Button
-				variant="ghost"
-				size="icon"
-				iconSize="lg"
-				aria-label={t("recording.home")}
-				onClick={openHome}
-			>
-				<House weight="fill" className="size-5" />
-			</Button>
-		</HudTooltip>
-	);
-
 	const recordingControls = (
 		<RecordingControls
 			busy={restarting || discarding}
@@ -356,17 +378,79 @@ function LaunchWindowContent() {
 	else if (recording || restarting)
 		recordingAnnouncement = paused ? t("recording.paused") : captureT("recording");
 
+	const hideLauncher = useCallback(async () => {
+		if (pickerPending.current || hidePending.current) return;
+		hidePending.current = true;
+		try {
+			// A session can be warming up before the countdown or recording controls appear.
+			if (!(await cancelPendingStart())) return;
+			prepareSkydive();
+			window.electronAPI?.hudOverlayHide?.();
+		} finally {
+			hidePending.current = false;
+		}
+	}, [cancelPendingStart, prepareSkydive]);
+	useEffect(() => {
+		// An open menu, the source picker and a countdown each use Escape themselves.
+		if (!ready || openId !== null || isPickerPending) return;
+		const hide = (event: KeyboardEvent) => {
+			if (event.key === "Escape" && !event.isComposing && !event.repeat) void hideLauncher();
+		};
+		// React Aria stops Escape in document capture while a tooltip is open.
+		window.addEventListener("keydown", hide, true);
+		return () => window.removeEventListener("keydown", hide, true);
+	}, [ready, openId, isPickerPending, hideLauncher]);
+	const openHome = async () => {
+		if (!(await cancelPendingStart())) return;
+		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
+		try {
+			await window.electronAPI.showProjectDashboard();
+		} catch (error) {
+			localStorage.removeItem("recordly.open-dashboard");
+			toast.error(error instanceof Error ? error.message : String(error));
+		}
+	};
+	const launcherActions = (
+		<>
+			<HudTooltip label={t("recording.home")}>
+				<Button
+					variant="ghost"
+					size="icon"
+					iconSize="lg"
+					disabled={isPickerPending}
+					aria-label={t("recording.home")}
+					onClick={openHome}
+				>
+					<House weight="fill" className="size-5" />
+				</Button>
+			</HudTooltip>
+			<HudTooltip label={t("recording.hideHud")}>
+				<Button
+					variant="ghost"
+					size="icon"
+					iconSize="lg"
+					onClick={hideLauncher}
+					disabled={countdownActive || isPickerPending}
+					aria-label={t("recording.hideHud")}
+				>
+					<XIcon className="size-5" />
+				</Button>
+			</HudTooltip>
+		</>
+	);
+
 	const idleControls = (
 		<div
 			role="group"
 			aria-label={captureT("recordingSetup")}
-			className={styles.recordingControls}
+			className={`${styles.recordingControls} sliding-highlight-group`}
 		>
+			<SlidingHighlight items=".button--ghost" />
 			<RecordButton
 				countdownActive={countdownActive}
 				countdownDelay={countdownDelay}
 				disabled={isPickerPending || !sourceReady}
-				onRecord={hasSelectedSource ? toggleRecording : recordAfterPickingSource}
+				onRecord={hasSelectedSource ? toggleRecording : () => void handlePickOnScreen(true)}
 				onCancel={() => void cancelPendingStart()}
 			/>
 			<HudTooltip
@@ -388,7 +472,10 @@ function LaunchWindowContent() {
 					disabled={isPickerPending || !sourceReady || recording || finalizing}
 					onClick={() => void handlePickOnScreen()}
 				>
-					<MonitorIcon size={18} className="size-5 shrink-0" />
+					<SelectedSourceIcon
+						key={`${selectedSourceId ?? ""}:${selectedSource}`}
+						sourceId={selectedSourceId}
+					/>
 					<div className="min-w-0 overflow-hidden">
 						{hasSelectedSource ? (
 							<MarqueeText text={selectedSource} />
@@ -506,19 +593,7 @@ function LaunchWindowContent() {
 			/>
 
 			<span aria-hidden="true" className={styles.sourceDivider} />
-			{homeButton}
-			<HudTooltip label={t("recording.hideHud")}>
-				<Button
-					variant="ghost"
-					size="icon"
-					iconSize="lg"
-					onClick={hideHud}
-					disabled={countdownActive}
-					aria-label={t("recording.hideHud")}
-				>
-					<XIcon className="size-5" />
-				</Button>
-			</HudTooltip>
+			{launcherActions}
 		</div>
 	);
 
@@ -533,7 +608,7 @@ function LaunchWindowContent() {
 	const hudBar = (
 		<div
 			ref={hudBarTransformRef}
-			className={showRecordingWebcamPreview ? styles.webcamHudDock : undefined}
+			className={showRecordingWebcamPreview ? styles.webcamHudDock : "relative"}
 			style={{
 				transform: showRecordingWebcamPreview
 					? undefined
@@ -542,8 +617,11 @@ function LaunchWindowContent() {
 		>
 			<div
 				ref={hudBarRef}
-				data-hud-surface
-				onPointerDownCapture={finishHudTransition}
+				data-hud-surface=""
+				onPointerDownCapture={() => {
+					skydive.land();
+					finishHudTransition();
+				}}
 				data-hud-dragging={isHudDragging}
 				className={`${styles.bar} ${styles.recordingBar} ${useNativeHudBarDrag ? styles.electronDrag : ""} launch-theme pointer-events-auto`}
 				data-recording-state={
@@ -596,9 +674,10 @@ function LaunchWindowContent() {
 			<span className="sr-only" role="status" aria-atomic="true">
 				{recordingAnnouncement}
 			</span>
+			{skydive.skydiver}
 			<div
-				className="w-full flex justify-center bg-transparent overflow-visible items-end pb-6 pointer-events-none"
-				style={{ height: "100vh" }}
+				className="w-full flex justify-center bg-transparent overflow-visible items-end pointer-events-none"
+				style={{ height: "100vh", paddingBottom: HUD_BOTTOM - 8 }}
 			>
 				<div
 					ref={hudContentRef}

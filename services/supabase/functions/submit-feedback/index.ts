@@ -11,12 +11,34 @@ const client = createClient(supabaseUrl, serviceKey, {
 const bucket = client.storage.from(FEEDBACK_BUCKET);
 async function authenticate(token: string) {
 	const { data, error } = await client.auth.getUser(token);
-	return error ? null : (data.user?.id ?? null);
+	return error || !data.user ? null : { id: data.user.id, email: data.user.email };
 }
-async function notify(id: string) {
-	const { data, error } = await client.rpc("take_feedback_notification");
+async function notify(requestedId: string | null) {
+	const { data: report, error } = await client
+		.rpc("claim_feedback_notification", { requested_id: requestedId })
+		.maybeSingle<{
+			id: string;
+			title: string;
+			subject: string;
+			message: string;
+			reply_email: string | null;
+			attempt: number;
+		}>();
 	if (error) throw error;
-	if (data === true) await sendFeedbackNotification(id, Deno.env.get("FEEDBACK_RESEND_API_KEY"));
+	if (!report) return;
+	await sendFeedbackNotification(
+		{ ...report, replyEmail: report.reply_email ?? undefined },
+		Deno.env.get("FEEDBACK_RESEND_API_KEY"),
+	);
+	const result = await client
+		.from("feedback_inbox")
+		.update({ delivery: "accepted", accepted_at: new Date().toISOString() })
+		.eq("report_id", report.id)
+		.eq("attempts", report.attempt)
+		.eq("delivery", "pending")
+		.select("report_id")
+		.single();
+	if (result.error) throw result.error;
 }
 const legacy = feedbackHandler({
 	authenticate,
@@ -90,12 +112,23 @@ const uploads = feedbackUploads({
 		if (error) throw error;
 		return data;
 	},
+	async savedReplyEmail(user, id) {
+		const { data, error } = await client
+			.from("feedback_reports")
+			.select("reply_email")
+			.eq("id", id)
+			.eq("user_id", user)
+			.maybeSingle();
+		if (error) throw error;
+		return data?.reply_email ?? null;
+	},
 });
 
 Deno.serve(async (request) => {
 	const url = new URL(request.url);
 	if (request.method === "OPTIONS") return legacy(request);
-	if (url.searchParams.get("upload") === "cleanup") {
+	const action = url.searchParams.get("upload");
+	if (action === "cleanup" || action === "retry") {
 		const secret = Deno.env.get("FEEDBACK_CLEANUP_SECRET");
 		if (
 			request.method !== "POST" ||
@@ -103,6 +136,15 @@ Deno.serve(async (request) => {
 			request.headers.get("Authorization") !== `Bearer ${secret}`
 		)
 			return feedbackJson(401, { code: "UNAUTHORIZED" });
+		if (action === "retry") {
+			try {
+				await notify(null);
+				return feedbackJson(200, { success: true });
+			} catch {
+				console.error("Feedback retry failed");
+				return feedbackJson(503, { code: "RETRY_FAILED" });
+			}
+		}
 		const expired = await client.rpc("expired_feedback_objects");
 		if (expired.error) {
 			console.error("Feedback cleanup could not list files", expired.error.message);

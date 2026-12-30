@@ -1,7 +1,13 @@
+import { shortcutFrame } from "@/components/video-editor/annotations/geometry";
+import { drawShortcut } from "@/components/video-editor/annotations/ShortcutCaps";
+import { annotationRect, evaluateScene } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
 	BLUR_ANNOTATION_STRENGTH,
+	type CropRegion,
+	type CursorTelemetryPoint,
 } from "@/components/video-editor/types";
 import { getAnnotationTextLayout, renderArrow, renderText } from "./annotationDrawing";
 
@@ -16,6 +22,7 @@ interface AnnotationSceneTransform {
 }
 
 interface AnnotationCoordinateRect {
+	sourceCrop?: CropRegion;
 	x: number;
 	y: number;
 	width: number;
@@ -82,6 +89,16 @@ function loadAnnotationImage(source: string): Promise<HTMLImageElement | null> {
 export async function preloadAnnotationAssets(
 	annotations: AnnotationRegion[] = [],
 ): Promise<AnnotationRenderAssets> {
+	// Exporters can bake a shortcut into a texture before the first preview paints.
+	if (
+		typeof document !== "undefined" &&
+		document.fonts &&
+		annotations.some(
+			(a) => a.type === "shortcut" && (a.shortcutStyle ?? "keyboard") === "keyboard",
+		)
+	) {
+		await document.fonts.load('500 16px "Webadderall Sans"');
+	}
 	const uniqueSources = [
 		...new Set(
 			annotations
@@ -157,107 +174,161 @@ export async function renderAnnotations(
 	assets?: AnnotationRenderAssets,
 	sceneTransform?: AnnotationSceneTransform,
 	coordinateRect?: AnnotationCoordinateRect,
+	telemetry?: CursorTelemetryPoint[],
+	cursorTimeMs = currentTimeMs,
+	clips?: import("@/components/video-editor/types").ClipRegion[],
 ): Promise<void> {
-	const activeAnnotations = annotations.filter(
-		(ann) => currentTimeMs >= ann.startMs && currentTimeMs <= ann.endMs,
-	);
-
-	const sortedAnnotations = [...activeAnnotations].sort((a, b) => a.zIndex - b.zIndex);
-	const annotationRect = coordinateRect ?? {
+	const bounds = coordinateRect ?? {
 		x: 0,
 		y: 0,
 		width: canvasWidth,
 		height: canvasHeight,
 	};
 
-	for (const annotation of sortedAnnotations) {
-		const rect = transformAnnotationRect(
-			{
-				x: annotationRect.x + (annotation.position.x / 100) * annotationRect.width,
-				y: annotationRect.y + (annotation.position.y / 100) * annotationRect.height,
-				width: (annotation.size.width / 100) * annotationRect.width,
-				height: (annotation.size.height / 100) * annotationRect.height,
-			},
-			sceneTransform,
-		);
+	const layers = evaluateScene(annotations, {
+		timeMs: currentTimeMs,
+		telemetry,
+		cursorTimeMs,
+		crop: bounds.sourceCrop,
+		clips,
+	});
+	for (const { annotation, pose } of layers) {
+		if (pose?.opacity === 0) continue;
+		// These masks were already applied to the source. Drawing them again can
+		// paint outside the recording when a later crop cuts through a mask.
+		if (annotation.maskGroup?.scanCrop) continue;
+		const rect =
+			annotation.type === "shortcut"
+				? shortcutFrame(
+						annotationRect(
+							annotation,
+							{ x: 0, y: 0, width: canvasWidth, height: canvasHeight },
+							pose,
+						),
+						sceneTransform?.scale ?? 1,
+					)
+				: transformAnnotationRect(annotationRect(annotation, bounds, pose), sceneTransform);
 		const { x, y, width, height } = rect;
 		const effectiveScaleFactor = scaleFactor * (sceneTransform?.scale ?? 1);
 
-		switch (annotation.type) {
-			case "text":
-				renderText(ctx, annotation, x, y, width, height, effectiveScaleFactor);
-				break;
+		if (pose) {
+			ctx.save();
+			ctx.globalAlpha *= pose.opacity;
+			ctx.translate(x + width / 2, y + height / 2);
+			ctx.rotate((pose.rotation * Math.PI) / 180);
+			ctx.scale(pose.scale, pose.scale);
+			ctx.translate(-x - width / 2, -y - height / 2);
+		}
+		try {
+			switch (annotation.type) {
+				case "shortcut":
+					if (pose && pose.opacity < 1) {
+						// Composite once so translucent key faces and shadows fade together.
+						const image = await renderAnnotationToCanvas(annotation, width, height);
+						if (image) {
+							ctx.filter =
+								"blur(" + shortcutBlurPx(pose.opacity, height) * pose.scale + "px)";
+							ctx.drawImage(image, x, y, width, height);
+						}
+					} else await drawShortcut(ctx, annotation, x, y, width, height);
+					break;
+				case "text":
+					renderText(ctx, annotation, x, y, width, height, effectiveScaleFactor);
+					break;
 
-			case "image":
-				await renderImage(ctx, annotation, x, y, width, height, assets);
-				break;
+				case "image":
+					await renderImage(ctx, annotation, x, y, width, height, assets);
+					break;
 
-			case "figure":
-				if (annotation.figureData) {
-					renderArrow(
-						ctx,
-						annotation.figureData.arrowDirection,
-						annotation.figureData.color,
-						annotation.figureData.strokeWidth,
-						x,
-						y,
-						width,
-						height,
-						effectiveScaleFactor,
+				case "figure":
+					if (annotation.figureData) {
+						renderArrow(
+							ctx,
+							annotation.figureData.arrowDirection,
+							annotation.figureData.color,
+							annotation.figureData.strokeWidth,
+							x,
+							y,
+							width,
+							height,
+							effectiveScaleFactor,
+						);
+					}
+					break;
+
+				case "blur": {
+					// Pixelation is applied once to the source frame; a second pass here
+					// would blur the blocks. Only a tint still belongs in composed space.
+					if (annotation.blurMode === "pixelate") {
+						if (annotation.blurColor && annotation.blurColor !== "transparent") {
+							ctx.save();
+							ctx.beginPath();
+							ctx.rect(x, y, width, height);
+							ctx.clip();
+							ctx.fillStyle = annotation.blurColor;
+							ctx.fillRect(x, y, width, height);
+							ctx.restore();
+						}
+						break;
+					}
+					// Match source-space and preview radii against the recorded content,
+					// rather than including wallpaper padding in the export scale.
+					const blurScale = coordinateRect
+						? (coordinateRect.width / BASE_PREVIEW_WIDTH) * (sceneTransform?.scale ?? 1)
+						: effectiveScaleFactor;
+					const blurStrength =
+						(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) * blurScale;
+					const padding = Math.ceil(blurStrength * 2);
+
+					ctx.save();
+
+					ctx.beginPath();
+					ctx.rect(x, y, width, height);
+					ctx.clip();
+
+					// Cover the padded region with whole source pixels. During zooms its
+					// intersection with an edge can be less than one pixel; assigning that
+					// fractional size to a canvas would truncate it to zero.
+					const sx = Math.max(0, Math.floor(x - padding));
+					const sy = Math.max(0, Math.floor(y - padding));
+					const right = Math.min(Math.floor(canvasWidth), Math.ceil(x + width + padding));
+					const bottom = Math.min(
+						Math.floor(canvasHeight),
+						Math.ceil(y + height + padding),
 					);
-				}
-				break;
+					const sw = right - sx;
+					const sh = bottom - sy;
 
-			case "blur": {
-				// Match source-space and preview radii against the recorded content,
-				// rather than including wallpaper padding in the export scale.
-				const blurScale = coordinateRect
-					? (coordinateRect.width / BASE_PREVIEW_WIDTH) * (sceneTransform?.scale ?? 1)
-					: effectiveScaleFactor;
-				const blurStrength =
-					(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) * blurScale;
-				const padding = Math.ceil(blurStrength * 2);
+					if (Number.isFinite(sw) && Number.isFinite(sh) && sw > 0 && sh > 0) {
+						const buffer = getBlurBufferCanvas();
+						if (buffer) {
+							buffer.width = sw;
+							buffer.height = sh;
+							const bCtx = buffer.getContext("2d");
+							if (bCtx) {
+								bCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
-				ctx.save();
+								ctx.filter = `blur(${blurStrength}px)`;
+								ctx.drawImage(buffer, sx, sy);
 
-				ctx.beginPath();
-				ctx.rect(x, y, width, height);
-				ctx.clip();
-
-				// Cover the padded region with whole source pixels. During zooms its
-				// intersection with an edge can be less than one pixel; assigning that
-				// fractional size to a canvas would truncate it to zero.
-				const sx = Math.max(0, Math.floor(x - padding));
-				const sy = Math.max(0, Math.floor(y - padding));
-				const right = Math.min(Math.floor(canvasWidth), Math.ceil(x + width + padding));
-				const bottom = Math.min(Math.floor(canvasHeight), Math.ceil(y + height + padding));
-				const sw = right - sx;
-				const sh = bottom - sy;
-
-				if (Number.isFinite(sw) && Number.isFinite(sh) && sw > 0 && sh > 0) {
-					const buffer = getBlurBufferCanvas();
-					if (buffer) {
-						buffer.width = sw;
-						buffer.height = sh;
-						const bCtx = buffer.getContext("2d");
-						if (bCtx) {
-							bCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-
-							ctx.filter = `blur(${blurStrength}px)`;
-							ctx.drawImage(buffer, sx, sy);
-
-							if (annotation.blurColor && annotation.blurColor !== "transparent") {
-								ctx.filter = "none";
-								ctx.fillStyle = annotation.blurColor;
-								ctx.fillRect(x, y, width, height);
+								if (
+									annotation.blurColor &&
+									annotation.blurColor !== "transparent"
+								) {
+									ctx.filter = "none";
+									ctx.fillStyle = annotation.blurColor;
+									ctx.fillRect(x, y, width, height);
+								}
 							}
 						}
 					}
-				}
 
-				ctx.restore();
-				break;
+					ctx.restore();
+					break;
+				}
 			}
+		} finally {
+			if (pose) ctx.restore();
 		}
 	}
 }
@@ -289,6 +360,9 @@ export async function renderAnnotationToCanvas(
 	ctx.imageSmoothingQuality = "high";
 
 	switch (annotation.type) {
+		case "shortcut":
+			await drawShortcut(ctx, annotation, 0, 0, canvasWidth, canvasHeight);
+			break;
 		case "text":
 			renderText(ctx, annotation, 0, 0, canvasWidth, canvasHeight, scaleFactor);
 			break;

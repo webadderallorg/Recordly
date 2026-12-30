@@ -1,66 +1,73 @@
 import { expect, test } from "@playwright/test";
+import { CURSOR_MOTION_PRESETS } from "@/components/video-editor/cursorMotionPresets";
 import type { CursorTelemetryPoint } from "@/components/video-editor/types";
+import { getZoomRegionTiming } from "@/components/video-editor/videoPlayback/zoomRegionUtils";
 import { installDesktopBridge } from "./bridge";
+
+const focused = CURSOR_MOTION_PRESETS.focused;
+const { zoomInEnd, zoomOutStart } = getZoomRegionTiming({ startMs: 0, endMs: 0 }, focused);
+const leadInMs = Math.ceil(zoomInEnd);
+const exitMs = Math.ceil(-zoomOutStart);
+const holdMs = focused.zoomInDurationMs;
 
 for (const scenario of [
 	{
 		name: "recorded press and release",
-		click: 3000,
 		samples: [
 			{ timeMs: 3000, cx: 0.5, cy: 0.5, interactionType: "click" },
 			{ timeMs: 3080, cx: 0.5, cy: 0.5, interactionType: "mouseup" },
 		],
-		start: 2000,
-		end: 4000,
+		start: 3000 - leadInMs,
+		end: 3000 + holdMs + exitMs,
 	},
 	{
 		name: "strongest click in a group",
-		click: 3000,
 		samples: [
 			{ timeMs: 2000, cx: 0.3, cy: 0.5, interactionType: "click" },
 			{ timeMs: 3000, cx: 0.7, cy: 0.5, interactionType: "double-click" },
 		],
-		start: 1500,
-		end: 4500,
+		start: 2000 - leadInMs,
+		end: 3000 + holdMs + exitMs,
 	},
 	{
 		name: "recording boundary fallback",
-		click: null,
 		samples: [
 			{ timeMs: 200, cx: 0.5, cy: 0.5, interactionType: "click" },
 			{ timeMs: 250, cx: 0.5, cy: 0.5, interactionType: "mouseup" },
 		],
 		start: 0,
-		end: 2000,
+		end: 200 + holdMs + exitMs,
 	},
 ] satisfies Array<{
 	name: string;
-	click: number | null;
 	samples: CursorTelemetryPoint[];
 	start: number;
 	end: number;
 }>) {
 	test(`auto zoom placement: ${scenario.name}`, async ({ page }) => {
 		await installDesktopBridge(page, "filmstrip.mp4");
-		await page.addInitScript((samples) => {
-			const getAppSetting = window.electronAPI.getAppSetting;
-			window.electronAPI.getAppSetting = (key) =>
-				key === "recordly.editor.preferences.v2"
-					? { autoApplyFreshRecordingAutoZooms: false }
-					: getAppSetting(key);
-			window.electronAPI.getCurrentRecordingSession = async () => ({
-				success: true,
-				session: { videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4` },
-			});
-			window.electronAPI.getCursorTelemetry = async () => ({
-				success: true,
-				samples: [
-					{ timeMs: 0, cx: 0.5, cy: 0.5, interactionType: "move" },
-					...samples,
-					{ timeMs: 6000, cx: 0.5, cy: 0.5, interactionType: "move" },
-				],
-			});
-		}, scenario.samples);
+		await page.addInitScript(
+			({ samples, focusMotion }) => {
+				const getAppSetting = window.electronAPI.getAppSetting;
+				window.electronAPI.getAppSetting = (key) =>
+					key === "recordly.editor.preferences.v2"
+						? { ...focusMotion, autoApplyFreshRecordingAutoZooms: false }
+						: getAppSetting(key);
+				window.electronAPI.getCurrentRecordingSession = async () => ({
+					success: true,
+					session: { videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4` },
+				});
+				window.electronAPI.getCursorTelemetry = async () => ({
+					success: true,
+					samples: [
+						{ timeMs: 0, cx: 0.5, cy: 0.5, interactionType: "move" },
+						...samples,
+						{ timeMs: 6000, cx: 0.5, cy: 0.5, interactionType: "move" },
+					],
+				});
+			},
+			{ samples: scenario.samples, focusMotion: focused },
+		);
 		await page.goto("/?windowType=editor");
 		const suggest = page.getByRole("button", {
 			name: "Apply auto zooms",
@@ -91,19 +98,11 @@ for (const scenario of [
 		await expect(zoom).toHaveCount(1);
 		await expect(zoom).toHaveAttribute("data-start-ms", String(scenario.start));
 		await expect(zoom).toHaveAttribute("data-stored-end-ms", String(scenario.end));
-		await expect(zoom.locator(".zoom-duration")).toHaveText(
-			`${(scenario.end - scenario.start) / 1000}s`,
-		);
 		const block = (await zoom.locator(".timeline-block").boundingBox())!;
 		const description = (await zoom.locator(".zoom-description").boundingBox())!;
 		expect(description.x + description.width / 2).toBeCloseTo(block.x + block.width / 2, 0);
 		expect(description.y + description.height / 2).toBeCloseTo(block.y + block.height / 2, 0);
 		await expect(suggest).not.toBeVisible();
-		if (scenario.click !== null) {
-			const start = Number(await zoom.getAttribute("data-start-ms"));
-			const end = Number(await zoom.getAttribute("data-stored-end-ms"));
-			expect((start + end) / 2).toBe(scenario.click);
-		}
 		if (scenario.name === "recorded press and release") {
 			const laneBounds = (await zoomLane.boundingBox())!;
 			await zoomLane.hover({ position: { x: laneBounds.width * 0.7, y: 20 } });
@@ -138,44 +137,55 @@ test("auto zooms explain missing telemetry without adding a zoom", async ({ page
 });
 
 for (const scenario of [
-	{ name: "trimmed", speed: 1, duration: 3000, click: 3500, start: 500, end: 2500 },
+	{
+		name: "trimmed",
+		speed: 1,
+		duration: 3000,
+		click: 3500,
+		start: 1500 - leadInMs,
+		end: 1500 + holdMs + exitMs,
+	},
 	{ name: "sped up", speed: 2, duration: 2000, click: 4000, start: 0, end: 2000 },
 ]) {
 	test(`auto zoom uses retained ${scenario.name} footage timestamps`, async ({ page }) => {
 		test.setTimeout(90000);
 		await installDesktopBridge(page, "filmstrip.mp4");
-		await page.addInitScript(({ speed, duration, click }) => {
-			window.electronAPI.loadCurrentProjectFile = async () => ({
-				success: true,
-				path: "/projects/trimmed.recordly",
-				project: {
-					version: 2,
-					videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
-					editor: {
-						clipRegions: [
-							{
-								id: "clip-1",
-								startMs: 0,
-								endMs: duration,
-								sourceStartMs: 2000,
-								speed,
-							},
-						],
+		await page.addInitScript(
+			({ speed, duration, click, focusMotion }) => {
+				window.electronAPI.loadCurrentProjectFile = async () => ({
+					success: true,
+					path: "/projects/trimmed.recordly",
+					project: {
+						version: 2,
+						videoPath: `${location.origin}/tests/ui/fixtures/filmstrip.mp4`,
+						editor: {
+							...focusMotion,
+							clipRegions: [
+								{
+									id: "clip-1",
+									startMs: 0,
+									endMs: duration,
+									sourceStartMs: 2000,
+									speed,
+								},
+							],
+						},
 					},
-				},
-			});
-			window.electronAPI.getCursorTelemetry = async () => ({
-				success: true,
-				samples: [
-					{ timeMs: 0, cx: 0.5, cy: 0.5, interactionType: "move" },
-					{ timeMs: 100, cx: 0.1, cy: 0.1, interactionType: "click" },
-					{ timeMs: 180, cx: 0.1, cy: 0.1, interactionType: "mouseup" },
-					{ timeMs: click, cx: 0.7, cy: 0.5, interactionType: "click" },
-					{ timeMs: click + 80, cx: 0.7, cy: 0.5, interactionType: "mouseup" },
-					{ timeMs: 6000, cx: 0.5, cy: 0.5, interactionType: "move" },
-				],
-			});
-		}, scenario);
+				});
+				window.electronAPI.getCursorTelemetry = async () => ({
+					success: true,
+					samples: [
+						{ timeMs: 0, cx: 0.5, cy: 0.5, interactionType: "move" },
+						{ timeMs: 100, cx: 0.1, cy: 0.1, interactionType: "click" },
+						{ timeMs: 180, cx: 0.1, cy: 0.1, interactionType: "mouseup" },
+						{ timeMs: click, cx: 0.7, cy: 0.5, interactionType: "click" },
+						{ timeMs: click + 80, cx: 0.7, cy: 0.5, interactionType: "mouseup" },
+						{ timeMs: 6000, cx: 0.5, cy: 0.5, interactionType: "move" },
+					],
+				});
+			},
+			{ ...scenario, focusMotion: focused },
+		);
 		await page.goto("/?windowType=editor");
 		await expect(page.locator('[data-variant="clip"]')).toHaveAttribute(
 			"data-end-ms",

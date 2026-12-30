@@ -34,7 +34,8 @@ import { timestampParts } from "../scripts/shareModel";
 import CommentAccount from "./CommentAccount";
 import OwnCommentActions from "./OwnCommentActions";
 import PagedPanel from "./PagedPanel";
-import { Notice } from "./ShareUI";
+import { RecordingOverview, RecordingTranscript } from "./ShareDetails";
+import { avatarInitials, Notice } from "./ShareUI";
 
 interface Props {
 	data: ShareData;
@@ -300,6 +301,16 @@ export default function ShareFeedback({
 							)}
 							<Tabs.Indicator />
 						</Tabs.Tab>
+						<Tabs.Tab id="overview">
+							Overview
+							<Tabs.Indicator />
+						</Tabs.Tab>
+						{data.segments.length > 0 && (
+							<Tabs.Tab id="transcript">
+								Transcript
+								<Tabs.Indicator />
+							</Tabs.Tab>
+						)}
 					</Tabs.List>
 				</Tabs.ListContainer>
 				<Tabs.Panel id="comments">
@@ -332,7 +343,7 @@ export default function ShareFeedback({
 									<div className="comment-heading">
 										<Avatar size="sm">
 											<Avatar.Fallback>
-												{comment.author_name.slice(0, 2).toUpperCase()}
+												{avatarInitials(comment.author_name)}
 											</Avatar.Fallback>
 										</Avatar>
 										<strong>{comment.author_name}</strong>
@@ -417,87 +428,96 @@ export default function ShareFeedback({
 						)}
 					</PagedPanel>
 				</Tabs.Panel>
+				<Tabs.Panel id="overview">
+					<RecordingOverview data={data} seek={seek} />
+				</Tabs.Panel>
+				{data.segments.length > 0 && (
+					<Tabs.Panel id="transcript">
+						<RecordingTranscript data={data} time={time} seek={seek} />
+					</Tabs.Panel>
+				)}
 			</Tabs>
-			{data.video.feedback_enabled === false && (
-				<p className="p-4 text-sm text-muted">
-					The creator has turned off new comments and reactions.
-				</p>
-			)}
-			{error && (
-				<div className="p-4">
-					<Notice>{error}</Notice>
-				</div>
-			)}
-			{
-				<CommentAccount
-					canComment={data.video.feedback_enabled !== false}
-					onChange={setAccount}
-					reauthenticate={reauthenticate}
-					returnTo={() => `/s/${data.shareCode}?t=${Math.max(0, lockedTime ?? time)}`}
-				/>
-			}
-			<form
-				className="composer"
-				hidden={
-					selectedTab !== "comments" ||
-					data.video.feedback_enabled === false ||
-					!account ||
-					account.needsDisplayName
-				}
-				onSubmit={(e) => {
-					e.preventDefault();
-					void submit();
-				}}
-			>
-				<TextField
-					name="comment"
-					value={text}
-					onChange={(value) => {
-						draftRevision.current++;
-						setText(value);
-						setLockedTime(value.trim() ? (lockedTime ?? time) : null);
-					}}
-					isRequired
-					isDisabled={posting}
-				>
-					<Label>Comment</Label>
-					<TextArea
-						ref={composerRef}
-						maxLength={2000}
-						placeholder="Share your thoughts…"
-						onKeyDown={(e) => {
-							if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-								e.preventDefault();
-								void submit();
-							}
-						}}
+			<div hidden={selectedTab !== "comments"} className="feedback-footer">
+				{data.video.feedback_enabled === false && (
+					<p className="p-4 text-sm text-muted">
+						The creator has turned off new comments and reactions.
+					</p>
+				)}
+				{error && (
+					<div className="p-4">
+						<Notice>{error}</Notice>
+					</div>
+				)}
+				{
+					<CommentAccount
+						canComment={data.video.feedback_enabled !== false}
+						onChange={setAccount}
+						reauthenticate={reauthenticate}
+						returnTo={() => `/s/${data.shareCode}?t=${Math.max(0, lockedTime ?? time)}`}
 					/>
-				</TextField>
-				<div className="composer-footer">
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						aria-label={`Comment timestamp ${formatTimestamp(lockedTime ?? time)}. Use current video time`}
-						onPress={() => {
+				}
+				<form
+					className="composer"
+					hidden={
+						data.video.feedback_enabled === false ||
+						!account ||
+						account.needsDisplayName
+					}
+					onSubmit={(e) => {
+						e.preventDefault();
+						void submit();
+					}}
+				>
+					<TextField
+						name="comment"
+						value={text}
+						onChange={(value) => {
 							draftRevision.current++;
-							setLockedTime(time);
+							setText(value);
+							setLockedTime(value.trim() ? (lockedTime ?? time) : null);
 						}}
+						isRequired
+						isDisabled={posting}
 					>
-						<ClockIcon size={14} />
-						<span className="timestamp">{formatTimestamp(lockedTime ?? time)}</span>
-					</Button>
-					<Button
-						type="submit"
-						size="sm"
-						isPending={posting}
-						isDisabled={!account || !text.trim() || posting}
-					>
-						<PaperPlaneTiltIcon size={15} />
-						{posting ? "Posting…" : "Post"}
-					</Button>
-				</div>
-			</form>
+						<Label>Comment</Label>
+						<TextArea
+							ref={composerRef}
+							maxLength={2000}
+							placeholder="Share your thoughts…"
+							onKeyDown={(e) => {
+								if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+									e.preventDefault();
+									void submit();
+								}
+							}}
+						/>
+					</TextField>
+					<div className="composer-footer">
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							aria-label={`Comment timestamp ${formatTimestamp(lockedTime ?? time)}. Use current video time`}
+							onPress={() => {
+								draftRevision.current++;
+								setLockedTime(time);
+							}}
+						>
+							<ClockIcon size={14} />
+							<span className="timestamp">{formatTimestamp(lockedTime ?? time)}</span>
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							isPending={posting}
+							isDisabled={!account || !text.trim() || posting}
+						>
+							<PaperPlaneTiltIcon size={15} />
+							{posting ? "Posting…" : "Post"}
+						</Button>
+					</div>
+				</form>
+			</div>
 		</Card>
 	);
 }

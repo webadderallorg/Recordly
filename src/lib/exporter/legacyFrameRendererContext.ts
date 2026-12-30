@@ -5,6 +5,7 @@ import type {
 	CaptionCue,
 	CropRegion,
 	CursorClickEffectStyle,
+	CursorPerButtonClickEffects,
 	CursorStyle,
 	CursorTelemetryPoint,
 	Padding,
@@ -25,9 +26,10 @@ import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
 import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
 import { ForwardFrameSource } from "./forwardFrameSource";
 import type { SourceRedactionCanvas } from "./sourceRedaction";
+import type { ExportDiagnosticCallbacks } from "./types";
 import type { WebcamFrameSource } from "./webcamFrameSource";
 
-export interface FrameRenderConfig {
+export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDiagnostic"> {
 	/** Sparse samples seek optional media directly instead of scanning their prefix. */
 	preferMediaElementSampling?: boolean;
 	timelineEffects?: boolean;
@@ -57,6 +59,7 @@ export interface FrameRenderConfig {
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
+	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
 	autoCaptionSettings?: AutoCaptionSettings;
@@ -79,12 +82,14 @@ export interface FrameRenderConfig {
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
+	cursorPerButtonClickEffects?: CursorPerButtonClickEffects;
 	cursorClickEffectScale?: number;
 	cursorClickEffectOpacity?: number;
 	cursorClickEffectDurationMs?: number;
 	cursorClickBounce?: number;
 	cursorClickBounceDuration?: number;
 	cursorSway?: number;
+	cursorZoomScaling?: number;
 	cursorIdleHide?: CursorIdleHideSettings;
 }
 
@@ -192,6 +197,7 @@ export interface LegacyFrameRendererContext {
 	compositeCtx: CanvasRenderingContext2D | null;
 	pendingMediaCancellations: Set<() => void>;
 	mediaCancelled: boolean;
+	readonly mediaSignal?: AbortSignal;
 	backgroundForwardFrameSource: ForwardFrameSource | null;
 	backgroundForwardFrameSourceUrl: string | null;
 	backgroundForwardFrameDurationSec: number | null;

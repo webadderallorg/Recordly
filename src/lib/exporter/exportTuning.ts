@@ -74,6 +74,7 @@ export interface ExportBackpressureProfile {
 }
 
 interface ExportBackpressureProfileOptions {
+	latencyMode?: WebCodecsLatencyMode;
 	encodeBackend: ExportEncodeBackend;
 	width: number;
 	height: number;
@@ -110,9 +111,33 @@ export function getWebCodecsKeyFrameInterval(
 	return Math.max(1, Math.round(frameRate * KEYFRAME_INTERVAL_SECONDS[resolvedEncodingMode]));
 }
 
+// A single 4K RGBA surface costs ~32 MiB before the decoder and GPU copies.
+// Keep space for frame reordering on quality and native H.264 encoders.
+function isUhdExport({ width, height }: { width: number; height: number }): boolean {
+	return width * height >= 3840 * 2160;
+}
+
+export function getNativeH264QueueLimit(size: { width: number; height: number }): number {
+	return isUhdExport(size) ? 16 : 64;
+}
+
 export function getExportBackpressureProfile(
 	options: ExportBackpressureProfileOptions,
 ): ExportBackpressureProfile {
+	if (isUhdExport(options)) {
+		const native = options.encodeBackend === "ffmpeg";
+		return {
+			name: native ? "breeze-uhd" : "webcodecs-uhd",
+			maxEncodeQueue: native
+				? getNativeH264QueueLimit(options)
+				: options.encodingMode === "quality" || options.latencyMode === "quality"
+					? 16
+					: 6,
+			maxDecodeQueue: 4,
+			maxPendingFrames: 4,
+			maxInFlightNativeWrites: native ? 2 : 1,
+		};
+	}
 	const hardwareConcurrency = getEffectiveHardwareConcurrency(options.hardwareConcurrency);
 	const relativePixelRate = getRelativePixelRate(
 		options.width,

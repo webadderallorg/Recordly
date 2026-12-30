@@ -1,14 +1,22 @@
-import packageInfo from "../../../package.json";
 import type { SupportDeviceInfo } from "../../../electron/supportDeviceInfo";
+import packageInfo from "../../../package.json";
 import {
 	diagnosticSurface,
 	OPERATION_HISTORY_LIMIT,
 	type OperationEvent,
 	startDiagnosticOperation,
 } from "../../shared/operationDiagnostics";
-import { captureCrash, type CrashDiagnostic, type CrashView } from "./crashDiagnostics";
-import { redactDiagnostic } from "./diagnosticRedaction";
+import { type CrashDiagnostic, type CrashView, captureCrash } from "./crashDiagnostics";
+import { redactDiagnostic, redactDiagnosticLogEntry } from "./diagnosticRedaction";
+import { summarizeExportDiagnostics } from "./exportDiagnosticSummary";
 import { getExportDiagnosticLogs } from "./exportDiagnostics";
+import {
+	NATIVE_CAPTURE_HISTORY_LIMIT,
+	type NativeCaptureSupportEvent,
+	parseNativeCaptureSupportEvent,
+} from "./nativeCaptureDiagnostics";
+import { recentPreviewFailures, waitForPreviewDiagnostics } from "./previewDiagnostics";
+import { recentWebcamStarts, waitForWebcamDiagnostics } from "./webcamDiagnostics";
 
 export { redactDiagnostic } from "./diagnosticRedaction";
 
@@ -193,11 +201,14 @@ export function installFeedbackDiagnostics() {
 		recordAppDiagnostic("renderer started");
 	}
 	if (windowType !== "unknown") beginAppOperation("app.renderer-start").finish("succeeded");
+	// The main process writes every console warning and error to disk as it happens,
+	// including Chromium's own messages and worker output. This copy keeps the stack
+	// traces of Errors logged from page code.
 	for (const level of ["warn", "error"] as const) {
 		const original = console[level].bind(console);
 		console[level] = (...args: unknown[]) => {
 			try {
-				record(level, args, "batched");
+				record(level, args);
 			} catch {
 				// Diagnostic collection must not interfere with the original console call.
 			}
@@ -229,7 +240,12 @@ export function feedbackDiagnostics(
 	persistedLogs: string[] = [],
 	crash?: CrashDiagnostic,
 	runtime?: RendererExportRuntimeInfo,
-	desktop?: { operations?: OperationEvent[]; appRunId?: string; windowId?: number },
+	desktop?: {
+		operations?: OperationEvent[];
+		nativeCaptures?: NativeCaptureSupportEvent[];
+		appRunId?: string;
+		windowId?: number;
+	},
 	device?: SupportDeviceInfo,
 ) {
 	const history = new Map<string, OperationEvent>();
@@ -238,6 +254,9 @@ export function feedbackDiagnostics(
 	const operationHistory = [...history.values()]
 		.sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.sequence - b.sequence)
 		.slice(-OPERATION_HISTORY_LIMIT);
+	const nativeCaptures = (desktop?.nativeCaptures ?? [])
+		.slice(-NATIVE_CAPTURE_HISTORY_LIMIT)
+		.flatMap((event) => parseNativeCaptureSupportEvent(event) ?? []);
 	const metadata = {
 		capturedAt: new Date().toISOString(),
 		appVersion: packageInfo.version,
@@ -261,29 +280,64 @@ export function feedbackDiagnostics(
 		appRunId: desktop?.appRunId,
 		windowId: desktop?.windowId,
 		operationHistoryVersion: 1,
+		nativeCaptures: nativeCaptures.length ? nativeCaptures : undefined,
+		previewFailures: recentPreviewFailures(),
+		webcamStarts: recentWebcamStarts(),
 	};
-	const chronological = [...new Set([...entries, ...persistedLogs].map(redactDiagnostic))].sort(
-		(a, b) => a.slice(0, 24).localeCompare(b.slice(0, 24)),
-	);
-	const lastSeen = new Map<string, number>();
-	const logs = chronological.filter((entry) => {
+	const chronological = [
+		...new Set([...entries, ...persistedLogs].map(redactDiagnosticLogEntry)),
+	].sort((a, b) => a.slice(0, 24).localeCompare(b.slice(0, 24)));
+	// The main process repeats renderer console entries with a shorter stack, or none.
+	// Within a second, collapse copies of one error (same message and first frame's
+	// file:line) to the fullest copy; other call sites are separate errors.
+	const kept: (string | null)[] = [];
+	const lastSeen = new Map<string, { timestamp: number; index: number }>();
+	const recent = (key: string, timestamp: number) => {
+		const seen = lastSeen.get(key);
+		return seen && kept[seen.index] && timestamp - seen.timestamp < 1000 ? seen : undefined;
+	};
+	for (const entry of chronological) {
 		const timestamp = Date.parse(entry.slice(0, 24));
-		if (!Number.isFinite(timestamp)) return true;
-		const message = entry.slice(25);
-		const previous = lastSeen.get(message);
-		if (previous !== undefined && timestamp - previous < 1000) return false;
-		lastSeen.set(message, timestamp);
-		return true;
-	});
+		if (!Number.isFinite(timestamp)) {
+			kept.push(entry);
+			continue;
+		}
+		const [message, firstFrame] = entry.slice(25).split("\n", 2);
+		if (firstFrame === undefined) {
+			if (recent(message, timestamp)) continue;
+			lastSeen.set(message, { timestamp, index: kept.length });
+			kept.push(entry);
+			continue;
+		}
+		const frame = firstFrame
+			.match(/([\w.-]+\.[a-z]+):(\d+)/i)
+			?.slice(1, 3)
+			.join(":");
+		const errorKey = `${message}\n${frame ?? firstFrame.trim()}`;
+		const copy = recent(errorKey, timestamp);
+		if (copy) {
+			if (entry.length > (kept[copy.index] ?? "").length) kept[copy.index] = entry;
+			continue;
+		}
+		const plain = recent(message, timestamp);
+		if (plain && !kept[plain.index]?.includes("\n")) kept[plain.index] = null;
+		const index = kept.length;
+		lastSeen.set(errorKey, { timestamp, index });
+		lastSeen.set(message, { timestamp, index });
+		kept.push(entry);
+	}
+	const logs = kept.filter((entry): entry is string => entry !== null);
 	const encoder = new TextEncoder();
-	let payload = JSON.stringify({ ...metadata, operationHistory, logs });
+	const recentExports = summarizeExportDiagnostics(logs, operationHistory, desktop?.appRunId);
+	const summary = recentExports.length ? recentExports : undefined;
+	let payload = JSON.stringify({ ...metadata, recentExports: summary, operationHistory, logs });
 	while (
 		encoder.encode(payload).byteLength > MAX_DIAGNOSTIC_BYTES &&
 		(logs.length || operationHistory.length)
 	) {
 		if (logs.length) logs.shift();
 		else operationHistory.shift();
-		payload = JSON.stringify({ ...metadata, operationHistory, logs });
+		payload = JSON.stringify({ ...metadata, recentExports: summary, operationHistory, logs });
 	}
 	return payload;
 }
@@ -312,6 +366,8 @@ export async function collectFeedbackDiagnostics() {
 		readDesktopDiagnostic(() => window.electronAPI?.getExportRuntimeInfo?.()),
 		readDesktopDiagnostic(() => window.electronAPI?.getSupportDeviceInfo?.()),
 		getExportDiagnosticLogs(),
+		readDesktopDiagnostic(waitForPreviewDiagnostics),
+		readDesktopDiagnostic(waitForWebcamDiagnostics),
 	]);
 	return feedbackDiagnostics(
 		[...(app?.success ? app.logs : []), ...exportLogs],

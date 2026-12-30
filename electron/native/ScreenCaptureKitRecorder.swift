@@ -2,8 +2,8 @@ import Foundation
 import ScreenCaptureKit
 import AVFoundation
 import CoreGraphics
-import CoreImage
 import os
+import VideoToolbox
 
 struct CaptureConfig: Codable {
 	let fps: Int?
@@ -327,29 +327,22 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var stillFrameTimer: DispatchSourceTimer?
 	private var assetWriter: AVAssetWriter?
 	private var videoInput: AVAssetWriterInput?
-	private var videoPixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
-	private var windowCropRect: CGRect?
 	private var windowCropDisplayId: CGDirectDisplayID?
+	// The writer and the crop transition both run on the capture queue.
+	private var cropUpdatePending = false
+	private var cropAppliedAt: CMTime?
+	// macOS reports a hide after its animation. Hold recent window frames in our
+	// own pool so we can discard that animation without starving the SCStream.
+	private static let windowCropDelay = CMTime(value: 6, timescale: 10)
+	private var windowPool: CVPixelBufferPool?
+	private var windowTransfer: VTPixelTransferSession?
+	private var pendingWindowFrames: [(sample: CMSampleBuffer, received: CMTime)] = []
+	private var maxPendingWindowFrames = 0
+	private var minimumCropInterval: CMTime = .zero
+	private var isTrackedWindowHidden = false
+	private var trackedWindowReturnTime: CMTime?
 	private var excludedProcessIds = Set<Int32>()
 	private var captureDisplayId: CGDirectDisplayID?
-	private var lastCroppedPixelBuffer: CVPixelBuffer?
-	// macOS reports a window off screen only after its minimize or Space animation
-	// ends, so window crops wait here before being written and can be swapped for
-	// the held frame when that report comes. Area recordings write crops at once.
-	private static let windowCropDelay = CMTime(value: 6, timescale: 10)
-	private static let pendingCroppedFramesByteLimit = 512 * 1024 * 1024
-	private var pendingCroppedFrames: [(buffer: CVPixelBuffer, time: CMTime)] = []
-	private var pendingCroppedFrameDelay: CMTime = .zero
-	private var newestPendingCropHostTime: CMTime = .invalid
-	// A window too large for the delay's worth of crops under the byte limit gets a
-	// new crop only this often, and the frames between repeat the last one.
-	private var minimumCropInterval: CMTime = .zero
-	private var lastRenderedCropTime: CMTime = .invalid
-	private var isTrackedWindowHidden = false
-	private var trackedWindowShownTime: CMTime = .invalid
-	private var trackedWindowReturnTime: CMTime = .invalid
-	private var lastTrackedWindowCheckTime: CMTime = .invalid
-	private let imageContext = CIContext(options: [.cacheIntermediates: false])
 	private var systemAudioWriter: AVAssetWriter?
 	private var systemAudioInput: AVAssetWriterInput?
 	private var microphoneOnlyWriter: AVAssetWriter?
@@ -376,7 +369,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var isRecording = false
 	private var isPaused = false
 	private var pauseStartedHostTime: CMTime?
-	private var pendingResumeAdjustment = false
+	private var lastResumeHostTime: CMTime?
 	private var accumulatedPausedDuration: CMTime = .zero
 	private var sessionStarted = false
 	private var frameCount = 0
@@ -508,32 +501,18 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				excludingApplications: excludedApplications,
 				exceptingWindows: []
 			)
-			windowCropRect = CGRect(
-				x: (captureRect.minX - display.frame.minX) / display.frame.width,
-				y: (captureRect.minY - display.frame.minY) / display.frame.height,
-				width: captureRect.width / display.frame.width,
-				height: captureRect.height / display.frame.height
-			)
+			// ScreenCaptureKit crops the display itself, so frames arrive at the
+			// recording's size and nothing is cropped or scaled per frame.
+			let sourceRect = Self.sourceRect(for: captureRect, on: display, scale: scaleFactor)
+			streamConfig.sourceRect = sourceRect
 			windowCropDisplayId = display.displayID
 			captureDisplayId = display.displayID
-			outputWidth = max(2, Int(captureRect.width) * scaleFactor) & ~1
-			outputHeight = max(2, Int(captureRect.height) * scaleFactor) & ~1
-			streamConfig.width = max(2, Int(display.frame.width) * scaleFactor)
-			streamConfig.height = max(2, Int(display.frame.height) * scaleFactor)
-			streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
-			if config.windowId != nil {
-				pendingCroppedFrameDelay = Self.windowCropDelay
-				// Crops are 420v, 1.5 bytes per pixel. One more is in the writer.
-				let frameBytes = outputWidth * outputHeight * 3 / 2
-				let maxCrops = max(1, Self.pendingCroppedFramesByteLimit / frameBytes - 1)
-				let delaySeconds = CMTimeGetSeconds(Self.windowCropDelay)
-				if Int(delaySeconds * Double(requestedFPS)) > maxCrops {
-					minimumCropInterval = CMTime(seconds: delaySeconds / Double(maxCrops), preferredTimescale: 6000)
-				}
-			}
+			outputWidth = Int((sourceRect.width * CGFloat(scaleFactor)).rounded())
+			outputHeight = Int((sourceRect.height * CGFloat(scaleFactor)).rounded())
+			streamConfig.width = outputWidth
+			streamConfig.height = outputHeight
 		} else {
 			trackedWindowId = nil
-			windowCropRect = nil
 			windowCropDisplayId = nil
 			let displayId = config.displayId ?? CGMainDisplayID()
 			guard let display = availableContent.displays.first(where: { $0.displayID == displayId }) else {
@@ -576,7 +555,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		let sourceVideoFormat = try CMVideoFormatDescription(
-			videoCodecType: CMFormatDescription.MediaSubType(rawValue: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+			videoCodecType: CMFormatDescription.MediaSubType(
+				rawValue: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+			),
 			width: outputWidth,
 			height: outputHeight
 		)
@@ -621,16 +602,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 		assetWriter.add(videoInput)
 		self.videoInput = videoInput
-		videoPixelBufferAdaptor = windowCropRect.map { _ in
-			AVAssetWriterInputPixelBufferAdaptor(
-				assetWriterInput: videoInput,
-				sourcePixelBufferAttributes: [
-					kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-					kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-					kCVPixelBufferWidthKey as String: outputWidth,
-					kCVPixelBufferHeightKey as String: outputHeight,
-				]
-			)
+		if trackedWindowId != nil {
+			try prepareWindowFrames(width: outputWidth, height: outputHeight)
 		}
 
 		// Add inline audio track directly to the video so the .mp4 always contains audio.
@@ -710,19 +683,16 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		isRecording = true
 		isPaused = false
 		pauseStartedHostTime = nil
-		pendingResumeAdjustment = false
+		lastResumeHostTime = nil
 		accumulatedPausedDuration = .zero
 		frameCount = 0
 		firstSampleTime = .zero
 		lastVideoPresentationTime = .zero
 		lastVideoDuration = .zero
-		startWindowValidationIfNeeded()
+		startWindowValidationIfNeeded(applied: (streamConfig.sourceRect, stream))
 		startStillFrameTimer()
 
-		// No frames arrive while the screen is still, and a crop render can block the
-		// recorder queue for seconds, so a timer on its own queue also watches the window.
-		// Otherwise a window that hides meanwhile is only checked once it is back, and
-		// its queued hide animation would be written.
+		// Poll independently so a quick hide and return is seen even on a static display.
 		if let windowId = trackedWindowId {
 			windowLeftScreen.withLock { $0 = false }
 			let timer = DispatchSource.makeTimerSource(queue: windowVisibilityQueue)
@@ -749,7 +719,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				}
 				self.isPaused = true
 				self.pauseStartedHostTime = CMClockGetTime(CMClockGetHostTimeClock())
-				self.pendingResumeAdjustment = false
+				self.lastResumeHostTime = nil
 				continuation.resume(returning: true)
 			}
 		}
@@ -762,8 +732,19 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 					continuation.resume(returning: self.isRecording && !self.isPaused)
 					return
 				}
+				let resumedHostTime = CMClockGetTime(CMClockGetHostTimeClock())
+				// Compute the pause duration from the host clock on resume instead of
+				// waiting for the next changed video frame, so audio over a static
+				// screen is preserved and idle time before a frame does not drift.
+				if self.firstSampleTime != .zero, let pauseStartedHostTime = self.pauseStartedHostTime {
+					let pauseGap = resumedHostTime - pauseStartedHostTime
+					if pauseGap > .zero {
+						self.accumulatedPausedDuration = self.accumulatedPausedDuration + pauseGap
+					}
+				}
+				self.pauseStartedHostTime = nil
+				self.lastResumeHostTime = resumedHostTime
 				self.isPaused = false
-				self.pendingResumeAdjustment = true
 				continuation.resume(returning: true)
 			}
 		}
@@ -773,7 +754,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if outputType != .screen {
 			deliverAudioSampleBuffer(sampleBuffer, of: outputType, from: stream)
 		} else {
-			guard isRecording, stream === self.stream else { return }
+			guard isRecording, stream === self.stream, !cropUpdatePending else { return }
+			// A callback queued before the OS acknowledged the new crop can arrive late.
+			if let cropAppliedAt, CMTimeCompare(sampleBuffer.presentationTimeStamp, cropAppliedAt) < 0 { return }
 			handleSampleBuffer(sampleBuffer, of: outputType)
 		}
 	}
@@ -812,7 +795,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			interruptCapture(failedWriter.error ?? unfinalizedWriterError(status: failedWriter.status))
 			return
 		}
-		if outputType == .screen, isCompleteVideoFrame(sampleBuffer), isPaused {
+		// A healthy replacement can be producing frames that visibility rules hold back.
+		if outputType == .screen, isPaused || (trackedWindowId != nil && frameCount > 0), isCompleteVideoFrame(sampleBuffer) {
 			streamHasVideo = true
 		}
 
@@ -829,6 +813,23 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				  assetWriter?.status == .writing,
 				  videoInput.isReadyForMoreMediaData else { return }
 
+			if let id = trackedWindowId {
+				guard !isPaused else { return }
+				observeWindowVisibility(id)
+				if isTrackedWindowHidden {
+					// A live frame can resume capture even if the screenshot API fails.
+					guard let returnedAt = trackedWindowReturnTime,
+						  (sampleBuffer.presentationTimeStamp - returnedAt).seconds >= 2 else { return }
+					isTrackedWindowHidden = false
+					trackedWindowReturnTime = nil
+				}
+				if frameCount > 0 {
+					guard let time = adjustedPresentationTime(for: sampleBuffer, outputType: outputType) else { return }
+					enqueueWindowFrame(sampleBuffer, at: time)
+					return
+				}
+			}
+
 			// Only a complete frame that the writer can accept may establish time zero.
 			guard let presentationTime = adjustedPresentationTime(for: sampleBuffer, outputType: outputType) else { return }
 			if frameCount > 0 && CMTimeCompare(presentationTime, lastVideoPresentationTime) <= 0 {
@@ -836,9 +837,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			}
 
 			let accepted: CMSampleBuffer?
-			if videoPixelBufferAdaptor != nil {
-				accepted = appendCroppedVideoFrame(sampleBuffer, at: presentationTime) ? sampleBuffer : nil
-			} else if let retimed = try? retimeDisplayFrame(sampleBuffer, at: presentationTime) {
+			if let retimed = try? retimeDisplayFrame(sampleBuffer, at: presentationTime) {
 				accepted = videoInput.append(retimed) ? retimed : nil
 			} else {
 				accepted = nil
@@ -889,7 +888,17 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	}
 
 	private func retimeDisplayFrame(_ sampleBuffer: CMSampleBuffer, at presentationTime: CMTime) throws -> CMSampleBuffer? {
-		guard let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
+		guard let input = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
+		let source: CVPixelBuffer
+		if let windowPool, let windowTransfer {
+			// sourceRect has already cropped the image. Copy only those pixels.
+			var copy: CVPixelBuffer?
+			guard CVPixelBufferPoolCreatePixelBuffer(nil, windowPool, &copy) == kCVReturnSuccess,
+				  let copy, VTPixelTransferSessionTransferImage(windowTransfer, from: input, to: copy) == noErr else { return nil }
+			source = copy
+		} else {
+			source = input
+		}
 		// ScreenCaptureKit may attach a Rec.709 transfer tag to the requested sRGB frames.
 		CVBufferSetAttachment(
 			source, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate
@@ -903,138 +912,65 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		return try CMSampleBuffer(imageBuffer: source, formatDescription: format, sampleTiming: timing)
 	}
 
-	private func appendCroppedVideoFrame(_ sampleBuffer: CMSampleBuffer, at presentationTime: CMTime) -> Bool {
-		guard let crop = windowCropRect,
-			  let adaptor = videoPixelBufferAdaptor,
-			  let pool = adaptor.pixelBufferPool,
-			  let source = CMSampleBufferGetImageBuffer(sampleBuffer) else { return false }
-
-		// While the window is minimized or on another Space, the display shows other
-		// content, so hold an earlier frame of the window instead of cropping it. This
-		// is checked per frame because the 0.5s window poll would let that content in.
-		// The hold lasts a second past its return to cover the restore animation.
-		if let trackedWindowId {
-			// Frames can be handled late and in a burst after a slow render, so the
-			// hold below is timed by the clock rather than by frame times.
-			let now = CMClockGetTime(CMClockGetHostTimeClock())
-			defer { lastTrackedWindowCheckTime = now }
-			if !Self.isWindowOnScreen(trackedWindowId) {
-				markTrackedWindowHidden()
-			} else if isTrackedWindowHidden {
-				// Frames of the return animation can arrive a second after macOS reports
-				// the window back, so a pause in frames restarts the second, for up to 2s.
-				if !trackedWindowReturnTime.isValid {
-					trackedWindowReturnTime = now
-					trackedWindowShownTime = now
-				} else if CMTimeGetSeconds(CMTimeSubtract(now, lastTrackedWindowCheckTime)) > 0.25,
-						  CMTimeGetSeconds(CMTimeSubtract(now, trackedWindowReturnTime)) < 2 {
-					trackedWindowShownTime = now
-				}
-				if CMTimeGetSeconds(CMTimeSubtract(now, trackedWindowShownTime)) >= 1 {
-					isTrackedWindowHidden = false
-				}
-			}
-			if isTrackedWindowHidden {
-				writePendingCroppedFrames(before: CMTimeSubtract(presentationTime, pendingCroppedFrameDelay))
-				guard let held = lastCroppedPixelBuffer else { return false }
-				queuePendingCrop(held, at: presentationTime)
-				return true
-			}
+	private func prepareWindowFrames(width: Int, height: Int) throws {
+		let attributes: [String: Any] = [
+			kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+			kCVPixelBufferWidthKey as String: width,
+			kCVPixelBufferHeightKey as String: height,
+			kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+		]
+		guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &windowPool) == kCVReturnSuccess,
+			  VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &windowTransfer) == noErr else {
+			throw NSError(domain: "RecordlyCapture", code: 20, userInfo: [NSLocalizedDescriptionKey: "Unable to prepare window frame buffers"])
 		}
-
-		if let newest = pendingCroppedFrames.last,
-		   lastRenderedCropTime.isValid,
-		   CMTimeCompare(CMTimeSubtract(presentationTime, lastRenderedCropTime), minimumCropInterval) < 0 {
-			queuePendingCrop(newest.buffer, at: presentationTime)
-			writePendingCroppedFrames(before: CMTimeSubtract(presentationTime, pendingCroppedFrameDelay))
-			return true
-		}
-
-		var destination: CVPixelBuffer?
-		guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination) == kCVReturnSuccess,
-			  let destination else { return false }
-
-		let sourceWidth = CGFloat(CVPixelBufferGetWidth(source))
-		let sourceHeight = CGFloat(CVPixelBufferGetHeight(source))
-		let sourceRect = CGRect(
-			x: crop.minX * sourceWidth,
-			y: (1 - crop.maxY) * sourceHeight,
-			width: crop.width * sourceWidth,
-			height: crop.height * sourceHeight
-		)
-		let destinationSize = CGSize(
-			width: CVPixelBufferGetWidth(destination),
-			height: CVPixelBufferGetHeight(destination)
-		)
-		let image = CIImage(cvPixelBuffer: source)
-			.cropped(to: sourceRect)
-			.transformed(by: CGAffineTransform(translationX: -sourceRect.minX, y: -sourceRect.minY))
-			.transformed(by: CGAffineTransform(
-				scaleX: destinationSize.width / sourceRect.width,
-				y: destinationSize.height / sourceRect.height
-			))
-		let bounds = CGRect(origin: .zero, size: destinationSize)
-		CVBufferSetAttachment(
-			destination, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate
-		)
-		imageContext.render(
-			image,
-			to: destination,
-			bounds: bounds,
-			colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
-		)
-		// Core Image renders sRGB values without color attachments. Describe them for the writer.
-		CVBufferSetAttachment(
-			destination, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate
-		)
-		CVBufferSetAttachment(
-			destination, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, .shouldPropagate
-		)
-
-		queuePendingCrop(destination, at: presentationTime)
-		lastRenderedCropTime = presentationTime
-		writePendingCroppedFrames(before: CMTimeSubtract(presentationTime, pendingCroppedFrameDelay))
-		// False only when the first frame failed, so the recording start can reset.
-		return lastCroppedPixelBuffer != nil
+		// Spread the available 420v buffers across the whole delay on large displays.
+		maxPendingWindowFrames = max(1, (512 * 1024 * 1024) / (width * height * 3 / 2) - 1)
+		minimumCropInterval = CMTime(seconds: Self.windowCropDelay.seconds / Double(maxPendingWindowFrames), preferredTimescale: 1_000_000)
 	}
 
-	private func queuePendingCrop(_ buffer: CVPixelBuffer, at presentationTime: CMTime) {
-		pendingCroppedFrames.append((buffer, presentationTime))
-		newestPendingCropHostTime = CMClockGetTime(CMClockGetHostTimeClock())
-	}
-
-	/// The queued crops can show the hide animation, so replace them before any is
-	/// written.
 	private func markTrackedWindowHidden() {
-		if !isTrackedWindowHidden { replacePendingCropsWithHeldFrame() }
+		pendingWindowFrames.removeAll()
 		isTrackedWindowHidden = true
-		trackedWindowShownTime = .invalid
-		trackedWindowReturnTime = .invalid
+		trackedWindowReturnTime = nil
 	}
 
-	/// The last written frame is from before any crop still waiting in the queue.
-	private func replacePendingCropsWithHeldFrame() {
-		guard let held = lastCroppedPixelBuffer else { return }
-		for index in pendingCroppedFrames.indices { pendingCroppedFrames[index].buffer = held }
+	private func observeWindowVisibility(_ id: UInt32) {
+		let left = windowLeftScreen.withLock { value in defer { value = false }; return value }
+		if left || !Self.isWindowOnScreen(id) { markTrackedWindowHidden() }
 	}
 
-	/// Writes queued crops up to `limit`, and the first frame of the recording right
-	/// away so it reaches the writer.
-	private func writePendingCroppedFrames(before limit: CMTime) {
-		guard let adaptor = videoPixelBufferAdaptor else { return }
-		if windowLeftScreen.withLock({ leftScreen in defer { leftScreen = false }; return leftScreen }) {
-			markTrackedWindowHidden()
-		}
-		while let frame = pendingCroppedFrames.first,
-			  lastCroppedPixelBuffer == nil || CMTimeCompare(frame.time, limit) <= 0 {
-			guard adaptor.assetWriterInput.isReadyForMoreMediaData else { return }
-			pendingCroppedFrames.removeFirst()
-			// finishCapture repeats lastCroppedPixelBuffer as the tail frame.
-			if adaptor.append(frame.buffer, withPresentationTime: frame.time) {
-				lastCroppedPixelBuffer = frame.buffer
-			} else if lastCroppedPixelBuffer == nil {
+	// The first frame goes straight to the writer to establish time zero. Subsequent
+	// frames have independent storage and keep their original timeline timestamps.
+	@discardableResult
+	private func enqueueWindowFrame(_ sample: CMSampleBuffer, at time: CMTime) -> Bool {
+		let now = CMClockGetTime(CMClockGetHostTimeClock())
+		writePendingWindowFrames(now: now)
+		guard captureFailure == nil, !isTrackedWindowHidden, pendingWindowFrames.count < maxPendingWindowFrames,
+			  videoInput?.isReadyForMoreMediaData == true,
+			  time > lastVideoPresentationTime,
+			  time - lastVideoPresentationTime >= minimumCropInterval,
+			  let frame = try? retimeDisplayFrame(sample, at: time) else { return false }
+		pendingWindowFrames.append((frame, now))
+		lastVideoPresentationTime = time
+		return true
+	}
+
+	private func writePendingWindowFrames(now: CMTime) {
+		guard let videoInput, assetWriter?.status == .writing else { return }
+		while let frame = pendingWindowFrames.first, now - frame.received >= Self.windowCropDelay {
+			guard videoInput.isReadyForMoreMediaData else { return }
+			if windowLeftScreen.withLock({ $0 }) {
+				markTrackedWindowHidden()
 				return
 			}
+			guard videoInput.append(frame.sample) else {
+				interruptCapture(assetWriter?.error ?? unfinalizedWriterError(status: assetWriter?.status ?? .failed))
+				return
+			}
+			pendingWindowFrames.removeFirst()
+			lastSampleBuffer = frame.sample
+			lastVideoDuration = frame.sample.duration
+			frameCount += 1
 		}
 	}
 
@@ -1253,27 +1189,18 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let videoEndTime = lastVideoPresentationTime + (lastSampleBuffer.map { frameDuration(for: $0) } ?? .zero)
 		let endTime = stopTimelineTime.map { max($0, videoEndTime) } ?? resolvedCaptureEndTime(videoEndTime: videoEndTime)
 
-		// Write the window crops still waiting in the queue. A hide that was under way
-		// at stop is only reported once the newest crop has waited the full delay.
-		if let adaptor = videoPixelBufferAdaptor {
-			if let trackedWindowId, !pendingCroppedFrames.isEmpty {
-				// A quick Space switch and back can leave the window off screen for less
-				// than the 50ms timer interval, so the wait checks it more often.
-				while CMTimeCompare(CMTimeSubtract(CMClockGetTime(CMClockGetHostTimeClock()), newestPendingCropHostTime), pendingCroppedFrameDelay) < 0 {
-					if !Self.isWindowOnScreen(trackedWindowId) { windowLeftScreen.withLock { $0 = true } }
-					try? await Task.sleep(nanoseconds: 5_000_000)
-				}
-				if isTrackedWindowHidden || windowLeftScreen.withLock({ $0 }) || !Self.isWindowOnScreen(trackedWindowId) {
-					replacePendingCropsWithHeldFrame()
-				}
+		// A hide already under way at stop can still invalidate the pending tail.
+		if let trackedWindowId, let latest = pendingWindowFrames.last, let videoInput {
+			while CMClockGetTime(CMClockGetHostTimeClock()) - latest.received < Self.windowCropDelay {
+				observeWindowVisibility(trackedWindowId)
+				if pendingWindowFrames.isEmpty { break }
+				try? await Task.sleep(nanoseconds: 5_000_000)
 			}
-			for frame in pendingCroppedFrames {
-				guard await waitUntilReady(adaptor.assetWriterInput, of: assetWriter) else { break }
-				if adaptor.append(frame.buffer, withPresentationTime: frame.time) {
-					lastCroppedPixelBuffer = frame.buffer
-				}
+			observeWindowVisibility(trackedWindowId)
+			for frame in pendingWindowFrames {
+				guard await waitUntilReady(videoInput, of: assetWriter), videoInput.append(frame.sample) else { break }
+				lastSampleBuffer = frame.sample
 			}
-			pendingCroppedFrames.removeAll()
 		}
 
 		// The tail frame only gives the last captured frame its full duration, so
@@ -1288,13 +1215,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		   await waitUntilReady(videoInput, of: assetWriter) {
 			let tailDuration = frameDuration(for: originalBuffer)
 			let additionalTime = max(lastVideoPresentationTime + tailDuration, endTime - tailDuration)
-			if let adaptor = videoPixelBufferAdaptor, let pixelBuffer = lastCroppedPixelBuffer {
-				adaptor.append(pixelBuffer, withPresentationTime: additionalTime)
-			} else {
-				let timing = CMSampleTimingInfo(duration: tailDuration, presentationTimeStamp: additionalTime, decodeTimeStamp: originalBuffer.decodeTimeStamp)
-				if let additionalSampleBuffer = try? CMSampleBuffer(copying: originalBuffer, withNewTiming: [timing]) {
+			let timing = CMSampleTimingInfo(duration: tailDuration, presentationTimeStamp: additionalTime, decodeTimeStamp: originalBuffer.decodeTimeStamp)
+			if let additionalSampleBuffer = try? CMSampleBuffer(copying: originalBuffer, withNewTiming: [timing]) {
 				videoInput.append(additionalSampleBuffer)
-				}
 			}
 		}
 
@@ -1348,25 +1271,20 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		captureFailure = nil
 		captureFilter = nil
 		captureConfiguration = nil
+		cropUpdatePending = false
+		cropAppliedAt = nil
+		windowPool = nil
+		windowTransfer = nil
+		pendingWindowFrames.removeAll()
+		isTrackedWindowHidden = false
+		trackedWindowReturnTime = nil
 		streamFailure = nil
 		streamHasVideo = false
 		stopTimelineTime = nil
 		assetWriter = nil
 		videoInput = nil
-		videoPixelBufferAdaptor = nil
-		windowCropRect = nil
 		windowCropDisplayId = nil
 		excludedProcessIds.removeAll()
-		lastCroppedPixelBuffer = nil
-		pendingCroppedFrames.removeAll()
-		pendingCroppedFrameDelay = .zero
-		newestPendingCropHostTime = .invalid
-		minimumCropInterval = .zero
-		lastRenderedCropTime = .invalid
-		isTrackedWindowHidden = false
-		trackedWindowShownTime = .invalid
-		trackedWindowReturnTime = .invalid
-		lastTrackedWindowCheckTime = .invalid
 		systemAudioWriter = nil
 		systemAudioInput = nil
 		microphoneOnlyWriter = nil
@@ -1389,7 +1307,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		frameCount = 0
 		isPaused = false
 		pauseStartedHostTime = nil
-		pendingResumeAdjustment = false
+		lastResumeHostTime = nil
 		accumulatedPausedDuration = .zero
 		capturesSystemAudio = false
 		capturesMicrophone = false
@@ -1443,20 +1361,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		let sampleTime = sampleBuffer.presentationTimeStamp
-		if pendingResumeAdjustment {
-			// Audio and video callbacks share this queue but their timestamps can be
-			// offset slightly. Anchor the post-countdown adjustment to video and drop
-			// audio until that anchor exists; otherwise the first audio callback can
-			// make the following video timestamp move backwards and fail the writer.
-			guard outputType == .screen, let pauseStartedHostTime else {
-				return nil
-			}
-			let pauseGap = sampleTime - pauseStartedHostTime
-			if pauseGap > .zero {
-				accumulatedPausedDuration = accumulatedPausedDuration + pauseGap
-			}
-			self.pauseStartedHostTime = nil
-			pendingResumeAdjustment = false
+		if let lastResumeHostTime, CMTimeCompare(sampleTime, lastResumeHostTime) < 0 {
+			return nil
 		}
 
 		if outputType == .screen {
@@ -1499,7 +1405,12 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	/// repeat is stamped slightly in the past, so a real frame still on its way stays
 	/// newer than it. Runs on the recorder queue.
 	private func appendStillFrameIfIdle() {
-		guard isRecording, recoveryTask == nil, captureFailure == nil, frameCount > 0, !isPaused, !pendingResumeAdjustment,
+		if isRecording, let id = trackedWindowId {
+			observeWindowVisibility(id)
+			writePendingWindowFrames(now: CMClockGetTime(CMClockGetHostTimeClock()))
+			guard pendingWindowFrames.isEmpty else { return }
+		}
+		guard isRecording, recoveryTask == nil, captureFailure == nil, frameCount > 0, !isPaused,
 			  let lastSampleBuffer,
 			  let videoInput,
 			  assetWriter?.status == .writing,
@@ -1507,30 +1418,15 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			  let now = timelineTime(atHostTime: CMClockGetTime(CMClockGetHostTimeClock())) else { return }
 		let repeatTime = now - CMTime(seconds: 0.1, preferredTimescale: 600)
 		guard CMTimeCompare(repeatTime - lastVideoPresentationTime, CMTime(seconds: 1, preferredTimescale: 600)) >= 0 else { return }
-		let appended: Bool
-		if videoPixelBufferAdaptor != nil {
-			// Crops still waiting in the queue are older than the repeat, so it goes
-			// through the queue too. A hidden window repeats the held frame.
-			guard let pixelBuffer = isTrackedWindowHidden
-				? lastCroppedPixelBuffer
-				: pendingCroppedFrames.last?.buffer ?? lastCroppedPixelBuffer else { return }
-			queuePendingCrop(pixelBuffer, at: repeatTime)
-			writePendingCroppedFrames(before: CMTimeSubtract(repeatTime, pendingCroppedFrameDelay))
-			appended = true
-		} else {
-			let timing = CMSampleTimingInfo(duration: lastSampleBuffer.duration, presentationTimeStamp: repeatTime, decodeTimeStamp: lastSampleBuffer.decodeTimeStamp)
-			guard let repeated = try? CMSampleBuffer(copying: lastSampleBuffer, withNewTiming: [timing]) else { return }
-			appended = videoInput.append(repeated)
-		}
-		if appended {
+		let timing = CMSampleTimingInfo(duration: lastSampleBuffer.duration, presentationTimeStamp: repeatTime, decodeTimeStamp: lastSampleBuffer.decodeTimeStamp)
+		guard let repeated = try? CMSampleBuffer(copying: lastSampleBuffer, withNewTiming: [timing]) else { return }
+		if videoInput.append(repeated) {
 			lastVideoPresentationTime = repeatTime
 		}
 	}
 
-	/// Where the recording ends: now, or where it was paused. Nil before the first
-	/// frame, and after a resume that no frame has anchored yet.
+	/// Where the recording ends: now, or where it was paused. Nil before the first frame.
 	private func timelineTimeOfStop() -> CMTime? {
-		guard !pendingResumeAdjustment else { return nil }
 		let stopHostTime = isPaused ? pauseStartedHostTime : CMClockGetTime(CMClockGetHostTimeClock())
 		return stopHostTime.flatMap { timelineTime(atHostTime: $0) }
 	}
@@ -1669,48 +1565,57 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if let activeStream { try await activeStream.updateContentFilter(filter) }
 	}
 
-	/// A restore animation can end before the hold expires. Request fresh pixels
-	/// after the animation instead of trusting the last (possibly hidden) sample.
+	private static func isWindowOnScreen(_ windowId: UInt32) -> Bool {
+		let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowId) as? [[String: Any]]
+		return info?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
+	}
+
+	// A restored static window may produce no more stream callbacks after its
+	// animation. Wait for it to settle, then sample the same display and crop.
 	private func refreshRestoredWindow(_ id: UInt32) async {
-		let request = await onCaptureQueue { () -> (SCContentFilter, SCStreamConfiguration, CMTime)? in
-			guard self.isRecording, !self.isFinalizing, !self.isPaused, self.isTrackedWindowHidden,
-				  self.recoveryTask == nil, let filter = self.captureFilter,
-				  let config = self.captureConfiguration, Self.isWindowOnScreen(id) else { return nil }
+		let request = await onCaptureQueue { () -> (SCStream, SCContentFilter, SCStreamConfiguration, CMTime)? in
+			guard self.isRecording, !self.isFinalizing, !self.isPaused, !self.cropUpdatePending,
+				  self.recoveryTask == nil, let stream = self.stream, let filter = self.captureFilter,
+				  let config = self.captureConfiguration else { return nil }
+			self.observeWindowVisibility(id)
+			guard self.isTrackedWindowHidden, Self.isWindowOnScreen(id) else { return nil }
 			let now = CMClockGetTime(CMClockGetHostTimeClock())
-			if !self.trackedWindowReturnTime.isValid {
+			guard let returnedAt = self.trackedWindowReturnTime else {
 				self.trackedWindowReturnTime = now
-				self.trackedWindowShownTime = now
 				return nil
 			}
-			// Allow the same two-second settling window as the live frame path.
-			guard CMTimeGetSeconds(now - self.trackedWindowReturnTime) >= 2 else { return nil }
+			guard self.frameCount > 0, (now - returnedAt).seconds >= 2 else { return nil }
 			let snapshot = SCStreamConfiguration()
 			snapshot.width = config.width
 			snapshot.height = config.height
+			snapshot.sourceRect = config.sourceRect
 			snapshot.pixelFormat = config.pixelFormat
 			snapshot.colorSpaceName = config.colorSpaceName
+			snapshot.colorMatrix = config.colorMatrix
 			snapshot.showsCursor = false
-			return (filter, snapshot, self.trackedWindowReturnTime)
+			return (stream, filter, snapshot, returnedAt)
 		}
-		guard let (filter, snapshot, returnedAt) = request,
+		guard let (stream, filter, snapshot, returnedAt) = request,
 			  let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: snapshot),
 			  !Task.isCancelled else { return }
 		await onCaptureQueue {
-			guard self.isRecording, !self.isFinalizing, !self.isPaused, self.recoveryTask == nil,
-				  self.captureFilter === filter, self.isTrackedWindowHidden,
-				  self.trackedWindowReturnTime == returnedAt,
+			guard self.isRecording, !self.isFinalizing, !self.isPaused, !self.cropUpdatePending,
+				  self.isTrackedWindowHidden, self.recoveryTask == nil, self.stream === stream, self.captureFilter === filter,
+				  self.trackedWindowReturnTime == returnedAt, self.captureConfiguration?.sourceRect == snapshot.sourceRect,
 				  !self.windowLeftScreen.withLock({ $0 }), Self.isWindowOnScreen(id),
-				  self.videoInput?.isReadyForMoreMediaData == true,
-				  let time = self.timelineTime(atHostTime: CMClockGetTime(CMClockGetHostTimeClock())),
-				  time > self.lastVideoPresentationTime else { return }
-			// Keep the normal visibility check, crop delay and hide-animation protection.
-			if self.appendCroppedVideoFrame(sample, at: time) {
-				self.lastVideoPresentationTime = time
+				  let time = self.timelineTime(atHostTime: CMClockGetTime(CMClockGetHostTimeClock())) else { return }
+			self.isTrackedWindowHidden = false
+			if self.enqueueWindowFrame(sample, at: time) {
+				self.trackedWindowReturnTime = nil
+			} else {
+				self.isTrackedWindowHidden = true
 			}
 		}
 	}
 
-	private func startWindowValidationIfNeeded() {
+	/// `applied` is the crop a stream is known to use, and that stream. Without it, the first
+	/// poll applies the current crop, since an earlier update may have failed.
+	private func startWindowValidationIfNeeded(applied startingCrop: (sourceRect: CGRect, stream: SCStream)? = nil) {
 		guard let trackedWindowId else {
 			windowValidationTask?.cancel()
 			windowValidationTask = nil
@@ -1720,6 +1625,11 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		windowValidationTask?.cancel()
 		windowValidationTask = Task.detached(priority: .utility) { [weak self] in
 			guard let self else { return }
+			// A crop counts as applied only while the stream it went to is the live one.
+			// Recovery builds a replacement from the shared configuration, which can hold
+			// a crop whose update failed, so a replacement always gets the current crop.
+			var appliedSourceRect = startingCrop?.sourceRect
+			weak var appliedStream: SCStream? = startingCrop?.stream
 			while !Task.isCancelled {
 				try? await Task.sleep(nanoseconds: 500_000_000)
 				if Task.isCancelled { return }
@@ -1732,6 +1642,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 					continue
 				}
 
+				guard !Task.isCancelled else { return }
 				// Only a closed window ends the recording. A minimized window or one on
 				// another Space is still listed, just not on screen.
 				guard let window = availableContent.windows.first(where: { $0.windowID == trackedWindowId }) else {
@@ -1755,48 +1666,66 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				}
 
 				// An off-screen window keeps its last frame, so leave the crop as it is.
-				guard window.isOnScreen else { continue }
+				guard window.isOnScreen else {
+					await self.onCaptureQueue {
+						if self.isRecording { self.markTrackedWindowHidden() }
+					}
+					continue
+				}
 
 				guard let display = Self.captureDisplay(for: window.frame, from: availableContent.displays) else {
 					continue
 				}
 				let captureRect = window.frame.intersection(display.frame)
 				guard captureRect.width > 0, captureRect.height > 0 else { continue }
-				let cropRect = CGRect(
-					x: (captureRect.minX - display.frame.minX) / display.frame.width,
-					y: (captureRect.minY - display.frame.minY) / display.frame.height,
-					width: captureRect.width / display.frame.width,
-					height: captureRect.height / display.frame.height
+				let sourceRect = Self.sourceRect(
+					for: captureRect,
+					on: display,
+					scale: Self.scaleFactor(for: display.displayID)
 				)
 
-				if self.windowCropDisplayId != display.displayID {
-					let excludedApplications = availableContent.applications.filter {
-						self.excludedProcessIds.contains($0.processID)
+				let cropMoved = appliedSourceRect.map { !Self.rect(sourceRect, isCloseTo: $0) } ?? true
+				let lastStream = appliedStream
+				let update = await self.onCaptureQueue { () -> (SCStream, SCStreamConfiguration, SCContentFilter?)? in
+					guard self.isRecording, !self.isFinalizing,
+						  let configuration = self.captureConfiguration,
+						  let activeStream = self.stream else { return nil }
+					// Retry both operations after a failure, even if the window moved back.
+					let needsFilter = self.cropUpdatePending || self.windowCropDisplayId != display.displayID
+					guard needsFilter || cropMoved || activeStream !== lastStream else { return nil }
+					self.cropUpdatePending = true
+					// Frames received since the last poll may show the previous location.
+					if needsFilter || !Self.rect(configuration.sourceRect, isCloseTo: sourceRect) {
+						self.pendingWindowFrames.removeAll()
+						self.trackedWindowReturnTime = nil
 					}
-					let filter = SCContentFilter(
+					let filter = needsFilter ? SCContentFilter(
 						display: display,
-						excludingApplications: excludedApplications,
+						excludingApplications: availableContent.applications.filter {
+							self.excludedProcessIds.contains($0.processID)
+						},
 						exceptingWindows: []
-					)
-					do {
-						let activeStream = await self.onCaptureQueue { () -> SCStream? in
-							guard self.isRecording, !self.isFinalizing else { return nil }
-							self.captureFilter = filter
-							return self.stream
-						}
-						if let activeStream { try await activeStream.updateContentFilter(filter) }
-					} catch {
-						continue
-					}
+					) : nil
+					// Recovery must inherit a matched filter and crop, never half an update.
+					if let filter { self.captureFilter = filter }
+					self.windowCropDisplayId = display.displayID
+					configuration.sourceRect = sourceRect
+					return (activeStream, configuration, filter)
 				}
-
-				await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-					self.queue.async {
-						if self.isRecording {
-							self.windowCropRect = cropRect
-							self.windowCropDisplayId = display.displayID
+				if let (activeStream, configuration, filter) = update {
+					do {
+						if let filter { try await activeStream.updateContentFilter(filter) }
+						try await activeStream.updateConfiguration(configuration)
+						await self.onCaptureQueue {
+							guard self.stream === activeStream else { return }
+							self.cropAppliedAt = CMClockGetTime(CMClockGetHostTimeClock())
+							self.cropUpdatePending = false
 						}
-						continuation.resume()
+						appliedSourceRect = sourceRect
+						appliedStream = activeStream
+					} catch {
+						// Keep repeating the last safe frame until a complete update succeeds.
+						continue
 					}
 				}
 				await self.refreshRestoredWindow(trackedWindowId)
@@ -1804,9 +1733,27 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 	}
 
-	private static func isWindowOnScreen(_ windowId: UInt32) -> Bool {
-		let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowId) as? [[String: Any]]
-		return info?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
+	/// `sourceRect` is in points from the display's top-left corner. Its edges sit on
+	/// whole pixels and its size is an even number of pixels, so the recording holds the
+	/// screen's own pixels instead of a resampled copy.
+	private static func sourceRect(for captureRect: CGRect, on display: SCDisplay, scale: Int) -> CGRect {
+		let pixelsPerPoint = CGFloat(scale)
+		let local = captureRect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+		let left = (local.minX * pixelsPerPoint).rounded()
+		let top = (local.minY * pixelsPerPoint).rounded()
+		let width = max(2, Int((local.maxX * pixelsPerPoint).rounded() - left) & ~1)
+		let height = max(2, Int((local.maxY * pixelsPerPoint).rounded() - top) & ~1)
+		return CGRect(
+			x: left / pixelsPerPoint,
+			y: top / pixelsPerPoint,
+			width: CGFloat(width) / pixelsPerPoint,
+			height: CGFloat(height) / pixelsPerPoint
+		)
+	}
+
+	private static func rect(_ lhs: CGRect, isCloseTo rhs: CGRect) -> Bool {
+		abs(lhs.minX - rhs.minX) < 0.25 && abs(lhs.minY - rhs.minY) < 0.25
+			&& abs(lhs.width - rhs.width) < 0.25 && abs(lhs.height - rhs.height) < 0.25
 	}
 
 	private static func captureDisplay(for frame: CGRect, from displays: [SCDisplay]) -> SCDisplay? {

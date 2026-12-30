@@ -47,6 +47,7 @@ export type NativeMacRecordingOptions = {
 	capturesMicrophone?: boolean;
 	microphoneDeviceId?: string;
 	microphoneLabel?: string;
+	startLinuxCapturePaused?: boolean;
 };
 
 export type WindowBounds = {
@@ -57,7 +58,7 @@ export type WindowBounds = {
 };
 
 export type NativeCaptureDiagnostics = {
-	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
+	backend: "windows-wgc" | "mac-screencapturekit" | "linux-portal" | "browser-store" | "ffmpeg";
 	phase: "availability" | "start" | "stop" | "mux";
 	timestamp: string;
 	sourceId?: string | null;
@@ -75,6 +76,19 @@ export type NativeCaptureDiagnostics = {
 	fileSizeBytes?: number | null;
 	processOutput?: string;
 	error?: string;
+	stopStage?:
+		| "request-helper-stop"
+		| "wait-for-helper"
+		| "move-recording"
+		| "validate-recording"
+		| "recover-recording"
+		| "complete";
+	stopElapsedMs?: number;
+	helperClosed?: boolean;
+	helperKillRequested?: boolean;
+	helperExitCode?: number | null;
+	helperSignal?: NodeJS.Signals | null;
+	recovery?: "waiting-for-close" | "recovered" | "unrecoverable";
 };
 
 export type RecordingSessionData = {
@@ -130,7 +144,13 @@ export interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
+	shortcut?: Pick<
+		import("../../src/shared/recordingShortcuts").ShortcutMarker,
+		"command" | "primary"
+	>;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;
@@ -152,7 +172,7 @@ export type NativeMacWindowSource = {
 	ownerPid?: number;
 };
 
-export type HookEventName = "mousedown" | "mouseup" | "mousemove";
+export type HookEventName = "keydown" | "keyup" | "mousedown" | "mouseup" | "mousemove";
 
 export type HookMouseEvent = {
 	button?: number;
@@ -171,7 +191,15 @@ export type HookMouseEvent = {
 	};
 };
 
-export type HookEventListener = (event: HookMouseEvent) => void;
+export type HookEventListener = (
+	event: HookMouseEvent & {
+		ctrlKey?: boolean;
+		altKey?: boolean;
+		metaKey?: boolean;
+		shiftKey?: boolean;
+		keycode?: number;
+	},
+) => void;
 
 export type UiohookLike = {
 	on: (eventName: HookEventName, listener: HookEventListener) => void;

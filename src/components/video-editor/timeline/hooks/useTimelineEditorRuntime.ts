@@ -1,6 +1,7 @@
 import type { Span } from "dnd-timeline";
 import type { ForwardedRef, RefObject } from "react";
 import { useCallback, useImperativeHandle } from "react";
+import { shortcutPlacement } from "../../annotations/shortcuts";
 import { type ClipTrimEdge, planClipTrimToPlayhead } from "../../clipTrim";
 import type {
 	AnnotationRegion,
@@ -14,6 +15,7 @@ import type {
 	ZoomRegion,
 } from "../../types";
 import type { ClipSequenceSpan, TimelineShortcutBindings } from "../core/timelineTypes";
+import type { ZoomPresentationOptions } from "../core/zoomPresentation";
 import type { TimelineEditorHandle } from "../TimelineEditor";
 import { useTimelineAudioActions } from "./actions/useTimelineAudioActions";
 import { useTimelineCaptionActions } from "./actions/useTimelineCaptionActions";
@@ -30,6 +32,7 @@ interface UseTimelineEditorRuntimeParams {
 	currentTimeMs: number;
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
+	zoomPresentationOptions?: ZoomPresentationOptions;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
 	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
@@ -78,8 +81,7 @@ interface UseTimelineEditorRuntimeParams {
 	isMac: boolean;
 	keyShortcuts: TimelineShortcutBindings;
 	isTimelineFocusedRef: RefObject<boolean | null>;
-	zoomTimelineIn: () => void;
-	zoomTimelineOut: () => void;
+	setTimelineZoomPosition: (position: number) => void;
 }
 
 export function useTimelineEditorRuntime({
@@ -89,6 +91,7 @@ export function useTimelineEditorRuntime({
 	currentTimeMs,
 	safeMinDurationMs,
 	cursorTelemetry,
+	zoomPresentationOptions,
 	zoomRegions,
 	onZoomAdded,
 	onZoomSuggested,
@@ -132,8 +135,7 @@ export function useTimelineEditorRuntime({
 	isMac,
 	keyShortcuts,
 	isTimelineFocusedRef,
-	zoomTimelineIn,
-	zoomTimelineOut,
+	setTimelineZoomPosition,
 }: UseTimelineEditorRuntimeParams) {
 	const {
 		keyframes,
@@ -236,10 +238,12 @@ export function useTimelineEditorRuntime({
 		addZoomAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 	} = useTimelineZoomActions({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
 		cursorTelemetry,
+		zoomPresentationOptions,
 		onZoomAdded: addZoomAndClearGroup,
 		onZoomSuggested,
 	});
@@ -293,17 +297,54 @@ export function useTimelineEditorRuntime({
 				return;
 			}
 
-			const defaultDuration = Math.min(defaultRegionDurationMs, totalMs);
-			if (defaultDuration <= 0) {
+			if (type === "shortcut") {
+				let start = Math.max(0, Math.round(currentTimeMs));
+				let end = totalMs;
+				let earliest = 0;
+				for (const block of annotationRegions
+					.filter((r) => r.type === "shortcut")
+					.sort((a, b) => a.startMs - b.startMs)) {
+					if (block.endMs <= start) {
+						earliest = Math.max(earliest, block.endMs);
+						continue;
+					}
+					if (block.startMs > start) {
+						end = block.startMs;
+						break;
+					}
+					start = block.endMs;
+					earliest = start;
+				}
+				const clip = clipRegions.find((c) => start >= c.startMs && start < c.endMs);
+				const shortcut = shortcutPlacement(start, Math.max(earliest, clip?.startMs ?? 0));
+				if (end > start)
+					onAnnotationAdded(
+						{
+							start: shortcut.startMs,
+							end: Math.min(start + 1000, end, clip?.endMs ?? Infinity),
+						},
+						0,
+						type,
+						shortcut.placement,
+					);
 				return;
 			}
-
+			const defaultDuration = Math.min(defaultRegionDurationMs, totalMs);
+			if (defaultDuration <= 0) return;
 			const latestStartPos = Math.max(0, totalMs - defaultDuration);
 			const startPos = Math.max(0, Math.min(currentTimeMs, latestStartPos));
 			const endPos = Math.min(startPos + defaultDuration, totalMs);
 			onAnnotationAdded({ start: startPos, end: endPos }, trackIndex, type, placement);
 		},
-		[videoDuration, totalMs, currentTimeMs, defaultRegionDurationMs, onAnnotationAdded],
+		[
+			videoDuration,
+			totalMs,
+			currentTimeMs,
+			defaultRegionDurationMs,
+			clipRegions,
+			onAnnotationAdded,
+			annotationRegions,
+		],
 	);
 
 	useTimelineKeyboardShortcuts({
@@ -352,8 +393,7 @@ export function useTimelineEditorRuntime({
 			trimEnd: handleTrimEnd,
 			addAnnotation: handleAddAnnotation,
 			addAudio: handleAddAudio,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 			keyframes,
 		}),
 		[
@@ -366,8 +406,7 @@ export function useTimelineEditorRuntime({
 			handleTrimEnd,
 			handleTrimStart,
 			keyframes,
-			zoomTimelineIn,
-			zoomTimelineOut,
+			setTimelineZoomPosition,
 		],
 	);
 
@@ -381,6 +420,10 @@ export function useTimelineEditorRuntime({
 		setSelectedZoomIds,
 		selectZoomIds,
 		deleteSelectedZoom,
+		deleteSelectedClip,
+		deleteSelectedAnnotation,
+		deleteSelectedAudio,
+		deleteSelectedCaption,
 		handleKeyframeMove,
 		clearSelectedBlocks,
 		handleSelectZoom,
@@ -400,7 +443,10 @@ export function useTimelineEditorRuntime({
 		resolveCaptionSpanAtMs,
 		handleAddZoom,
 		handleSuggestZooms,
+		onApplyAutoZooms,
 		handleSplitClip,
+		handleTrimStart,
+		handleTrimEnd,
 		handleAddAudio,
 		handleAddAnnotation,
 	};

@@ -1,3 +1,4 @@
+import { shortcutKeys } from "../../annotations/shortcuts";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
 import type {
 	AnnotationRegion,
@@ -6,8 +7,12 @@ import type {
 	ClipRegion,
 	ZoomRegion,
 } from "../../types";
-import { getClipSourceEndMs, getClipSourceStartMs } from "../../types";
-import { CAPTION_ROW_ID, CLIP_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
+import {
+	getAudioRegionEarliestStartMs,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+} from "../../types";
+import { CAPTION_ROW_ID, CLIP_ROW_ID, SHORTCUT_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
 import {
 	getAnnotationTrackIndex,
 	getAnnotationTrackRowId,
@@ -19,15 +24,15 @@ import {
 import type { TimelineRegionSpan, TimelineRenderItem } from "../core/timelineTypes";
 
 export function getAnnotationLabel(region: AnnotationRegion): string {
+	if (region.type === "shortcut") return shortcutKeys(region.content).join(" + ") || "Shortcut";
 	if (region.type === "text") {
-		const preview = region.content.trim() || "Empty text";
-		return preview.length > 20 ? `${preview.substring(0, 20)}...` : preview;
+		return region.content.trim() || "Empty text";
 	}
 	if (region.type === "image") {
 		return "Image";
 	}
 	if (region.type === "blur") return "Mask";
-	return "Annotation";
+	return "Arrow";
 }
 
 export function getAudioLabel(region: AudioRegion): string {
@@ -82,22 +87,33 @@ export function buildTimelineItems(params: {
 
 	const annotations: TimelineRenderItem[] = annotationRegions.map((region) => ({
 		id: region.id,
-		rowId: getAnnotationTrackRowId(region.trackIndex ?? 0),
+		rowId:
+			region.type === "shortcut"
+				? SHORTCUT_ROW_ID
+				: getAnnotationTrackRowId(region.trackIndex ?? 0),
 		span: { start: region.startMs, end: region.endMs },
 		label: getAnnotationLabel(region),
+		annotationType: region.type,
 		variant: "annotation",
 	}));
 
-	const audios: TimelineRenderItem[] = audioRegions.map((region) => ({
-		id: region.id,
-		rowId: getAudioTrackRowId(region.trackIndex ?? 0),
-		span: { start: region.startMs, end: region.endMs },
-		label: getAudioLabel(region),
-		audioPath: region.audioPath,
-		audioGain: region.volume,
-		audioNormalize: Boolean(region.normalize),
-		variant: "audio",
-	}));
+	const audios: TimelineRenderItem[] = audioRegions.map((region) => {
+		const sourceStartMs = region.sourceStartMs ?? 0;
+		return {
+			id: region.id,
+			rowId: getAudioTrackRowId(region.trackIndex ?? 0),
+			span: { start: region.startMs, end: region.endMs },
+			sourceSpan: {
+				start: sourceStartMs,
+				end: sourceStartMs + region.endMs - region.startMs,
+			},
+			label: getAudioLabel(region),
+			audioPath: region.audioPath,
+			audioGain: region.volume,
+			audioNormalize: Boolean(region.normalize),
+			variant: "audio",
+		};
+	});
 
 	const captions: TimelineRenderItem[] = captionCues.map((cue) => ({
 		id: cue.id,
@@ -135,6 +151,7 @@ export function buildAllRegionSpans(params: {
 		start: r.startMs,
 		end: r.endMs,
 		rowId: getAudioTrackRowId(r.trackIndex ?? 0),
+		minResizeStartMs: getAudioRegionEarliestStartMs(r),
 	}));
 	return [
 		...zooms,
@@ -144,7 +161,10 @@ export function buildAllRegionSpans(params: {
 			id: r.id,
 			start: r.startMs,
 			end: r.endMs,
-			rowId: getAnnotationTrackRowId(r.trackIndex ?? 0),
+			rowId:
+				r.type === "shortcut"
+					? SHORTCUT_ROW_ID
+					: getAnnotationTrackRowId(r.trackIndex ?? 0),
 		})),
 		...(params.captionCues ?? []).map((r) => ({
 			id: r.id,

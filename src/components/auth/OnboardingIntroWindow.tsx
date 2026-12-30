@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import { iconUrl } from "@/lib/appIcon";
+import { isChristmasIconSeason } from "@/shared/appIcon";
 import { loadOnboardingLogo, playOnboardingGlass } from "./onboardingGlass";
 import "./OnboardingIntroWindow.css";
 
-const iconUrl = `${import.meta.env.BASE_URL}app-icons/recordlymac-512.png`;
 const LOGO_HOLD_MS = 400;
 
 export default function OnboardingIntroWindow() {
+	// Keep one texture throughout the reveal, even if midnight falls mid-animation.
+	const [logoUrl] = useState(() => iconUrl(isChristmasIconSeason(), 512));
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const [mode, setMode] = useState<"loading" | "glass" | "fallback">("loading");
 	const [releasing, setReleasing] = useState(false);
@@ -38,7 +41,7 @@ export default function OnboardingIntroWindow() {
 
 		const play = () => {
 			preparationDeadline = setTimeout(fallback, 3000);
-			void loadOnboardingLogo(iconUrl)
+			void loadOnboardingLogo(logoUrl)
 				.then((logo) => {
 					if (disposed || usingFallback || !canvas.current) return;
 					stopGlass = playOnboardingGlass(
@@ -73,7 +76,7 @@ export default function OnboardingIntroWindow() {
 			clearTimeout(releaseTimer);
 			stopGlass?.();
 		};
-	}, []);
+	}, [logoUrl]);
 
 	return (
 		<div className="onboarding-intro" aria-hidden="true">
@@ -82,7 +85,7 @@ export default function OnboardingIntroWindow() {
 				<div className="onboarding-intro-logo" data-mode={mode}>
 					<canvas ref={canvas} />
 					{mode === "fallback" && (
-						<img alt="" className="onboarding-intro-fallback" src={iconUrl} />
+						<img alt="" className="onboarding-intro-fallback" src={logoUrl} />
 					)}
 				</div>
 			</div>

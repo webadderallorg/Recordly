@@ -3,9 +3,11 @@ import { requiresClipTimelineRendering } from "./clipTimeline";
 import {
 	buildClipDecodeRuns,
 	computeVideoSegments,
+	describeDecodeReads,
 	segmentFrameCount,
 	segmentSourceTime,
 	sliceVideoSegmentsToFrameWindow,
+	splitClipRunAtSourceGaps,
 	splitVideoSegmentsBySpeed,
 } from "./videoTimelineSegments";
 
@@ -21,6 +23,23 @@ describe("explicit clip export timeline", () => {
 				{ startSec: 6, endSec: 12, speed: 3, outputStartSec: 2, outputEndSec: 4 },
 			],
 		]);
+	});
+	it("starts a new read where the source skips ahead instead of decoding the gap", () => {
+		const [run] = buildClipDecodeRuns([
+			{ id: "a", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 1 },
+			{ id: "b", startMs: 1000, endMs: 2000, sourceStartMs: 4000, speed: 1 },
+			{ id: "c", startMs: 2000, endMs: 3000, sourceStartMs: 600_000, speed: 1 },
+		]);
+		expect(
+			splitClipRunAtSourceGaps(run, 5).map((read) => read.map((segment) => segment.startSec)),
+		).toEqual([[0, 4], [600]]);
+		expect(describeDecodeReads(splitClipRunAtSourceGaps(run, 5), 5)).toEqual({
+			segments: 3,
+			reads: 2,
+			seekedReads: 1,
+			firstSourceStartSec: 0,
+			furthestSourceEndSec: 601,
+		});
 	});
 	it("starts a new source pass for reordered footage", () => {
 		const runs = buildClipDecodeRuns([

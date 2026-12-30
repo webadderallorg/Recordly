@@ -1,10 +1,10 @@
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
-import { getErrorMessage } from "./recordingError";
+import { diskFullErrorCode, getErrorMessage } from "./recordingError";
 import { RecordingFileWriter } from "./recordingFileWriter";
 import { getVideoExtensionForMimeType, selectWebcamRecordingMimeType } from "./recordingMimeType";
-import { acquireWebcamCapture, type WebcamCapture } from "./webcamCapture";
+import { acquireWebcamCapture, readWebcamSettings, type WebcamCapture } from "./webcamCapture";
 
 const WEBCAM_BITRATE = 8_000_000;
 const RECORDER_TIMESLICE_MS = 250;
@@ -138,14 +138,18 @@ export function useRecorderWebcam({
 				if (!permission.success || permission.camera !== "granted")
 					throw new Error("Camera access must be granted in Camera settings.");
 			}
-			const capture = await acquireWebcamCapture(webcamDeviceId);
+			const capture = await acquireWebcamCapture(
+				webcamDeviceId,
+				"recording",
+				() => generation === webcamCaptureGeneration.current,
+			);
 			if (generation !== webcamCaptureGeneration.current) {
 				capture.release();
 				return;
 			}
 			webcamCapture.current = capture;
 
-			const settings = capture.stream.getVideoTracks?.()[0]?.getSettings?.();
+			const settings = readWebcamSettings(capture.stream);
 			console.info("[Recorder] Webcam capture settings", {
 				requestedFrameRate: 60,
 				frameRate: settings?.frameRate ?? null,
@@ -175,7 +179,11 @@ export function useRecorderWebcam({
 				webcamMimeType || "video/webm",
 				(message) => {
 					markWebcamUnavailable(message);
-					toast.error(`Webcam recording stopped: ${message}`);
+					toast.error(
+						diskFullErrorCode(message)
+							? message
+							: `Webcam recording stopped: ${message}`,
+					);
 					if (recorder.state !== "inactive") recorder.stop();
 				},
 			);

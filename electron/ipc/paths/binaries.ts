@@ -125,6 +125,28 @@ export function getCursorMonitorExePath(): string {
 	return resolvePreferredWindowsNativeHelperPath("cursor-monitor", "cursor-monitor.exe");
 }
 
+export function getLinuxPortalCaptureBinaryPath(): string {
+	const prebundledPath = getPrebundledNativeHelperPath(
+		"recordly-portal-cursor",
+		getNativeArchTag("linux"),
+	);
+	if (existsSync(prebundledPath)) {
+		return prebundledPath;
+	}
+	const devPath = resolveUnpackedAppPath(
+		"electron",
+		"native",
+		"portal-cursor",
+		"target",
+		"release",
+		"recordly-portal-cursor",
+	);
+	if (existsSync(devPath)) {
+		return devPath;
+	}
+	return prebundledPath;
+}
+
 async function migrateLegacyNativeHelperBinaries(): Promise<void> {
 	const legacyToCurrentPaths: Array<[string, string]> = [
 		[
@@ -259,6 +281,15 @@ export async function ensureNativeWindowListBinary(): Promise<string> {
 		getNativeWindowListBinaryPath(),
 		"native ScreenCaptureKit window list helper",
 		"recordly-window-list",
+	);
+}
+
+export async function ensureDockIconBinary(): Promise<string> {
+	return ensureSwiftHelperBinary(
+		resolveUnpackedAppPath("electron", "native", "DockIcon.swift"),
+		path.join(app.getPath("userData"), "native-tools", "recordly-dock-icon"),
+		"native Dock icon helper",
+		"recordly-dock-icon",
 	);
 }
 

@@ -205,6 +205,20 @@ function gifInput(enabled = true) {
 	};
 }
 describe("GIF estimate playback renders", () => {
+	it("keeps the original estimate when switching to a smaller preview", () => {
+		const state = gifInput();
+		state.render();
+		const playback = state.input.videoPlaybackRef;
+		playback.current = {
+			...playback.current!,
+			originalVideoDimensions: { width: 1280, height: 720 },
+		};
+		state.video.videoWidth = 640;
+		state.video.videoHeight = 360;
+		state.render();
+		expect(state.estimate).toHaveBeenCalledTimes(1);
+	});
+
 	it("serializes unchanged large render inputs once despite new wrappers and playback renders", () => {
 		const state = gifInput();
 		state.render();

@@ -44,6 +44,8 @@ vite.config.js
 vite.config.d.ts
 
 # Native capture build artifacts
+electron/native/portal-cursor/target/
+electron/native/bin/linux-*/recordly-portal-cursor
 electron/native/wgc-capture/build/
 electron/native/cursor-monitor/build/
 electron/native/gpu-export-probe/build/
@@ -52,6 +54,7 @@ electron/native/bin/*/whisper-*
 electron/native/bin/*/whisper-runtime.json
 electron/native/bin/win32-*/*.dll
 electron/native/bin/darwin-*/recordly-saved-sign-in.node
+electron/native/bin/darwin-*/recordly-metal-export
 
 # Local debug helpers
 tmp-*.ps1
@@ -77,3 +80,19 @@ aside-react/extracted/
 # Local screenshot-generation harnesses; keep private paths out of source PRs.
 tests/ui/hero-frame.capture.spec.ts
 tests/ui/hero-capture.config.ts
+
+# Workspace-local agent configuration contains absolute paths.
+/.codex/config.toml*
+
+# Supabase CLI links and generated local metadata
+/supabase/.temp/
+/services/supabase/.temp/
+
+# Local tooling and exported diagnostics can contain machine-specific information.
+/.claude/launch.json
+/.claude/tmp-shots/
+/.impeccable/hook.*.json
+/operation-diagnostics.json
+
+# The standalone marketing site has its own dependencies and checks.
+/landing/

@@ -31,6 +31,8 @@
 	"windowsUnavailable": "La captura nativa de Windows no está disponible. Se usará la captura del navegador.",
 	"windowsCheckFailed": "No se pudo comprobar la captura nativa de Windows. Se usará la captura del navegador.",
 	"windowsStartFailed": "No se pudo iniciar la captura nativa de Windows. Se usará la captura del navegador.",
+	"microphoneUnavailable": "Grabando sin sonido del micrófono. Vuelve a conectar el micrófono seleccionado o elige otro antes de volver a grabar.",
+	"microphoneBusy": "Grabando sin sonido del micrófono. Comprueba si otra aplicación está usando el micrófono.",
 	"microphoneDenied": "Se denegó el permiso del micrófono. La grabación continuará sin audio del micrófono.",
 	"systemAudioUnavailable": "El audio del sistema no está disponible para esta fuente. La grabación continuará sin él.",
 	"timelineDuplicateNoRoom": "No hay espacio para duplicar este elemento.",
@@ -71,6 +73,8 @@
 	"unexpectedError": "Se produjo un error inesperado",
 	"webcamUnavailable": "Cámara web no disponible",
 	"webcamUnavailableDescription": "No se pudo iniciar tu cámara web. Comprueba la cámara seleccionada y sus permisos antes de la próxima toma.",
+	"diskFull": "Disco lleno",
+	"recordingDiskFullDescription": "La grabación se detuvo porque el disco está lleno. Libera espacio antes de la próxima toma.",
 	"pauseRecordingFailed": "No se pudo pausar la grabación",
 	"resumeRecordingFailed": "No se pudo reanudar la grabación",
 	"recordingControlFailedDescription": "Inténtalo de nuevo o detén la grabación para conservar lo que has capturado.",
@@ -78,5 +82,6 @@
 	"recordingRelinkFailed": "No se pudo volver a vincular la grabación",
 	"pauseRecordingTrackFailed": "La grabación de pantalla se pausó, pero no se pudo pausar una pista de cámara o audio.",
 	"resumeRecordingTrackFailed": "La grabación de pantalla se reanudó, pero no se pudo reanudar una pista de cámara o audio.",
-	"captionFilesSaveFailed": "El vídeo se guardó, pero no se pudieron guardar algunos archivos de subtítulos."
+	"captionFilesSaveFailed": "El vídeo se guardó, pero no se pudieron guardar algunos archivos de subtítulos.",
+	"checkpointPending": "El agente está editando el proyecto. Vuelve a guardar cuando termine."
 }

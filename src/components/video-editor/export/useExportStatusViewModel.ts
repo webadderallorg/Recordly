@@ -1,6 +1,6 @@
 import type { useI18n } from "@/contexts/I18nContext";
 import { resolveExportStatusModel } from "../exportStatusModel";
-import { EXPORT_LOADING_MESSAGES, type ExportLoadingMessage } from "./exportLoadingMessages";
+import { type ExportLoadingMessage, getExportLoadingMessages } from "./exportLoadingMessages";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
 
@@ -8,9 +8,10 @@ type Input = {
 	t: ReturnType<typeof useI18n>["t"];
 	session: ReturnType<typeof useExportSession>;
 	settings: ReturnType<typeof useExportSettings>;
+	durationSeconds: number | null;
 };
 
-export function useExportStatusViewModel({ t, session, settings }: Input) {
+export function useExportStatusViewModel({ t, session, settings, durationSeconds }: Input) {
 	const status = resolveExportStatusModel({
 		isExporting: session.isExporting,
 		exportProgress: session.exportProgress,
@@ -36,7 +37,7 @@ export function useExportStatusViewModel({ t, session, settings }: Input) {
 			? t("editor.exportStatus.encodingGif", "Finishing GIF…")
 			: t("editor.exportStatus.finishingVideo", "Finishing video…");
 	} else {
-		exportHeadlines = EXPORT_LOADING_MESSAGES;
+		exportHeadlines = getExportLoadingMessages(durationSeconds);
 	}
 	return {
 		...status,

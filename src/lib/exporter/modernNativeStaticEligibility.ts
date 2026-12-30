@@ -1,7 +1,14 @@
 import {
+	DEFAULT_CURSOR_CLICK_BOUNCE,
+	DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+	DEFAULT_CURSOR_ZOOM_SCALING,
+	hasCustomButtonClickEffects,
+} from "@/components/video-editor/types";
+import {
 	getCursorIdleIntervals,
 	normalizeCursorIdleHideSettings,
 } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
+import { normalizeCursorZoomScaling } from "@/components/video-editor/videoPlayback/cursorScale";
 import { isWebcamCropRegionDefault } from "@/components/video-editor/webcamOverlay";
 import { isVideoWallpaperSource } from "@/lib/wallpapers";
 import { requiresClipTimelineRendering } from "./clipTimeline";
@@ -126,6 +133,15 @@ export function hasUnsupportedNativeStaticLayoutWebcamShape(
 	return Math.abs(width - height) > 0.001 || !isWebcamCropRegionDefault(webcam.cropRegion);
 }
 
+export function usesMetalExport(config: Session["config"]) {
+	return (
+		config.nativeMetalExport === true &&
+		config.deliveryProfile !== "cloud" &&
+		typeof window !== "undefined" &&
+		window.electronAPI?.metalExportEnabled === true
+	);
+}
+
 export function getNativeStaticLayoutSkipReasons(
 	session: Session,
 	hooks: Hooks,
@@ -134,7 +150,8 @@ export function getNativeStaticLayoutSkipReasons(
 	effectiveDurationSec: number,
 ): string[] {
 	const reasons: string[] = [];
-	if (requiresClipTimelineRendering(session.config.clipRegions))
+	const metal = usesMetalExport(session.config);
+	if (!metal && requiresClipTimelineRendering(session.config.clipRegions))
 		reasons.push("explicit-clip-timeline");
 	if (
 		typeof window === "undefined" ||
@@ -157,13 +174,26 @@ export function getNativeStaticLayoutSkipReasons(
 		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
 		(session.config.cursorClickEffect ?? "none") !== "none";
 	const configuredWallpaper = session.config.wallpaper?.trim() ?? "";
-	if (isVideoWallpaperSource(configuredWallpaper)) {
+	if (!metal && isVideoWallpaperSource(configuredWallpaper)) {
 		reasons.push("unsupported-background-video");
 	}
-	if (hasCursorClickEffect) {
+	if (!metal && hasCursorClickEffect) {
 		reasons.push("unsupported-cursor-click-effect");
 	}
+	// The Windows compositor supports the shared bounce only.
 	if (
+		!metal &&
+		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
+		hasCustomButtonClickEffects(session.config.cursorPerButtonClickEffects, {
+			bounce: session.config.cursorClickBounce ?? DEFAULT_CURSOR_CLICK_BOUNCE,
+			bounceDurationMs:
+				session.config.cursorClickBounceDuration ?? DEFAULT_CURSOR_CLICK_BOUNCE_DURATION,
+		})
+	) {
+		reasons.push("unsupported-per-button-click-effects");
+	}
+	if (
+		!metal &&
 		session.config.showCursor === true &&
 		getCursorIdleIntervals(
 			session.config.cursorTelemetry ?? [],
@@ -176,16 +206,33 @@ export function getNativeStaticLayoutSkipReasons(
 	}
 
 	const hasZoomRegions = (session.config.zoomRegions ?? []).length > 0;
-	if (hasZoomRegions && (session.config.zoomMotionBlur ?? 0) > 0) {
+	if (
+		!metal &&
+		hasZoomRegions &&
+		session.config.showCursor === true &&
+		(session.config.cursorTelemetry?.length ?? 0) > 0 &&
+		normalizeCursorZoomScaling(
+			session.config.cursorZoomScaling ?? DEFAULT_CURSOR_ZOOM_SCALING,
+		) > 0
+	) {
+		// Native compositors draw the cursor at a constant on-screen size. Keep
+		// exports where the cursor grows with zoom on the shared renderer.
+		reasons.push("native-cursor-zoom-scaling-mismatch");
+	}
+	if (!metal && hasZoomRegions && (session.config.zoomMotionBlur ?? 0) > 0) {
 		// Native static/GPU compositors animate the pose but do not implement
 		// camera motion blur. Encode the shared renderer's finished frames instead.
 		reasons.push("native-zoom-motion-blur-mismatch");
 	}
-	const needsTimelineMap = hooks.shouldUseNativeStaticLayoutTimelineMap(
-		videoInfo,
-		effectiveDurationSec,
-	);
-	if (needsTimelineMap && session.config.experimentalNativeExport !== true) {
+	// Metal samples explicit clips directly. The native segment builder only
+	// validates legacy trim/speed edits and the Windows compositor's timeline.
+	const needsTimelineMap =
+		!(metal && session.config.clipRegions) &&
+		hooks.shouldUseNativeStaticLayoutTimelineMap(videoInfo, effectiveDurationSec);
+	// Reject unsupported Metal jobs before preparing audio and full-size textures.
+	if (metal && !isDefaultCropRegion(session, hooks))
+		reasons.push("unsupported-metal-source-crop");
+	if (needsTimelineMap && !metal && session.config.experimentalNativeExport !== true) {
 		reasons.push("native-timeline-requires-windows-gpu");
 	}
 	if (
@@ -201,14 +248,14 @@ export function getNativeStaticLayoutSkipReasons(
 	if (hasZoomRegions && session.config.experimentalNativeExport !== true) {
 		reasons.push("native-zoom-requires-windows-gpu");
 	}
-	if ((session.config.annotationRegions ?? []).length > 0) {
+	if (!metal && (session.config.annotationRegions ?? []).length > 0) {
 		reasons.push("unsupported-annotation-overlay");
 	}
-	if ((session.config.autoCaptions ?? []).length > 0) {
+	if (!metal && (session.config.autoCaptions ?? []).length > 0) {
 		reasons.push("unsupported-caption-overlay");
 	}
-	if (session.config.webcam?.enabled) {
-		// Native GPU compositors use a different corner and shadow model.
+	if (session.config.webcam?.enabled && !metal) {
+		// Other native GPU compositors use a different corner and shadow model.
 		// Keep webcam exports on the shared renderer used by preview.
 		reasons.push("native-webcam-style-mismatch");
 	}
@@ -216,7 +263,12 @@ export function getNativeStaticLayoutSkipReasons(
 	if (session.config.webcam?.enabled && !hooks.getNativeWebcamSourcePath()) {
 		reasons.push("unsupported-webcam-source");
 	}
-	if (hasUnsupportedNativeStaticLayoutWebcamShape(session, hooks)) {
+	if (
+		metal
+			? session.config.webcam?.enabled &&
+				!isWebcamCropRegionDefault(session.config.webcam.cropRegion)
+			: hasUnsupportedNativeStaticLayoutWebcamShape(session, hooks)
+	) {
 		reasons.push("unsupported-rectangular-webcam-overlay");
 	}
 

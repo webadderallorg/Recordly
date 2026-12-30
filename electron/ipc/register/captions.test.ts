@@ -46,7 +46,11 @@ vi.mock("../project/manager", () => ({
 	rememberApprovedLocalReadPath: state.approveSelected,
 }));
 vi.mock("../state", () => ({ setCurrentProjectPath: state.setProjectPath }));
-vi.mock("../utils", () => ({ approveUserPath: state.approveLiteral, getRecordingsDir: vi.fn() }));
+vi.mock("../utils", () => ({
+	approveUserPath: state.approveLiteral,
+	getRecordingsDirPath: vi.fn().mockResolvedValue("/unavailable-recordings"),
+	getDirectoryForDialog: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("./wallpaperVideo", () => ({ registerWallpaperVideoHandler: vi.fn() }));
 
 import { registerCaptionHandlers } from "./captions";
@@ -62,6 +66,16 @@ beforeEach(() => {
 	registerCaptionHandlers();
 });
 
+it("prevents an editor hide while its project picker is open", async () => {
+	const onEditorOpen = vi.fn();
+	registerCaptionHandlers(onEditorOpen);
+	const sender = {};
+	state.pickFile.mockResolvedValue({ canceled: true });
+	await state.handlers.get("open-video-file-picker")!({ sender }, { includeProjects: true });
+	expect(onEditorOpen).toHaveBeenCalledExactlyOnceWith(sender);
+	expect(onEditorOpen).toHaveBeenCalledBefore(state.pickFile);
+});
+
 it("approves a timeline import without clearing the open project path", async () => {
 	state.pickFile.mockResolvedValue({ canceled: false, filePaths: ["/selected.mp4"] });
 	const pick = state.handlers.get("open-video-file-picker")!;
@@ -71,6 +85,9 @@ it("approves a timeline import without clearing the open project path", async ()
 		path: "/selected.mp4",
 	});
 	expect(state.approveSelected).toHaveBeenCalledExactlyOnceWith("/selected.mp4");
+	expect(state.pickFile).toHaveBeenCalledWith(
+		expect.objectContaining({ defaultPath: undefined }),
+	);
 	expect(state.setProjectPath).not.toHaveBeenCalled();
 
 	await expect(pick({})).resolves.toMatchObject({ success: true, kind: "media" });

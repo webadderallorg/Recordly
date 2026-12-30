@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Sneltoets toevoegen",
+	"importShortcuts": "Opgenomen sneltoetsen toevoegen",
+	"shortcuts": "Sneltoetsen",
 	"zoom": {
 		"selectedOne": "1 zoom geselecteerd",
 		"selectedCount": "{{count}} zooms geselecteerd",
@@ -17,7 +20,11 @@
 		"addedSuggestions": "{{count}} interactiegebaseerde zoomsuggestie(s) toegevoegd",
 		"label": "Zoom {{index}}",
 		"addZoom": "Zoom toevoegen (Z)",
-		"suggestZooms": "Zooms voorstellen op basis van cursor"
+		"suggestZooms": "Zooms voorstellen op basis van cursor",
+		"automaticOne": "1 zoomsuggestie op basis van je interacties toegevoegd",
+		"automaticMany": "{{count}} zoomsuggesties op basis van je interacties toegevoegd",
+		"stopAutomatic": "Uitschakelen",
+		"fit": "Hele tijdlijn tonen"
 	},
 	"trim": {
 		"cannotPlace": "Kan trim hier niet plaatsen",
@@ -45,5 +52,6 @@
 		"splitClip": "Druk op {{binding}} om de clip te splitsen",
 		"addAnnotation": "Druk op {{binding}} om een annotatie toe te voegen",
 		"addAudio": "Klik op het muziekpictogram om audio toe te voegen"
-	}
+	},
+	"actions": "Tijdlijnacties"
 }

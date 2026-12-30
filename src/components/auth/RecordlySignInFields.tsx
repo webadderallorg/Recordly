@@ -10,7 +10,7 @@ import {
 	TextField,
 } from "@heroui/react";
 import { AppleLogo } from "@phosphor-icons/react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AuthProtectionState } from "../../lib/auth/cloudAuthProtection";
 import { RecordlyBotChallenge } from "./RecordlyBotChallenge";
 
@@ -31,6 +31,7 @@ export function RecordlySignInFields({
 	configured,
 	busy,
 	compact = false,
+	hoverHighlight,
 	revealCodeButtonOnEmailInteraction = false,
 	assetBase = "/",
 	authProtectionConfigUrl,
@@ -38,7 +39,7 @@ export function RecordlySignInFields({
 }: {
 	email: string;
 	onEmailChange: (email: string) => void;
-	onRequestCode: (captchaToken?: string) => Promise<boolean>;
+	onRequestCode: (captchaToken?: string) => Promise<boolean | { resendDelay: number }>;
 	onVerifyCode: (email: string, code: string) => Promise<boolean>;
 	onPasswordSignIn: (password: string, captchaToken?: string) => Promise<boolean>;
 	onProvider: (provider: SignInProvider) => void;
@@ -47,6 +48,7 @@ export function RecordlySignInFields({
 	configured: boolean;
 	busy?: string;
 	compact?: boolean;
+	hoverHighlight?: ReactNode;
 	revealCodeButtonOnEmailInteraction?: boolean;
 	assetBase?: string;
 	authProtectionConfigUrl?: string;
@@ -152,11 +154,12 @@ export function RecordlySignInFields({
 	const requestCode = () =>
 		runProtected(async (captchaToken) => {
 			const target = email.trim();
-			if (await onRequestCode(captchaToken)) {
+			const result = await onRequestCode(captchaToken);
+			if (result) {
 				setSentTo(target);
 				setCode("");
 				setNow(Date.now());
-				setResendAt(Date.now() + 60000);
+				setResendAt(Date.now() + (result === true ? 60_000 : result.resendDelay));
 			}
 		});
 	const disabled = Boolean(busy) || checkingProtection;
@@ -369,7 +372,10 @@ export function RecordlySignInFields({
 						>
 							{busy === "verify" ? labels.verifyingCode : labels.verifyCode}
 						</Button>
-						<div className="flex flex-wrap justify-between gap-2">
+						<div
+							className={`flex flex-wrap justify-between gap-2${hoverHighlight ? " sliding-highlight-group" : ""}`}
+						>
+							{hoverHighlight}
 							<Button
 								type="button"
 								variant="ghost"

@@ -1,4 +1,9 @@
 import { BrowserWindow } from "electron";
+import {
+	RECORD_SHORTCUTS_SETTING,
+	shouldRecordShortcuts,
+} from "../../../../src/shared/recordingShortcuts";
+import { hasAppSetting, readAppSettingsStoreWithStatus } from "../../../appSettingsStore";
 import { showCursor } from "../../../cursorHider";
 import { hideAreaRecordingBorder, showAreaRecordingBorder } from "../../../windows";
 import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../../cursor/bounds";
@@ -24,11 +29,12 @@ import {
 	windowsNativeCaptureActive,
 } from "../../state";
 import { recordingFocus } from "../focus";
+import { isLinuxPortalCaptureActive } from "../linuxPortal";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
 
-function startRecordingCursorCapture(recordingStartedAtMs?: number) {
+function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = false) {
 	const now = Date.now();
 	const startedAtMs =
 		recordingStartedAtMs !== undefined &&
@@ -40,17 +46,26 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number) {
 	stopCursorCapture();
 	stopInteractionCapture();
 	startWindowBoundsCapture();
-	void startNativeCursorMonitor();
+	const settings = readAppSettingsStoreWithStatus();
+	const shortcuts = shouldRecordShortcuts(
+		settings.success
+			? {
+					found: hasAppSetting(settings.store, RECORD_SHORTCUTS_SETTING),
+					value: settings.store[RECORD_SHORTCUTS_SETTING],
+				}
+			: undefined,
+	);
+	void startNativeCursorMonitor(shortcuts);
 	setIsCursorCaptureActive(true);
 	clearActiveCursorTelemetry();
-	setPendingCursorSamples([]);
+	if (!browser) setPendingCursorSamples([]);
 	setCursorCaptureStartTimeMs(startedAtMs);
 	resetCursorCaptureClock();
 	setLinuxCursorScreenPoint(null);
 	setLastLeftClick(null);
 	sampleCursorPoint();
 	startCursorSampling();
-	void startInteractionCapture();
+	void startInteractionCapture(shortcuts);
 }
 
 export function beginWindowsRecordingCursorCapture() {
@@ -63,6 +78,7 @@ export function applyRecordingState(
 	ownerId?: number,
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	recordingStartedAtMs?: number,
+	browser = false,
 ) {
 	const { sessionLock, ownerRecovery } = context;
 
@@ -70,8 +86,12 @@ export function applyRecordingState(
 	ownerRecovery.setUserRecording(recording, ownerId);
 	if (recording) {
 		void recordingFocus.start(selectedSource);
-		if (!windowsNativeCaptureActive || !isCursorCaptureActive)
-			startRecordingCursorCapture(recordingStartedAtMs);
+		if (
+			!isLinuxPortalCaptureActive() &&
+			(!windowsNativeCaptureActive || !isCursorCaptureActive)
+		) {
+			startRecordingCursorCapture(recordingStartedAtMs, browser);
+		}
 	} else {
 		setIsCursorCaptureActive(false);
 		stopCursorCapture();
@@ -81,7 +101,7 @@ export function applyRecordingState(
 		showCursor();
 		setLinuxCursorScreenPoint(null);
 		resetCursorCaptureClock();
-		snapshotCursorTelemetryForPersistence();
+		if (!browser) snapshotCursorTelemetryForPersistence();
 		clearActiveCursorTelemetry();
 	}
 
@@ -95,7 +115,7 @@ export function applyRecordingState(
 		hideAreaRecordingBorder();
 	}
 	BrowserWindow.getAllWindows().forEach((window) => {
-		if (!window.isDestroyed()) {
+		if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
 			window.webContents.send("recording-state-changed", {
 				recording,
 				sourceName: source.name,

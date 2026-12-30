@@ -24,6 +24,31 @@ export {
 	normalizeBrowserMicrophoneProfile,
 } from "./recordingMicrophoneCapture";
 
+export function microphoneStartupMessage(error: unknown) {
+	if (error instanceof DOMException) {
+		if (error.name === "NotAllowedError" || error.name === "SecurityError")
+			return translate(
+				"notifications.microphoneDenied",
+				"Microphone permission denied. Recording will continue without microphone audio.",
+			);
+		if (error.name === "NotFoundError" || error.name === "OverconstrainedError")
+			return translate(
+				"notifications.microphoneUnavailable",
+				"Recording without microphone audio. Reconnect the selected microphone or choose another one before recording again.",
+			);
+		if (error.name === "NotReadableError")
+			return translate(
+				"notifications.microphoneBusy",
+				"Recording without microphone audio. Check whether another app is using the microphone.",
+			);
+	}
+	return translate(
+		"notifications.microphoneAudioMissing",
+		"{{error}}. Recording will continue without microphone audio.",
+		{ error: getErrorMessage(error) },
+	);
+}
+
 /** Owns browser microphone sidecar capture and its timing diagnostics for one recorder. */
 export function createRecordingMicrophoneFallback({
 	audioBitsPerSecond,
@@ -347,22 +372,10 @@ export function createRecordingMicrophoneFallback({
 			micFallbackRecorderMetadata = null;
 			resetMicFallbackTimingDiagnostics();
 			console.warn("Browser microphone fallback failed:", micError);
-			const permissionDenied =
-				micError instanceof DOMException &&
-				(micError.name === "NotAllowedError" || micError.name === "SecurityError");
-			toast.error(
-				permissionDenied
-					? translate(
-							"notifications.microphoneDenied",
-							"Microphone permission denied. Recording will continue without microphone audio.",
-						)
-					: translate(
-							"notifications.microphoneAudioMissing",
-							"{{error}}. Recording will continue without microphone audio.",
-							{ error: getErrorMessage(micError) },
-						),
-				{ id: MICROPHONE_FALLBACK_ERROR_TOAST_ID, duration: 10000 },
-			);
+			toast.error(microphoneStartupMessage(micError), {
+				id: MICROPHONE_FALLBACK_ERROR_TOAST_ID,
+				duration: 10000,
+			});
 		} finally {
 			// Until the recorder owns it, cancellation or setup failure must release the mic.
 			if (pendingMicAcquisition === acquisition) pendingMicAcquisition = null;
