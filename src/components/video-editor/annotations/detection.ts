@@ -7,7 +7,14 @@ import {
 	projectClipSourceTime,
 } from "../types";
 import { type DetectionFrame, matchDetections } from "./matching";
-import { type MaskGroup, maskElapsed, trackedMask } from "./tracking";
+import {
+	type MaskGroup,
+	maskElapsed,
+	maskSourceTime,
+	maskTimingSections,
+	relativeMaskSections,
+	trackedMask,
+} from "./tracking";
 
 type ScanRequest = Parameters<Window["electronAPI"]["scanMaskRegions"]>[0];
 export type DetectionMode = ScanRequest["modes"][number];
@@ -44,9 +51,7 @@ function detectionEndMs(clip: ClipRegion) {
 // Reused footage shares scan results but gets its own timeline timing.
 export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRegion[]) {
 	const matches: MaskMatch[] = [];
-	const timelineHolds = clips
-		.flatMap(getClipFreezeTimelineSpans)
-		.sort((a, b) => a.startMs - b.startMs);
+	const timelineHolds = clips.flatMap(maskTimingSections).sort((a, b) => a.startMs - b.startMs);
 	for (const clip of clips) {
 		const from = getClipSourceStartMs(clip),
 			to = detectionEndMs(clip);
@@ -55,14 +60,6 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 		const visible = frames.slice(first, last);
 		if (!visible.length) continue;
 		const time = (sourceMs: number) => projectClipSourceTime(sourceMs, clip);
-		const clipClock = {
-			offsetMs: 0,
-			rate: clip.speed,
-			holds: getClipFreezeTimelineSpans(clip).map((h) => ({
-				startMs: h.startMs - clip.startMs,
-				endMs: h.endMs - clip.startMs,
-			})),
-		};
 		for (const run of matchDetections(visible, to)) {
 			const startMs = Math.max(
 				clip.startMs,
@@ -74,7 +71,7 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			const { x, y, width, height, timeMs } = sample;
 			const box = { x, y, width, height };
 			const motion = trackedMask(box, run.samples, from, clip.speed);
-			motion.maskTrack.offsetMs = maskElapsed(clipClock, clip.startMs, startMs);
+			motion.maskTrack.offsetMs = maskSourceTime(clip, startMs) - from;
 			matches.push({
 				...(timelineHolds.length && { timelineHolds }),
 				kind: run.kind,
@@ -169,9 +166,7 @@ export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 		endMs = Math.max(endMs, match.endMs);
 	}
 	// Freeze the shared group clock once, including gaps between distinct detections.
-	const holds = matches[0].timelineHolds
-		?.filter((h) => h.startMs < endMs && h.endMs > startMs)
-		.map((h) => ({ startMs: h.startMs - startMs, endMs: h.endMs - startMs }));
+	const holds = relativeMaskSections(matches[0].timelineHolds ?? [], startMs, endMs);
 	const clock = { offsetMs: 0, rate: 1, ...(holds?.length && { holds }) };
 	const areas = matches.map((match) => ({
 		startMs: maskElapsed(clock, startMs, match.startMs),

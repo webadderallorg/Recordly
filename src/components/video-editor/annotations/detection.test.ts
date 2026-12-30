@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vitest";
+import { rippleRegions } from "../clipSequence";
+import { changeClipSpeed } from "../clipSpanChange";
 import { groupMaskMatches, scanRecording, timelineMatches } from "./detection";
 import { createAnnotation } from "./model";
 import { activeMasks } from "./scene";
@@ -196,4 +198,78 @@ it("covers a final held frame at the exclusive end of moving footage", () => {
 		[{ ...clip, endMs: 2155, freezeFrames: [{ id: "held", offsetMs: 155, durationMs: 2000 }] }],
 	);
 	expect(matches[0]).toMatchObject({ previewMs: 155, endMs: 2155 });
+});
+
+it("pins masks to the exact held source after rounding, reopening and retiming", () => {
+	const frames = [0.1, 0.1, 0.6].map((y, i) => ({
+		timeMs: 100 * i,
+		boxes: [{ ...box, y }],
+	}));
+	const original = {
+		...clip,
+		endMs: 2800,
+		freezeFrames: [{ id: "held", offsetMs: 100, durationMs: 2000 }],
+	};
+	const fast = changeClipSpeed(original, 8);
+	const scan = (input: typeof fast) =>
+		createAnnotation({
+			...groupMaskMatches(timelineMatches(frames, [input])),
+			id: "mask",
+			type: "blur",
+		});
+	const expected = activeMasks([scan(original)], 100)[0].position.y;
+	const [retimed] = rippleRegions([scan(original)], [original], [fast]);
+	for (const mask of [scan(fast), retimed]) {
+		const reopened = createAnnotation(JSON.parse(JSON.stringify(mask)));
+		// The video holds source 100 ms at rounded output 13 ms, not source 104 ms.
+		for (const at of [13, 1000, 2012.9]) {
+			expect(activeMasks([reopened], at)[0].position.y).toBeCloseTo(expected);
+		}
+		const [restored] = rippleRegions([reopened], [fast], [original]);
+		expect(activeMasks([restored], 1500)[0].position.y).toBeCloseTo(expected);
+	}
+});
+
+it("anchors a late-starting redaction when the clip is sped up after scanning", () => {
+	const frames = [0, 100, 200, 300, 400].map((timeMs) => ({
+		timeMs,
+		boxes: timeMs < 300 ? [] : [{ ...box, y: timeMs === 300 ? 0.1 : 0.6 }],
+	}));
+	const original = {
+		...clip,
+		endMs: 2800,
+		freezeFrames: [{ id: "held", offsetMs: 300, durationMs: 2000 }],
+	};
+	const mask = createAnnotation({
+		...groupMaskMatches(timelineMatches(frames, [original])),
+		id: "mask",
+		type: "blur",
+	});
+	const retimed = rippleRegions([mask], [original], [changeClipSpeed(original, 8)]);
+	expect(activeMasks(retimed, 1000)[0].position.y).toBeCloseTo(
+		activeMasks([mask], 300)[0].position.y,
+	);
+});
+
+it("keeps adjacent rounded holds on their own detected frames", () => {
+	const frames = [0, 1, 3, 100].map((timeMs) => ({
+		timeMs,
+		boxes: [{ ...box, y: timeMs < 3 ? 0.1 : 0.6 }],
+	}));
+	const held = {
+		...clip,
+		speed: 8,
+		endMs: 4100,
+		freezeFrames: [
+			{ id: "a", offsetMs: 1, durationMs: 2000 },
+			{ id: "b", offsetMs: 3, durationMs: 2000 },
+		],
+	};
+	const mask = createAnnotation({
+		...groupMaskMatches(timelineMatches(frames, [held])),
+		id: "mask",
+		type: "blur",
+	});
+	expect(activeMasks([mask], 1000)[0].position.y).toBeCloseTo(9.25);
+	expect(activeMasks([mask], 3000)[0].position.y).toBeCloseTo(59.25);
 });

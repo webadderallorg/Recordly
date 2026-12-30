@@ -5,6 +5,9 @@ import {
 	type MaskGroup,
 	type MaskTrack,
 	maskElapsed,
+	maskSourceTime,
+	maskTimingSections,
+	relativeMaskSections,
 } from "./annotations/tracking";
 import {
 	type ClipRegion,
@@ -162,12 +165,11 @@ export function retainedClocks(
 	{ motion, maskTrack, maskGroup }: EffectClocks,
 	elapsed: number,
 	rate = 1,
-	elapsedForMasks = elapsed,
 ) {
 	return {
 		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
-		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
-		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
+		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsed, rate) }),
+		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsed, rate) }),
 	};
 }
 
@@ -218,29 +220,17 @@ export function rippleRegions<
 			// Anchor masks to the source frame at the rounded timeline in-point.
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);
-			const elapsedForMasks =
-				clip.freezeFrames?.length || next.freezeFrames?.length
-					? start -
-						region.startMs +
-						(projectClipTimelineTime(startMs, next) -
-							projectClipTimelineTime(start, clip)) /
-							oldSpeed
-					: clip.startMs -
-						region.startMs +
-						(getClipSourceStartMs(next) -
-							getClipSourceStartMs(clip) +
-							(startMs - next.startMs) * newSpeed) /
-							oldSpeed;
-			const clocks = retainedClocks(
-				region,
-				start - region.startMs,
-				newSpeed / oldSpeed,
-				elapsedForMasks,
-			);
+			const clocks = retainedClocks(region, start - region.startMs, newSpeed / oldSpeed);
+			if (clocks.maskTrack || clocks.maskGroup) {
+				// Apply rounding in source time. Advancing the old timeline by this
+				// amount could apply its fitted speed twice or land inside a hold.
+				const shift =
+					(maskSourceTime(next, startMs) - maskSourceTime(clip, start)) / newSpeed;
+				if (clocks.maskTrack) clocks.maskTrack.offsetMs += shift * clocks.maskTrack.rate;
+				if (clocks.maskGroup) clocks.maskGroup.offsetMs += shift * clocks.maskGroup.rate;
+			}
 			if ((clocks.maskTrack || clocks.maskGroup) && holdTimingChanged(clip, next)) {
-				const holds = getClipFreezeTimelineSpans(next)
-					.filter((h) => h.startMs < endMs && h.endMs > startMs)
-					.map((h) => ({ startMs: h.startMs - startMs, endMs: h.endMs - startMs }));
+				const holds = relativeMaskSections(maskTimingSections(next), startMs, endMs);
 				for (const clock of [clocks.maskTrack, clocks.maskGroup]) {
 					if (!clock) continue;
 					if (holds.length) clock.holds = holds;

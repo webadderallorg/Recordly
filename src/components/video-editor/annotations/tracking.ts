@@ -1,4 +1,12 @@
-import type { AnnotationRegion, CropRegion } from "../types";
+import {
+	type AnnotationRegion,
+	type ClipRegion,
+	type CropRegion,
+	getClipPlaybackSections,
+	getClipSourceStartMs,
+	getSafeClipSpeed,
+	projectClipTimelineTime,
+} from "../types";
 
 // Keys use elapsed source milliseconds. The base box remains editable, independently
 // of the motion samples, and clip edits adjust only the time mapping.
@@ -10,8 +18,8 @@ interface MaskKey {
 	height: number;
 }
 export interface MaskClock {
-	/** Intervals in timeline milliseconds relative to this mask where its source stands still. */
-	holds?: { startMs: number; endMs: number }[];
+	/** Relative to this mask. Older holds omit rateScale and always stand still. */
+	holds?: { startMs: number; endMs: number; rateScale?: number; jumpMs?: number }[];
 	offsetMs: number;
 	rate: number;
 }
@@ -31,6 +39,52 @@ export interface MaskGroup extends MaskClock {
 	scanCrop?: CropRegion;
 }
 
+export function maskSourceTime(clip: ClipRegion, timeMs: number) {
+	if (clip.freezeFrames?.length) {
+		const section = getClipPlaybackSections([clip]).find(
+			(s) => s.startMs <= timeMs && timeMs < s.endMs,
+		);
+		if (section)
+			return getClipSourceStartMs(section) + (timeMs - section.startMs) * section.speed;
+	}
+	return projectClipTimelineTime(timeMs, clip);
+}
+
+// Use the same fitted sections as playback. A rounded hold at 13 ms can display
+// source 100 ms at 8x, so multiplying by the nominal speed would expose pixels.
+export function maskTimingSections(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length) return [];
+	const speed = getSafeClipSpeed(clip);
+	const sections = getClipPlaybackSections([clip]);
+	const timing: NonNullable<MaskClock["holds"]> = [];
+	for (const [index, section] of sections.entries()) {
+		if (section.speed === speed) continue;
+		// At high speeds two distinct held frames can round to adjacent spans.
+		const previous = sections[index - 1];
+		const jumpMs =
+			previous?.speed === 0 && section.speed === 0
+				? (getClipSourceStartMs(section) - getClipSourceStartMs(previous)) / speed
+				: 0;
+		timing.push({
+			startMs: section.startMs,
+			endMs: section.endMs,
+			...(section.speed && { rateScale: section.speed / speed }),
+			...(jumpMs && { jumpMs }),
+		});
+	}
+	return timing;
+}
+
+export function relativeMaskSections(
+	sections: NonNullable<MaskClock["holds"]>,
+	startMs: number,
+	endMs: number,
+) {
+	return sections
+		.filter((s) => s.startMs < endMs && s.endMs > startMs)
+		.map((s) => ({ ...s, startMs: s.startMs - startMs, endMs: s.endMs - startMs }));
+}
+
 function validClock(clock: MaskClock) {
 	if (
 		clock.holds !== undefined &&
@@ -40,6 +94,10 @@ function validClock(clock: MaskClock) {
 					Number.isFinite(span?.startMs) &&
 					Number.isFinite(span?.endMs) &&
 					span.endMs > span.startMs &&
+					(span.jumpMs === undefined ||
+						(Number.isFinite(span.jumpMs) && span.jumpMs > 0)) &&
+					(span.rateScale === undefined ||
+						(Number.isFinite(span.rateScale) && span.rateScale > 0)) &&
 					(i === 0 || span.startMs >= holds[i - 1].endMs),
 			))
 	)
@@ -53,6 +111,8 @@ export function advanceMaskClock<T extends MaskClock>(clock: T, elapsedMs: numbe
 		offsetMs: maskElapsed(clock, 0, elapsedMs),
 		...(clock.holds && {
 			holds: clock.holds.map((h) => ({
+				...h,
+				...(h.jumpMs && { jumpMs: h.jumpMs / rate }),
 				startMs: (h.startMs - elapsedMs) / rate,
 				endMs: (h.endMs - elapsedMs) / rate,
 			})),
@@ -64,9 +124,11 @@ export function advanceMaskClock<T extends MaskClock>(clock: T, elapsedMs: numbe
 export function maskElapsed(clock: MaskClock, startMs: number, timeMs: number) {
 	const elapsed = timeMs - startMs;
 	let moving = elapsed;
-	for (const { startMs: start, endMs: end } of clock.holds ?? []) {
+	for (const { startMs: start, endMs: end, rateScale = 0, jumpMs = 0 } of clock.holds ?? []) {
 		// A leading trim can put the origin inside a hold.
-		moving -= Math.min(end, Math.max(start, elapsed)) - Math.min(end, Math.max(start, 0));
+		const overlap = Math.min(end, Math.max(start, elapsed)) - Math.min(end, Math.max(start, 0));
+		moving += overlap * (rateScale - 1);
+		if (jumpMs) moving += jumpMs * (Number(elapsed >= start) - Number(0 >= start));
 	}
 	return clock.offsetMs + moving * clock.rate;
 }
