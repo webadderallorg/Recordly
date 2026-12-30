@@ -10,12 +10,18 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-it("offers an accessible retry and dismissal when discovery fails without a device", () => {
+it("offers an accessible retry when discovery fails without a device", () => {
 	const { html } = renderPrompt([], true);
 	expect(html).toContain('role="alert"');
 	expect(html).toContain("ios.refresh");
-	expect(html).toContain('aria-label="ios.dismiss"');
+	expect(html).not.toContain("ios.dismiss");
 	expect(html).not.toContain("ios.useAsSource");
+});
+
+it("shows only the source action for each connected device", () => {
+	const { html } = renderPrompt(["Phone"]);
+	expect(html).toContain("ios.useAsSource Phone");
+	expect(html.match(/<button/g)).toHaveLength(1);
 });
 
 it("keeps the empty HUD clear when discovery succeeds or the error is dismissed", () => {
@@ -72,7 +78,6 @@ function renderPrompt(names = ["Phone", "Tablet"], discoveryError = false) {
 				promptDevices={devices}
 				discoveryError={discoveryError}
 				setDiscoveryError={vi.fn()}
-				onDismiss={vi.fn()}
 				onPickDesktop={vi.fn()}
 			/>
 		</LaunchPopoverCoordinatorProvider>,

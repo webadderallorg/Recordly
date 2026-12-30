@@ -1,6 +1,6 @@
 import { IOSAudioPopover } from "./IOSAudioPopover";
 import { type ReactElement, useCallback, useState, useRef, useEffect } from "react";
-import { DeviceMobileIcon, XIcon } from "@phosphor-icons/react";
+import { DeviceMobileIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useScopedT } from "@/contexts/I18nContext";
 import { useIOSPreview, type useIOSDeviceRecorder } from "@/hooks/useIOSDeviceRecorder";
@@ -16,7 +16,6 @@ export function IOSDevicePopover({
 	promptDevices,
 	discoveryError,
 	setDiscoveryError,
-	onDismiss,
 	onPickDesktop,
 	desktopTrigger,
 }: {
@@ -25,7 +24,6 @@ export function IOSDevicePopover({
 	promptDevices: readonly IOSDeviceSource[];
 	discoveryError: boolean;
 	setDiscoveryError: (failed: boolean) => void;
-	onDismiss: () => void;
 	onPickDesktop: () => void;
 	desktopTrigger?: ReactElement;
 }) {
@@ -215,15 +213,6 @@ export function IOSDevicePopover({
 						</p>
 					)}
 				</div>
-				<Button
-					variant="ghost"
-					size="sm"
-					isIconOnly
-					aria-label={t("ios.dismiss")}
-					onClick={onDismiss}
-				>
-					<XIcon />
-				</Button>
 			</div>
 		) : null;
 	if (!ios.snapshot.source && !desktopTrigger) return prompt;

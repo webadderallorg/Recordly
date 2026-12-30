@@ -583,8 +583,10 @@ function LaunchWindowContent() {
 					promptDevices={showDevicePrompt ? promptDevices : []}
 					discoveryError={discoveryError && (mobile || showDevicePrompt)}
 					setDiscoveryError={setDiscoveryError}
-					onDismiss={dismissDevicePrompt}
-					onPickDesktop={() => void handlePickOnScreen()}
+					onPickDesktop={() => {
+						setDismissedDevices([]);
+						void handlePickOnScreen();
+					}}
 					desktopTrigger={hasDeviceChoices ? desktopSourceButton : undefined}
 				/>
 			)}
