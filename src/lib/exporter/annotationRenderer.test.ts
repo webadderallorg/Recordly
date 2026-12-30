@@ -7,6 +7,8 @@ class CanvasStub {
 	readonly context = {
 		canvas: this,
 		save: vi.fn(),
+		transform: vi.fn(),
+		resetTransform: vi.fn(),
 		restore: vi.fn(),
 		beginPath: vi.fn(),
 		rect: vi.fn(),
@@ -107,6 +109,32 @@ describe("blur annotation sampling at canvas edges", () => {
 	});
 	afterEach(() => vi.unstubAllGlobals());
 
+	it("clips under the camera tilt but samples blurred pixels in stage space", async () => {
+		const tilt = [1, 0, 0.5, 1, -25, 0] as const;
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation({ blurIntensity: 1 })],
+			100,
+			100,
+			100,
+			1,
+			undefined,
+			{ scale: 1, x: 0, y: 0, tilt },
+		);
+		expect(target.context.transform).toHaveBeenCalledWith(...tilt);
+		expect(target.context.resetTransform).toHaveBeenCalledOnce();
+		expect(scratch[0].context.drawImage).toHaveBeenCalledWith(
+			target,
+			48,
+			48,
+			19,
+			14,
+			0,
+			0,
+			19,
+			14,
+		);
+	});
 	it("follows a tracked pixelation tint in timeline time through the export camera", async () => {
 		const mask = blurAnnotation({
 			blurMode: "pixelate",
@@ -196,6 +224,44 @@ describe("blur annotation sampling at canvas edges", () => {
 		expect(target.context.drawImage).toHaveBeenCalledWith(scratch[0], 0, 0);
 	});
 
+	it("scales the stage-space blur radius and sampling margin with the tilted preview", async () => {
+		target.width = 1920;
+		target.height = 1080;
+		const scale = 1.06;
+		const a = Math.cos(0.2) * scale;
+		const b = Math.sin(0.2) * scale;
+		const tilt = [a, b, 0, scale, 960 * (1 - a), 540 * (1 - scale) - 960 * b] as const;
+		let appliedFilter = "";
+		target.context.drawImage.mockImplementationOnce(() => {
+			appliedFilter = target.context.filter;
+		});
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation()],
+			1920,
+			1080,
+			1000,
+			4,
+			undefined,
+			{ scale: 2, x: 0, y: 0, tilt },
+			{ x: 100, y: 100, width: 960, height: 540 },
+		);
+		// The 960px recording at 2x zoom gives a 20px preview radius before tilt.
+		expect(Number(appliedFilter.slice("blur(".length, -3))).toBeCloseTo(21.2);
+		expect(target.context.resetTransform).toHaveBeenCalledOnce();
+		// Left edge at 1160, transformed about the stage center, plus 43px of padding.
+		expect(scratch[0].context.drawImage).toHaveBeenCalledWith(
+			target,
+			Math.floor(960 + 200 * a) - 43,
+			expect.any(Number),
+			expect.any(Number),
+			expect.any(Number),
+			0,
+			0,
+			expect.any(Number),
+			expect.any(Number),
+		);
+	});
 	it("calibrates final redaction blur from recording width instead of wallpaper/output scale", async () => {
 		target.width = 1920;
 		target.height = 1080;
@@ -217,4 +283,34 @@ describe("blur annotation sampling at canvas edges", () => {
 		expect(appliedFilter).toBe("blur(20px)");
 		expect(target.context.restore).toHaveBeenCalledTimes(1);
 	});
+});
+
+it("keeps shortcut labels upright in screen space when the recording tilts", async () => {
+	const caps = await import("@/components/video-editor/annotations/ShortcutCaps");
+	const draw = vi.spyOn(caps, "drawShortcut").mockResolvedValue(undefined);
+	try {
+		const { renderAnnotations } = await import("./annotationRenderer");
+		const target = new CanvasStub();
+		await renderAnnotations(
+			target.context as unknown as CanvasRenderingContext2D,
+			[blurAnnotation({ type: "shortcut", content: "Ctrl+C" })],
+			100,
+			100,
+			500,
+			1,
+			undefined,
+			{ scale: 1, x: 15, y: -10, tilt: [1, 0, 0.5, 1, -25, 0] },
+		);
+		expect(target.context.transform).not.toHaveBeenCalled();
+		expect(draw).toHaveBeenCalledWith(
+			target.context,
+			expect.objectContaining({ type: "shortcut" }),
+			50,
+			50,
+			10,
+			10,
+		);
+	} finally {
+		draw.mockRestore();
+	}
 });

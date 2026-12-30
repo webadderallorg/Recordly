@@ -20,6 +20,7 @@ import { useCursorTelemetry } from "./useCursorTelemetry";
 import { useEditorGlobalInteractions } from "./useEditorGlobalInteractions";
 import { useEditorPlaybackControls } from "./useEditorPlaybackControls";
 import { useTimelineProjection } from "./useTimelineProjection";
+import { useTypingTelemetry } from "./useTypingTelemetry";
 import { useZoomRegionCommands } from "./useZoomRegionCommands";
 
 type Input = {
@@ -80,6 +81,11 @@ export function useTimelineEditingController(input: Input) {
 		duration: input.duration,
 		loopCursor: input.appearance.loopCursor,
 		alwaysUsePointerCursor: input.appearance.alwaysUsePointerCursor,
+		timeline,
+	});
+	const typingTelemetry = useTypingTelemetry({
+		videoPath: input.videoPath,
+		videoSourcePath: input.videoSourcePath,
 		timeline,
 	});
 	const projection = useTimelineProjection({
@@ -302,6 +308,7 @@ export function useTimelineEditingController(input: Input) {
 
 	return {
 		cursor,
+		typingTelemetry,
 		projection,
 		audio,
 		playback,

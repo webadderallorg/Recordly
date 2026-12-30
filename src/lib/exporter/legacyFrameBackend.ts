@@ -1,3 +1,4 @@
+import { mountCamera3D } from "@/components/video-editor/videoPlayback/camera3d";
 import { Application, Container, Graphics, Rectangle } from "pixi.js";
 import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import {
@@ -148,7 +149,7 @@ export async function initialize(
 	context.videoEffectsContainer = new Container();
 	context.videoContainer = new Container();
 	context.cursorContainer = new Container();
-	context.app.stage.addChild(context.cameraContainer);
+	mountCamera3D(context.app.stage, context.cameraContainer);
 	context.cameraContainer.addChild(context.videoEffectsContainer);
 	context.cameraContainer.addChild(context.cursorContainer);
 	context.videoEffectsContainer.addChild(context.videoContainer);

@@ -9,6 +9,7 @@ import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
+	TYPING_TELEMETRY_VERSION,
 } from "../constants";
 import {
 	isLikelyLinuxWaylandSession,
@@ -17,27 +18,38 @@ import {
 import { getSourceArea } from "../sourceArea";
 import {
 	activeCursorSamples,
+	activeTypingSamples,
 	currentCursorVisualType,
 	cursorCaptureAccumulatedPausedMs,
 	cursorCaptureInterval,
 	cursorCapturePauseStartedAtMs,
 	cursorCaptureStartTimeMs,
+	isBrowserCursorCapture,
 	isCursorCaptureActive,
 	linuxCursorScreenPoint,
 	pendingCursorSamples,
+	pendingTypingSamples,
 	portalDisplayId,
 	selectedSource,
 	selectedWindowBounds,
 	setActiveCursorSamples,
+	setActiveTypingSamples,
 	setCursorCaptureAccumulatedPausedMs,
 	setCursorCaptureInterval,
 	setCursorCapturePauseStartedAtMs,
 	setPendingCursorSamples,
+	setPendingTypingSamples,
 	windowsNativeCaptureActive,
 	windowsWindowCaptureSize,
 } from "../state";
-import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
-import { getScreen, getTelemetryPathForVideo } from "../utils";
+import type {
+	CursorInteractionType,
+	CursorTelemetryPoint,
+	CursorVisualType,
+	TypingTelemetryPoint,
+} from "../types";
+import { getScreen, getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";
+import { activityBucket, MAX_TYPING_SECONDS, trackTypingWrite } from "./typing";
 
 let activeRecordingMarkers: CursorTelemetryPoint[] = [];
 
@@ -182,12 +194,27 @@ export function pauseCursorCapture(pausedAtMs: number) {
 	setCursorCapturePauseStartedAtMs(pausedAtMs);
 }
 
+// Only the instant a burst reached the threshold matters for pause rollback.
+// Keep it off the sample object so snapshots and sidecars stay coarse.
+const burstTimes = new WeakMap<TypingTelemetryPoint, number>();
+
+export function captureTypingBurst(point: TypingTelemetryPoint) {
+	const bucket = activityBucket(point);
+	burstTimes.set(bucket, point.timeMs);
+	activeTypingSamples.push(bucket);
+}
+
 export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	if (cursorCapturePauseStartedAtMs !== null) {
 		return;
 	}
 
 	const pausedElapsedMs = getCursorCaptureElapsedMs(pausedAtMs);
+	setActiveTypingSamples(
+		activeTypingSamples.filter(
+			(sample) => (burstTimes.get(sample) ?? sample.timeMs) <= pausedElapsedMs,
+		),
+	);
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
 	);
@@ -453,19 +480,100 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	return true;
 }
 
+function snapshotTypingTelemetryForPersistence() {
+	if (activeTypingSamples.length === 0) {
+		return;
+	}
+
+	if (pendingTypingSamples.length === 0) {
+		setPendingTypingSamples([...activeTypingSamples]);
+		return;
+	}
+
+	const lastPendingTimeMs = pendingTypingSamples[pendingTypingSamples.length - 1]?.timeMs ?? -1;
+	setPendingTypingSamples([
+		...pendingTypingSamples,
+		...activeTypingSamples.filter((sample) => sample.timeMs > lastPendingTimeMs),
+	]);
+}
+
+export async function persistTypingSnapshot(
+	videoPath: string,
+	activity: typeof activeTypingSamples,
+	sequenceEndMs?: number,
+) {
+	// Imported sequences may shift activity off the one-second grid.
+	const samples: typeof activeTypingSamples = [];
+	for (const point of activity) {
+		if (samples.length >= MAX_TYPING_SECONDS) break;
+		const bucket = activityBucket(point);
+		const previous = samples[samples.length - 1];
+		if (!previous || bucket.timeMs > previous.timeMs) {
+			samples.push(bucket);
+			continue;
+		}
+		if (sequenceEndMs === undefined || bucket.timeMs !== previous.timeMs) continue;
+		// A fractional cut can put the next recording's first second on top of the
+		// last base bucket. Carry consecutive collisions to the next overlapping slot.
+		const nextMs = previous.timeMs + 1000;
+		if (nextMs < sequenceEndMs && nextMs < point.timeMs + 1000) {
+			samples.push({ ...bucket, timeMs: nextMs });
+		} else {
+			// A short tail shares the last slot. Keep both contributions without
+			// inventing activity beyond the end of the recording.
+			samples[samples.length - 1] = activityBucket({
+				timeMs: previous.timeMs,
+				cx: (previous.cx + bucket.cx) / 2,
+				cy: (previous.cy + bucket.cy) / 2,
+			});
+		}
+	}
+	if (samples.length > 0) {
+		await fs.writeFile(
+			getTypingTelemetryPathForVideo(videoPath),
+			JSON.stringify({ version: TYPING_TELEMETRY_VERSION, samples }),
+			{ encoding: "utf-8", mode: 0o600 },
+		);
+	}
+}
+
+// Browser recordings may finish writing after another capture has started.
+// Keep each typing snapshot tied to the exact stream sealed at stop.
+const browserTypingSnapshots = new WeakMap<
+	readonly CursorTelemetryPoint[],
+	typeof activeTypingSamples
+>();
+
 export function snapshotBrowserCursor() {
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
-	return [...activeCursorSamples, ...activeRecordingMarkers];
+	const samples = [...activeCursorSamples, ...activeRecordingMarkers];
+	if (activeTypingSamples.length) browserTypingSnapshots.set(samples, [...activeTypingSamples]);
+	return samples;
 }
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
-	await persistCursorSnapshot(videoPath, snapshot);
-	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+	const typing = pendingTypingSamples;
+	return trackTypingWrite(videoPath, save());
+	async function save() {
+		await writeCursorSnapshot(videoPath, snapshot);
+		if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+		await persistTypingSnapshot(videoPath, typing);
+		if (typing === pendingTypingSamples) setPendingTypingSamples([]);
+	}
 }
 export async function persistCursorSnapshot(
 	videoPath: string,
 	samples: readonly CursorTelemetryPoint[],
 ) {
+	const typing = browserTypingSnapshots.get(samples);
+	const write = writeCursorSnapshot(videoPath, samples);
+	if (!typing) return write;
+	return trackTypingWrite(
+		videoPath,
+		write.then(() => persistTypingSnapshot(videoPath, typing)),
+	);
+}
+async function writeCursorSnapshot(videoPath: string, samples: readonly CursorTelemetryPoint[]) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
 	if (samples.length > 0) {
 		await fs.writeFile(
@@ -484,6 +592,11 @@ export async function persistCursorSnapshot(
 }
 
 export function snapshotCursorTelemetryForPersistence() {
+	// A previous Windows recording may finish muxing during a browser capture.
+	// Only the stream-bound snapshot owns the browser's live samples. Leave
+	// any pending native snapshot intact for finalization or recovery.
+	if (isBrowserCursorCapture) return;
+	snapshotTypingTelemetryForPersistence();
 	if (activeCursorSamples.length === 0 && activeRecordingMarkers.length === 0) {
 		return;
 	}
@@ -539,4 +652,4 @@ export function startCursorSampling() {
 
 export { CURSOR_SAMPLE_INTERVAL_MS } from "../constants";
 // Re-export for consumers that use it from this module
-export { getTelemetryPathForVideo } from "../utils";
+export { getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";

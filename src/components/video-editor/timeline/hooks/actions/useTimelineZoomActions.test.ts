@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { getInitialLocale } from "@/i18n/locale";
+import { setActiveLocale } from "@/i18n/runtime";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
+import { timelineNotifications } from "../utils/timelineNotifications";
 import { useTimelineZoomActions } from "./useTimelineZoomActions";
 
 vi.mock("react", () => ({
@@ -86,4 +89,52 @@ describe("timeline zoom availability", () => {
 		actions.onApplyAutoZooms?.();
 		expect(params.onZoomSuggested).toHaveBeenCalledOnce();
 	});
+});
+
+it("distinguishes loading, failed and empty activity, and localizes the number of zooms", ({
+	onTestFinished,
+}) => {
+	onTestFinished(() => setActiveLocale(getInitialLocale()));
+	setActiveLocale("zh-CN");
+	vi.clearAllMocks();
+	setup({ typingTelemetry: "loading" }).actions.handleSuggestTypingZooms();
+	expect(timelineNotifications.info).toHaveBeenCalledExactlyOnceWith("正在加载输入活动…");
+	const retry = vi.fn();
+	const failed = setup({ typingTelemetry: { status: "failed", retry } });
+	failed.actions.handleSuggestTypingZooms();
+	expect(retry).toHaveBeenCalledOnce();
+	expect(failed.params.onZoomSuggested).not.toHaveBeenCalled();
+	expect(timelineNotifications.info).toHaveBeenLastCalledWith("无法加载输入活动。正在重试…");
+	expect(timelineNotifications.info).toHaveBeenCalledTimes(2);
+	setup({ typingTelemetry: [] }).actions.handleSuggestTypingZooms();
+	expect(timelineNotifications.info).toHaveBeenLastCalledWith(
+		"此录制没有输入活动记录",
+		expect.stringContaining("X11"),
+	);
+	const { actions, params } = setup({
+		typingTelemetry: [{ timeMs: 1000, cx: 0.5, cy: 0.5 }],
+	});
+	actions.handleSuggestTypingZooms();
+	expect(params.onZoomSuggested).toHaveBeenCalledOnce();
+	expect(timelineNotifications.success).toHaveBeenCalledExactlyOnceWith(
+		"已根据输入活动添加 1 个缩放区域",
+	);
+});
+
+it("reports when all recorded typing falls outside the retained clip", ({ onTestFinished }) => {
+	onTestFinished(() => setActiveLocale(getInitialLocale()));
+	setActiveLocale("en");
+	vi.clearAllMocks();
+	const { actions, params } = setup({
+		typingTelemetry: [{ timeMs: 1000, cx: 0.5, cy: 0.5 }],
+		regions: {
+			zoom: [],
+			clip: [{ id: "clip", startMs: 0, endMs: 2500, sourceStartMs: 3500, speed: 1 }],
+		},
+	});
+	actions.handleSuggestTypingZooms();
+	expect(params.onZoomSuggested).not.toHaveBeenCalled();
+	expect(timelineNotifications.info).toHaveBeenCalledExactlyOnceWith(
+		"No typing activity in the remaining footage",
+	);
 });

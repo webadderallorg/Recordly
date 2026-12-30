@@ -1,3 +1,4 @@
+import { applyCameraMove } from "@/components/video-editor/videoPlayback/camera3d";
 import { computeCameraTransform } from "@/components/video-editor/videoPlayback/cameraTransform";
 import {
 	computePaddedLayout,
@@ -105,6 +106,7 @@ export function updateAnimationState(
 		connectedZoomGapMs: context.config.connectedZoomGapMs,
 		connectedZoomDurationMs: context.config.connectedZoomDurationMs,
 		zoomClassicMode: context.config.zoomClassicMode,
+		zoom3DEnabled: context.config.zoom3DEnabled,
 		cursorTelemetry: context.config.cursorTelemetry,
 		cursorFollowCamera: context.cursorFollowCamera,
 		sourceCrop: context.config.cropRegion,
@@ -116,6 +118,7 @@ export function updateAnimationState(
 	const prevX = state.x;
 	const prevY = state.y;
 
+	applyCameraMove(context.cameraContainer, target, context.layoutCache.stageSize);
 	state.scale = target.scale;
 	state.focusX = target.focus.cx;
 	state.focusY = target.focus.cy;

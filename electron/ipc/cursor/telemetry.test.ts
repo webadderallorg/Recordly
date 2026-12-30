@@ -25,6 +25,7 @@ vi.mock("electron", () => ({
 }));
 
 vi.mock("../utils", () => ({
+	getTypingTelemetryPathForVideo: (path: string) => path + ".typing.json",
 	getTelemetryPathForVideo: vi.fn(() => "/tmp/recording.cursor.json"),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
@@ -37,6 +38,7 @@ vi.mock("../utils", () => ({
 
 import {
 	activeCursorSamples,
+	activeTypingSamples,
 	beginPortalPicker,
 	clearPortalPicker,
 	consumePortalPicker,
@@ -44,10 +46,12 @@ import {
 	portalMonitorActive,
 	reservePortalPicker,
 	setActiveCursorSamples,
+	setActiveTypingSamples,
 	setCursorCaptureStartTimeMs,
 	setIsCursorCaptureActive,
 	setLinuxCursorScreenPoint,
 	setPendingCursorSamples,
+	setPendingTypingSamples,
 	setSelectedSource,
 	setSelectedWindowBounds,
 	setWindowsNativeCaptureActive,
@@ -65,6 +69,7 @@ import {
 	normalizeCursorTelemetrySamples,
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
+	persistCursorSnapshot,
 	persistPendingCursorTelemetry,
 	pushCursorSample,
 	releaseWaylandButton,
@@ -75,6 +80,8 @@ import {
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
+import { normalizeTypingTelemetrySamples, pendingTypingWrite } from "./typing";
+import { createTypingActivityListener } from "./typingCapture";
 
 describe("Windows window cursor coordinates", () => {
 	const platform = process.platform;
@@ -400,6 +407,22 @@ describe("cursor telemetry pause clock", () => {
 		expect(getCursorCaptureElapsedMs(1_900)).toBe(550);
 	});
 
+	it("trims late typing samples at the same pause boundary as cursor events", () => {
+		setActiveTypingSamples(
+			[190, 200, 205].map((timeMs) => ({
+				timeMs,
+				cx: 0.5,
+				cy: 0.5,
+			})),
+		);
+		try {
+			pauseCursorCaptureAtBoundary(1200);
+			expect(activeTypingSamples.map((sample) => sample.timeMs)).toEqual([190, 200]);
+		} finally {
+			setActiveTypingSamples([]);
+		}
+	});
+
 	it("drops cursor samples captured after the renderer pause boundary", () => {
 		pushCursorSample(0.1, 0.1, 120, "move");
 		pushCursorSample(0.2, 0.2, 205, "move");
@@ -525,6 +548,202 @@ it("retains cursor visibility edges beyond the ordinary telemetry limit", () => 
 	expect(samples.slice(-3)).toMatchObject([hide, show, marker]);
 });
 
+it("rejects legacy per-key files and malformed activity buckets", () => {
+	const sample = { timeMs: 1000, cx: 0.2, cy: 0.3 };
+	expect(normalizeTypingTelemetrySamples({ version: 1, samples: [sample] })).toEqual([]);
+	for (const invalid of [
+		{ ...sample, keyClass: "space" },
+		{ ...sample, timeMs: 1123 },
+		{ ...sample, cx: 0.123 },
+	]) {
+		expect(normalizeTypingTelemetrySamples({ version: 2, samples: [invalid] })).toEqual([]);
+	}
+	expect(normalizeTypingTelemetrySamples({ version: 2, samples: [sample] })).toEqual([sample]);
+});
+it.each([
+	"browser",
+	"native",
+])("tracks the whole %s save before the typing file exists", async (mode) => {
+	const video = "/tmp/late.mp4";
+	let finish!: () => void;
+	writeFile.mockReset().mockReturnValueOnce(
+		new Promise<void>((resolve) => {
+			finish = resolve;
+		}),
+	);
+	const point = { cx: 0.1, cy: 0.3, timeMs: 1000 };
+	setActiveTypingSamples([point]);
+	setActiveCursorSamples([point]);
+	setPendingTypingSamples([point]);
+	setPendingCursorSamples([point]);
+	try {
+		const save =
+			mode === "browser"
+				? persistCursorSnapshot(video, snapshotBrowserCursor())
+				: persistPendingCursorTelemetry(video);
+		const pending = pendingTypingWrite(video);
+		expect(pending).toBeDefined();
+		finish();
+		await pending;
+		expect(writeFile.mock.calls[1][0]).toBe(video + ".typing.json");
+		await save;
+		expect(pendingTypingWrite(video)).toBeUndefined();
+	} finally {
+		finish();
+		setActiveTypingSamples([]);
+		setPendingTypingSamples([]);
+		setPendingCursorSamples([]);
+		clearActiveCursorTelemetry();
+	}
+});
+it("saves only one coarse burst per second even when the sealed browser stream has no cursor samples", async () => {
+	writeFile.mockReset();
+	clearActiveCursorTelemetry();
+	setActiveTypingSamples([]);
+	setSelectedSource({ id: "screen:1:0", name: "Screen" });
+	setCursorCaptureStartTimeMs(1000);
+	setIsCursorCaptureActive(true);
+	resetCursorCaptureClock();
+	const now = vi.spyOn(Date, "now").mockReturnValue(2456);
+	try {
+		const hit = createTypingActivityListener();
+		hit();
+		hit();
+		expect(activeTypingSamples).toEqual([]);
+		for (let i = 0; i < 500; i++) hit();
+		expect(activeTypingSamples).toHaveLength(1);
+		const sealed = snapshotBrowserCursor();
+		setActiveTypingSamples([]);
+		expect(sealed).toHaveLength(0);
+		await persistCursorSnapshot("/tmp/recording.mp4", sealed);
+		const saved = JSON.parse(writeFile.mock.calls[0][1]);
+		expect(saved).toEqual({
+			version: 2,
+			samples: [{ timeMs: 1000, cx: expect.any(Number), cy: expect.any(Number) }],
+		});
+	} finally {
+		now.mockRestore();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		setSelectedSource(null);
+		resetCursorCaptureClock();
+	}
+});
+
+it.each([
+	2200, 2350,
+])("rolls back only bursts confirmed after a same-second pause (threshold at %i)", (threshold) => {
+	clearActiveCursorTelemetry();
+	setActiveTypingSamples([]);
+	setSelectedSource({ id: "screen:1:0", name: "Screen" });
+	setCursorCaptureStartTimeMs(1000);
+	setIsCursorCaptureActive(true);
+	resetCursorCaptureClock();
+	const now = vi.spyOn(Date, "now").mockReturnValue(2100);
+	try {
+		const hit = createTypingActivityListener();
+		hit();
+		hit();
+		now.mockReturnValue(threshold);
+		hit();
+		expect(activeTypingSamples).toEqual([
+			{ timeMs: 1000, cx: expect.any(Number), cy: expect.any(Number) },
+		]);
+		now.mockReturnValue(2400);
+		pauseCursorCaptureAtBoundary(2250);
+		expect(activeTypingSamples).toHaveLength(threshold <= 2250 ? 1 : 0);
+		now.mockReturnValue(3100);
+		resumeCursorCapture(3000);
+		hit();
+		hit();
+		hit();
+		expect(activeTypingSamples).toMatchObject([{ timeMs: 1000 }]);
+	} finally {
+		now.mockRestore();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		setSelectedSource(null);
+		resetCursorCaptureClock();
+	}
+});
+it("recounts activity in a second rolled back by a late pause", () => {
+	clearActiveCursorTelemetry();
+	setActiveTypingSamples([]);
+	setSelectedSource({ id: "screen:1:0", name: "Screen" });
+	setCursorCaptureStartTimeMs(1000);
+	setIsCursorCaptureActive(true);
+	resetCursorCaptureClock();
+	const now = vi.spyOn(Date, "now").mockReturnValue(2050);
+	try {
+		const hit = createTypingActivityListener();
+		hit();
+		hit();
+		hit();
+		expect(activeTypingSamples).toHaveLength(1);
+		pauseCursorCaptureAtBoundary(1950);
+		expect(activeTypingSamples).toEqual([]);
+		now.mockReturnValue(3100);
+		resumeCursorCapture(3000);
+		hit();
+		hit();
+		expect(activeTypingSamples).toEqual([]);
+		hit();
+		expect(activeTypingSamples).toMatchObject([{ timeMs: 1000 }]);
+	} finally {
+		now.mockRestore();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		setSelectedSource(null);
+		resetCursorCaptureClock();
+	}
+});
+
+it.each([
+	true,
+	false,
+])("isolates a new browser stream from an older native mux (already saved: %s)", async (saved) => {
+	writeFile.mockReset();
+	setPendingCursorSamples([]);
+	setPendingTypingSamples([]);
+	clearActiveCursorTelemetry();
+	const native = { timeMs: 1000, cx: 0.2, cy: 0.3 };
+	const browser = { timeMs: 2000, cx: 0.8, cy: 0.7 };
+	try {
+		setIsCursorCaptureActive(true);
+		setActiveCursorSamples([native]);
+		setActiveTypingSamples([native]);
+		snapshotCursorTelemetryForPersistence();
+		if (saved) await persistPendingCursorTelemetry("/tmp/native.mp4");
+		writeFile.mockClear();
+
+		// Recovery can still have a pending snapshot, even if another stream is live.
+		setIsCursorCaptureActive(true, true);
+		setActiveCursorSamples([browser]);
+		setActiveTypingSamples([browser]);
+		snapshotCursorTelemetryForPersistence();
+		await persistPendingCursorTelemetry("/tmp/native.mp4");
+		expect(writeFile).toHaveBeenCalledTimes(saved ? 0 : 2);
+		for (const [, data] of writeFile.mock.calls)
+			expect(JSON.parse(data).samples).toEqual([native]);
+
+		writeFile.mockClear();
+		const sealed = snapshotBrowserCursor();
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		await persistCursorSnapshot("/tmp/browser.mp4", sealed);
+		expect(writeFile).toHaveBeenCalledTimes(2);
+		for (const [, data] of writeFile.mock.calls)
+			expect(JSON.parse(data).samples).toEqual([browser]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		setPendingCursorSamples([]);
+		setPendingTypingSamples([]);
+	}
+});
+
 it("retains only recognized commands during active unpaused recording", () => {
 	clearActiveCursorTelemetry();
 	resetCursorCaptureClock();
@@ -557,6 +776,32 @@ it("retains only recognized commands during active unpaused recording", () => {
 		]);
 	} finally {
 		setIsCursorCaptureActive(false);
+		clearActiveCursorTelemetry();
+		resetCursorCaptureClock();
+	}
+});
+
+it("keeps command labels out of coarse typing activity when both are enabled", async () => {
+	writeFile.mockReset();
+	clearActiveCursorTelemetry();
+	resetCursorCaptureClock();
+	setIsCursorCaptureActive(true, true);
+	setCursorCaptureStartTimeMs(Date.now() - 1000);
+	const point = { timeMs: 1000, cx: 0.3, cy: 0.6 };
+	setActiveTypingSamples([point]);
+	try {
+		captureShortcut("copy", "Ctrl");
+		const sealed = snapshotBrowserCursor();
+		setActiveTypingSamples([]);
+		clearActiveCursorTelemetry();
+		await persistCursorSnapshot("/tmp/combined.mp4", sealed);
+		expect(JSON.parse(writeFile.mock.calls[0][1]).samples).toMatchObject([
+			{ shortcut: { command: "copy", primary: "Ctrl" } },
+		]);
+		expect(JSON.parse(writeFile.mock.calls[1][1]).samples).toEqual([point]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		setActiveTypingSamples([]);
 		clearActiveCursorTelemetry();
 		resetCursorCaptureClock();
 	}

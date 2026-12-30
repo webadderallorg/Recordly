@@ -41,6 +41,7 @@ export function usePreviewMotionState(
 		| "zoomMotionBlurTuning"
 		| "zoomSmoothness"
 		| "zoomClassicMode"
+		| "zoom3DEnabled"
 	>,
 ) {
 	const {
@@ -77,6 +78,7 @@ export function usePreviewMotionState(
 		zoomMotionBlurTuning,
 		zoomSmoothness,
 		zoomClassicMode,
+		zoom3DEnabled,
 	} = input;
 
 	const cursorContainerRef = useRef<Container | null>(null);
@@ -156,6 +158,7 @@ export function usePreviewMotionState(
 	const zoomSmoothnessRef = useRef(zoomSmoothness);
 
 	const zoomClassicModeRef = useRef(zoomClassicMode);
+	const zoom3DEnabledRef = useRef(zoom3DEnabled);
 
 	const cursorFollowCameraRef = useRef<CursorFollowCameraState>(createCursorFollowCameraState());
 
@@ -202,6 +205,7 @@ export function usePreviewMotionState(
 		springYRef,
 		zoomSmoothnessRef,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		cursorFollowCameraRef,
 		cursorFollowCameraNeedsResetRef,
 		motionBlurStateRef,

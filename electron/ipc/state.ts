@@ -7,6 +7,7 @@ import type {
 	RecordingSessionData,
 	SelectedSource,
 	SystemCursorAsset,
+	TypingTelemetryPoint,
 	WindowBounds,
 } from "./types";
 
@@ -91,6 +92,7 @@ export let cursorCaptureAccumulatedPausedMs = 0;
 export let cursorCapturePauseStartedAtMs: number | null = null;
 export let activeCursorSamples: CursorTelemetryPoint[] = [];
 export let pendingCursorSamples: CursorTelemetryPoint[] = [];
+export let isBrowserCursorCapture = false;
 export let isCursorCaptureActive = false;
 export let interactionCaptureCleanup: (() => void) | null = null;
 export let hasLoggedInteractionHookFailure = false;
@@ -109,6 +111,12 @@ export let linuxCursorScreenPoint: LinuxCursorScreenPoint | null = null;
 export type TrackedWindowBounds = WindowBounds & { physicalOrigin?: Pick<WindowBounds, "x" | "y"> };
 export let selectedWindowBounds: TrackedWindowBounds | null = null;
 export let windowBoundsCaptureInterval: NodeJS.Timeout | null = null;
+
+// ── Typing telemetry (auto-zoom-on-typing) ────────────────────────────────────
+// Parallel to the cursor telemetry above and sharing its capture clock and
+// pause gates, so a paused recording records no keystrokes either.
+export let activeTypingSamples: TypingTelemetryPoint[] = [];
+export let pendingTypingSamples: TypingTelemetryPoint[] = [];
 
 // ── Native macOS window source cache ─────────────────────────────────────────
 export let cachedNativeMacWindowSources: import("./types").NativeMacWindowSource[] | null = null;
@@ -350,8 +358,15 @@ export function setActiveCursorSamples(v: CursorTelemetryPoint[]) {
 export function setPendingCursorSamples(v: CursorTelemetryPoint[]) {
 	pendingCursorSamples = v;
 }
-export function setIsCursorCaptureActive(v: boolean) {
+export function setIsCursorCaptureActive(v: boolean, browser = false) {
+	isBrowserCursorCapture = v && browser;
 	isCursorCaptureActive = v;
+}
+export function setActiveTypingSamples(v: TypingTelemetryPoint[]) {
+	activeTypingSamples = v;
+}
+export function setPendingTypingSamples(v: TypingTelemetryPoint[]) {
+	pendingTypingSamples = v;
 }
 export function setInteractionCaptureCleanup(v: (() => void) | null) {
 	interactionCaptureCleanup = v;

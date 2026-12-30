@@ -8,10 +8,13 @@ import {
 	sampleCursorPoint,
 	writeCursorTelemetry,
 } from "../../cursor/telemetry";
+import { pendingTypingWrite, readTypingActivity } from "../../cursor/typing";
+import { isAllowedLocalReadPath } from "../../project/manager";
 import { currentVideoPath } from "../../state";
 import { type CursorTelemetryPoint } from "../../types";
 import {
 	getTelemetryPathForVideo,
+	getTypingTelemetryPathForVideo,
 	normalizeVideoSourcePath,
 	parseJsonWithByteOrderMark,
 } from "../../utils";
@@ -65,6 +68,52 @@ export function registerCursorHandlers() {
 		resumeCursorCapture(normalizeRendererTimestampMs(resumedAtMs));
 		sampleCursorPoint();
 		return { success: true };
+	});
+
+	ipcMain.handle("get-typing-telemetry", async (event, videoPath?: unknown) => {
+		assertTrustedCursorCaller(event);
+		const resolved = resolveTargetVideoPath(videoPath);
+		if (!resolved.valid) {
+			return {
+				success: false,
+				message: "Invalid video path for typing telemetry",
+				error: "Invalid video path",
+				samples: [],
+			};
+		}
+
+		const targetVideoPath = resolved.path;
+		if (!targetVideoPath) {
+			return { success: true, samples: [] };
+		}
+
+		if (!isAllowedLocalReadPath(targetVideoPath))
+			return { success: false, error: "Recording is not approved", samples: [] };
+		try {
+			// Only derive a sibling of the approved recording. Never grant a generic
+			// read permission or follow an activity symlink outside a custom library.
+			const recording = await fs.realpath(targetVideoPath);
+			if (!isAllowedLocalReadPath(recording))
+				return { success: false, error: "Recording is not approved", samples: [] };
+			await (pendingTypingWrite(targetVideoPath) ?? pendingTypingWrite(recording));
+			const telemetryPath = getTypingTelemetryPathForVideo(recording);
+			if ((await fs.realpath(telemetryPath)) !== telemetryPath)
+				return { success: false, error: "Activity file is not approved", samples: [] };
+			const samples = await readTypingActivity(telemetryPath);
+			return { success: true, samples };
+		} catch (error) {
+			const nodeError = error as NodeJS.ErrnoException;
+			if (nodeError.code === "ENOENT") {
+				return { success: true, samples: [] };
+			}
+			console.error("Failed to load typing telemetry:", error);
+			return {
+				success: false,
+				message: "Failed to load typing telemetry",
+				error: String(error),
+				samples: [],
+			};
+		}
 	});
 
 	ipcMain.handle("get-cursor-telemetry", async (event, videoPath?: unknown) => {

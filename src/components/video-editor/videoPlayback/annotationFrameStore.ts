@@ -32,7 +32,11 @@ export function createAnnotationFrameStore() {
 				snapshot.clips === frame.clips &&
 				snapshot.transform.scale === frame.transform.scale &&
 				snapshot.transform.x === frame.transform.x &&
-				snapshot.transform.y === frame.transform.y
+				snapshot.transform.y === frame.transform.y &&
+				(snapshot.transform.tilt === frame.transform.tilt ||
+					snapshot.transform.tilt?.every(
+						(value, i) => value === frame.transform.tilt?.[i],
+					))
 			)
 				return;
 			snapshot = frame;

@@ -1,3 +1,4 @@
+import { mountCamera3D } from "@/components/video-editor/videoPlayback/camera3d";
 import { Application, Container } from "pixi.js";
 import { useEffect, useRef, useState } from "react";
 import { createVideoBlurFilters } from "@/lib/exporter/videoBlurFilters";
@@ -83,7 +84,7 @@ export function usePlaybackRenderer(input: usePlaybackRendererInput) {
 			// Camera container - this will be scaled/positioned for zoom
 			const cameraContainer = new Container();
 			cameraContainerRef.current = cameraContainer;
-			app.stage.addChild(cameraContainer);
+			mountCamera3D(app.stage, cameraContainer);
 
 			// Match the export scene graph so zoom motion blur is applied to the
 			// same layer in preview and export.

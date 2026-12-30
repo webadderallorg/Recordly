@@ -21,11 +21,13 @@ import { getSourceArea } from "../../sourceArea";
 import {
 	isCursorCaptureActive,
 	selectedSource,
+	setActiveTypingSamples,
 	setCursorCaptureStartTimeMs,
 	setIsCursorCaptureActive,
 	setLastLeftClick,
 	setLinuxCursorScreenPoint,
 	setPendingCursorSamples,
+	setPendingTypingSamples,
 	windowsNativeCaptureActive,
 } from "../../state";
 import { recordingFocus } from "../focus";
@@ -56,7 +58,9 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 			: undefined,
 	);
 	void startNativeCursorMonitor(shortcuts);
-	setIsCursorCaptureActive(true);
+	setIsCursorCaptureActive(true, browser);
+	setActiveTypingSamples([]);
+	if (!browser) setPendingTypingSamples([]);
 	clearActiveCursorTelemetry();
 	if (!browser) setPendingCursorSamples([]);
 	setCursorCaptureStartTimeMs(startedAtMs);
@@ -102,6 +106,7 @@ export function applyRecordingState(
 		setLinuxCursorScreenPoint(null);
 		resetCursorCaptureClock();
 		if (!browser) snapshotCursorTelemetryForPersistence();
+		setActiveTypingSamples([]);
 		clearActiveCursorTelemetry();
 	}
 

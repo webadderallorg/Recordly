@@ -1,9 +1,10 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
 import { Switch } from "@/components/ui/switch";
 import { CURSOR_MOTION_PRESETS } from "@/components/video-editor/cursorMotionPresets";
 import { DEFAULT_EDITOR_PREFERENCES } from "@/components/video-editor/editorPreferences";
-import type { ZoomDepth, ZoomMode } from "@/components/video-editor/types";
+import type { Camera3DPreset, ZoomDepth, ZoomMode } from "@/components/video-editor/types";
 import { SectionLabel } from "./SettingsSectionLabel";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import { useSettingsTranslations } from "./useSettingsTranslations";
@@ -24,6 +25,8 @@ export const zoomSettingsKeys = [
 	"selectedZoomId",
 	"selectedZoomMode",
 	"onZoomModeChange",
+	"selectedCameraMove",
+	"onCameraMoveChange",
 	"zoomInDurationMs",
 	"onZoomInDurationMsChange",
 	"zoomOutDurationMs",
@@ -32,7 +35,9 @@ export const zoomSettingsKeys = [
 	"onCameraSpringDampingMultiplierChange",
 	"onCameraSpringMassMultiplierChange",
 	"zoomClassicMode",
+	"zoom3DEnabled",
 	"onZoomClassicModeChange",
+	"onZoom3DEnabledChange",
 ] as const;
 type Props = Pick<ResolvedSettingsPanelProps, (typeof zoomSettingsKeys)[number]>;
 export function ZoomSettings(props: Props) {
@@ -43,6 +48,8 @@ export function ZoomSettings(props: Props) {
 		selectedZoomId,
 		selectedZoomMode,
 		onZoomModeChange,
+		selectedCameraMove,
+		onCameraMoveChange,
 		zoomInDurationMs,
 		onZoomInDurationMsChange,
 		zoomOutDurationMs,
@@ -51,7 +58,9 @@ export function ZoomSettings(props: Props) {
 		onCameraSpringDampingMultiplierChange,
 		onCameraSpringMassMultiplierChange,
 		zoomClassicMode,
+		zoom3DEnabled,
 		onZoomClassicModeChange,
+		onZoom3DEnabledChange,
 	} = props;
 	const { te, tSettings, t, formatNumber } = useSettingsTranslations();
 	const activePreset = Object.values(CURSOR_MOTION_PRESETS).find(
@@ -71,6 +80,7 @@ export function ZoomSettings(props: Props) {
 		onZoomInDurationMsChange?.(DEFAULT_EDITOR_PREFERENCES.zoomInDurationMs);
 		onZoomOutDurationMsChange?.(DEFAULT_EDITOR_PREFERENCES.zoomOutDurationMs);
 		onZoomClassicModeChange?.(false);
+		onZoom3DEnabledChange?.(true);
 	};
 
 	return (
@@ -114,8 +124,39 @@ export function ZoomSettings(props: Props) {
 							</ChoiceItem>
 						))}
 					</ChoiceGroup>
+					{zoom3DEnabled && (
+						<>
+							<SectionLabel>
+								{tSettings("effects.camera3d", "3D Camera Moves")}
+							</SectionLabel>
+							<ChoiceGroup
+								aria-label={tSettings("effects.camera3d", "3D Camera Moves")}
+								value={selectedCameraMove ?? "none"}
+								onValueChange={(value) =>
+									onCameraMoveChange?.(value as Camera3DPreset)
+								}
+								className="grid grid-cols-3 gap-2"
+							>
+								{(
+									[
+										"none",
+										"tilt-left",
+										"tilt-right",
+										"tilt-up",
+										"tilt-down",
+										"dolly",
+									] as const
+								).map((preset) => (
+									<ChoiceItem key={preset} value={preset}>
+										{tSettings("effects.cameraMove." + preset, preset)}
+									</ChoiceItem>
+								))}
+							</ChoiceGroup>
+						</>
+					)}
 				</>
 			)}
+			<TypingActivityPreference />
 			<div className="flex flex-col gap-3">
 				<SectionLabel>{tSettings("effects.motionPresetsTitle", "Presets")}</SectionLabel>
 				<ChoiceGroup
@@ -163,8 +204,89 @@ export function ZoomSettings(props: Props) {
 							onCheckedChange={(v) => onZoomClassicModeChange?.(v)}
 						/>
 					</div>
+					<div className="flex items-center justify-between py-2">
+						<span className="text-xs text-muted-foreground">
+							{tSettings("effects.camera3d", "3D Camera Moves")}
+						</span>
+						<Switch
+							aria-label={tSettings("effects.camera3d", "3D Camera Moves")}
+							checked={zoom3DEnabled}
+							onCheckedChange={(v) => onZoom3DEnabledChange?.(v)}
+						/>
+					</div>
 				</>
 			)}
 		</section>
+	);
+}
+
+function TypingActivityPreference() {
+	const { tSettings } = useSettingsTranslations();
+	const [enabled, setEnabled] = useState<boolean | null>(null);
+	const [saving, setSaving] = useState(false);
+	const [failed, setFailed] = useState(false);
+	useEffect(() => {
+		let live = true;
+		const api = window.electronAPI;
+		if (!api?.getRecordingPreferences) return;
+		void api
+			.getRecordingPreferences()
+			.then((prefs) => {
+				if (live && prefs.success && prefs.typingActivitySupported)
+					setEnabled(prefs.typingActivityEnabled === true);
+			})
+			.catch(() => {
+				if (live) setFailed(true);
+			});
+		return () => {
+			live = false;
+		};
+	}, []);
+	const label = tSettings("effects.typingActivity", "Typing activity for future recordings");
+	if (enabled === null && !failed) return null;
+	return (
+		<div className="flex flex-col gap-1">
+			{enabled !== null && (
+				<>
+					<div className="flex items-center justify-between gap-3">
+						<span className="text-xs text-muted-foreground">{label}</span>
+						<Switch
+							aria-label={label}
+							checked={enabled}
+							disabled={saving}
+							onCheckedChange={async (value) => {
+								setSaving(true);
+								setFailed(false);
+								try {
+									const result = await window.electronAPI.setRecordingPreferences(
+										{ typingActivityEnabled: value },
+									);
+									if (result.success) setEnabled(value);
+									else setFailed(true);
+								} catch {
+									setFailed(true);
+								} finally {
+									setSaving(false);
+								}
+							}}
+						/>
+					</div>
+					<p className="text-xs text-muted-foreground">
+						{tSettings(
+							"effects.typingPrivacy",
+							"Save active seconds and approximate pointer positions across apps for zoom suggestions. No keys are saved. Windows and Linux X11 only.",
+						)}
+					</p>
+				</>
+			)}
+			{failed && (
+				<p role="alert">
+					{tSettings(
+						"effects.typingError",
+						"Could not access the typing activity setting.",
+					)}
+				</p>
+			)}
+		</div>
 	);
 }

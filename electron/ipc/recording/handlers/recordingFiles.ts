@@ -83,7 +83,7 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 							}
 							const recoveredPath = await finishStream(item.path);
 							await rememberApprovedLocalReadPath(recoveredPath);
-							if (item.cursorSamples?.length)
+							if (item.cursorSamples)
 								await persistCursorSnapshot(recoveredPath, item.cursorSamples);
 						}),
 					).catch((error) =>

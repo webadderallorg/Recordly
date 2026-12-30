@@ -111,6 +111,7 @@ describe("crop controls", () => {
 it("maps zoom choices and restores all animation defaults", () => {
 	const callbacks = {
 		onZoomModeChange: vi.fn(),
+		onCameraMoveChange: vi.fn(),
 		onZoomDepthChange: vi.fn(),
 		onCameraSpringStiffnessMultiplierChange: vi.fn(),
 		onCameraSpringDampingMultiplierChange: vi.fn(),
@@ -124,6 +125,10 @@ it("maps zoom choices and restores all animation defaults", () => {
 	control(tree, ChoiceGroup, (p) => p["aria-label"] === "Zoom mode").onValueChange?.("manual");
 	control(tree, ChoiceGroup, (p) => p["aria-label"] === "Zoom level").onValueChange?.("6");
 	expect(callbacks.onZoomModeChange).toHaveBeenCalledWith("manual");
+	control(tree, ChoiceGroup, (p) => p["aria-label"] === "3D Camera Moves").onValueChange?.(
+		"tilt-left",
+	);
+	expect(callbacks.onCameraMoveChange).toHaveBeenCalledWith("tilt-left");
 	expect(callbacks.onZoomDepthChange).toHaveBeenCalledWith(6);
 	control(tree, Button, (p) => p.children === "Reset").onClick?.();
 	for (const property of [

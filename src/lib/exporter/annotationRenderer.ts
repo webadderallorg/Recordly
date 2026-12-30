@@ -15,11 +15,8 @@ export interface AnnotationRenderAssets {
 	imageCache: Map<string, HTMLImageElement>;
 }
 
-interface AnnotationSceneTransform {
-	scale: number;
-	x: number;
-	y: number;
-}
+type AnnotationSceneTransform =
+	import("@/components/video-editor/annotations/geometry").SceneTransform;
 
 interface AnnotationCoordinateRect {
 	sourceCrop?: CropRegion;
@@ -211,8 +208,10 @@ export async function renderAnnotations(
 		const { x, y, width, height } = rect;
 		const effectiveScaleFactor = scaleFactor * (sceneTransform?.scale ?? 1);
 
+		const tilt = annotation.type === "shortcut" ? undefined : sceneTransform?.tilt;
+		if (tilt || pose) ctx.save();
+		if (tilt) ctx.transform(...tilt);
 		if (pose) {
-			ctx.save();
 			ctx.globalAlpha *= pose.opacity;
 			ctx.translate(x + width / 2, y + height / 2);
 			ctx.rotate((pose.rotation * Math.PI) / 180);
@@ -276,8 +275,14 @@ export async function renderAnnotations(
 					const blurScale = coordinateRect
 						? (coordinateRect.width / BASE_PREVIEW_WIDTH) * (sceneTransform?.scale ?? 1)
 						: effectiveScaleFactor;
+					// The preview transforms its backdrop filter with the camera. The export
+					// filters in stage pixels, so include Pixi's uniform scale once. The first
+					// matrix column is the transformed unit X axis, including any skew angle.
+					const cameraScale = tilt ? Math.hypot(tilt[0], tilt[1]) : 1;
 					const blurStrength =
-						(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) * blurScale;
+						(annotation.blurIntensity ?? BLUR_ANNOTATION_STRENGTH) *
+						blurScale *
+						cameraScale;
 					const padding = Math.ceil(blurStrength * 2);
 
 					ctx.save();
@@ -289,13 +294,25 @@ export async function renderAnnotations(
 					// Cover the padded region with whole source pixels. During zooms its
 					// intersection with an edge can be less than one pixel; assigning that
 					// fractional size to a canvas would truncate it to zero.
-					const sx = Math.max(0, Math.floor(x - padding));
-					const sy = Math.max(0, Math.floor(y - padding));
-					const right = Math.min(Math.floor(canvasWidth), Math.ceil(x + width + padding));
-					const bottom = Math.min(
-						Math.floor(canvasHeight),
-						Math.ceil(y + height + padding),
-					);
+					// Clip in camera space but sample the already tilted framebuffer
+					// in stage space, so the blur never applies the tilt twice.
+					let left = x,
+						top = y,
+						maxX = x + width,
+						maxY = y + height;
+					if (tilt) {
+						const [a, b, c, d, e, f] = tilt;
+						const ox = a * x + c * y + e;
+						const oy = b * x + d * y + f;
+						left = ox + Math.min(0, a * width) + Math.min(0, c * height);
+						top = oy + Math.min(0, b * width) + Math.min(0, d * height);
+						maxX = ox + Math.max(0, a * width) + Math.max(0, c * height);
+						maxY = oy + Math.max(0, b * width) + Math.max(0, d * height);
+					}
+					const sx = Math.max(0, Math.floor(left - padding));
+					const sy = Math.max(0, Math.floor(top - padding));
+					const right = Math.min(Math.floor(canvasWidth), Math.ceil(maxX + padding));
+					const bottom = Math.min(Math.floor(canvasHeight), Math.ceil(maxY + padding));
 					const sw = right - sx;
 					const sh = bottom - sy;
 
@@ -309,7 +326,12 @@ export async function renderAnnotations(
 								bCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
 								ctx.filter = `blur(${blurStrength}px)`;
-								ctx.drawImage(buffer, sx, sy);
+								if (tilt) {
+									ctx.save();
+									ctx.resetTransform();
+									ctx.drawImage(buffer, sx, sy);
+									ctx.restore();
+								} else ctx.drawImage(buffer, sx, sy);
 
 								if (
 									annotation.blurColor &&
@@ -328,7 +350,7 @@ export async function renderAnnotations(
 				}
 			}
 		} finally {
-			if (pose) ctx.restore();
+			if (pose || tilt) ctx.restore();
 		}
 	}
 }

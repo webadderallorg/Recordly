@@ -241,7 +241,19 @@
 		"webcamPreviewFrame": "Cadre",
 		"webcamFrameStandard": "Standard",
 		"webcamFrameSoftBlur": "Flou doux",
-		"webcamFrameHide": "Masquer"
+		"webcamFrameHide": "Masquer",
+		"cameraMove": {
+			"none": "Aucun",
+			"tilt-left": "Gauche",
+			"tilt-right": "Droite",
+			"tilt-up": "Haut",
+			"tilt-down": "Bas",
+			"dolly": "Travelling"
+		},
+		"typingActivity": "Activité de frappe pour les prochains enregistrements",
+		"typingPrivacy": "Enregistre les secondes actives et la position approximative du pointeur dans toutes les applis pour suggérer des zooms. Aucune touche enregistrée. Windows et Linux X11 uniquement.",
+		"typingError": "Réglage de l’activité de frappe inaccessible.",
+		"camera3d": "Mouvements de caméra 3D"
 	},
 	"sections": {
 		"scene": "Scène",

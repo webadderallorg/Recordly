@@ -3,7 +3,20 @@ import { annotationRect } from "./scene";
 
 export type AnnotationBounds = Pick<AnnotationRegion, "position" | "size">;
 export type Rect = { x: number; y: number; width: number; height: number };
-export type SceneTransform = { scale: number; x: number; y: number };
+export type SceneTransform = {
+	scale: number;
+	x: number;
+	y: number;
+	tilt?: readonly [number, number, number, number, number, number];
+};
+
+/** Convert screen movement to camera space. Translation cancels for deltas. */
+function untilt(dx: number, dy: number, tilt: SceneTransform["tilt"]) {
+	if (!tilt) return { dx, dy };
+	const [a, b, c, d] = tilt;
+	const det = a * d - b * c;
+	return { dx: (d * dx - c * dy) / det, dy: (a * dy - b * dx) / det };
+}
 
 // Shortcuts are screen overlays. Shrink around their authored center as the
 // camera zooms, with a readability floor for deep zooms.
@@ -29,6 +42,7 @@ export function annotationGeometry(
 	pose = region.position,
 ) {
 	const shortcut = region.type === "shortcut";
+	const tilt = shortcut ? undefined : camera.tilt;
 	const zoom = Number.isFinite(camera.scale) && camera.scale > 0 ? camera.scale : 1;
 	const scale = shortcut ? 1 : zoom;
 	const resizeScale = shortcut ? shortcutScale(zoom) : 1;
@@ -47,12 +61,16 @@ export function annotationGeometry(
 				},
 		unitX,
 		unitY,
-		move(dx: number, dy: number) {
+		move(screenX: number, screenY: number) {
+			const { dx, dy } = untilt(screenX, screenY, tilt);
 			return { x: position.x + dx / unitX, y: position.y + dy / unitY };
 		},
 		resize(corner: string, delta: { width: number; height: number }): AnnotationBounds {
-			const width = Math.max(1, size.width + delta.width / (unitX * resizeScale));
-			const height = Math.max(1, size.height + delta.height / (unitY * resizeScale));
+			const signX = corner.endsWith("Left") ? -1 : 1;
+			const signY = corner.startsWith("top") ? -1 : 1;
+			const { dx, dy } = untilt(delta.width * signX, delta.height * signY, tilt);
+			const width = Math.max(1, size.width + (signX * dx) / (unitX * resizeScale));
+			const height = Math.max(1, size.height + (signY * dy) / (unitY * resizeScale));
 			return {
 				position: {
 					x:

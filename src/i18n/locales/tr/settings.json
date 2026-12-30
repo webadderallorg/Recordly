@@ -259,7 +259,19 @@
 		"webcamCustomPosition": "Özel konum",
 		"webcamHorizontal": "Yatay",
 		"webcamVertical": "Dikey",
-		"webcamMargin": "Kenar Payı"
+		"webcamMargin": "Kenar Payı",
+		"cameraMove": {
+			"none": "Yok",
+			"tilt-left": "Sol",
+			"tilt-right": "Sağ",
+			"tilt-up": "Yukarı",
+			"tilt-down": "Aşağı",
+			"dolly": "İleri"
+		},
+		"typingActivity": "Gelecek kayıtlar için yazma etkinliği",
+		"typingPrivacy": "Yakınlaştırma önerileri için tüm uygulamalardaki etkin saniyeleri ve yaklaşık imleç konumlarını kaydeder. Tuşlar kaydedilmez. Yalnızca Windows ve Linux X11.",
+		"typingError": "Yazma etkinliği ayarına erişilemedi.",
+		"camera3d": "3B kamera hareketleri"
 	},
 	"sections": {
 		"scene": "Sahne",

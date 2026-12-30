@@ -75,6 +75,18 @@
 		"connectedZoomDescription": "Regola lo scorrimento tra regioni di zoom consecutive quando la connessione è abilitata.",
 		"motionPresetsTitle": "Preset",
 		"motionPresetsZoomHint": "I preset di movimento dello zoom sono disponibili nelle Impostazioni.",
+		"cameraMove": {
+			"none": "Nessuno",
+			"tilt-left": "Sinistra",
+			"tilt-right": "Destra",
+			"tilt-up": "Su",
+			"tilt-down": "Giù",
+			"dolly": "Carrellata"
+		},
+		"typingActivity": "Attività di digitazione nelle prossime registrazioni",
+		"typingPrivacy": "Salva i secondi di attività e la posizione approssimativa del puntatore in tutte le app per suggerire zoom. I tasti non vengono salvati. Solo Windows e Linux X11.",
+		"typingError": "Impossibile accedere alle impostazioni di digitazione.",
+		"camera3d": "Movimenti camera 3D",
 		"animationPresets": "Preset di animazione",
 		"cursorMotionPresets": "Preset di movimento del cursore",
 		"motionPresets": {

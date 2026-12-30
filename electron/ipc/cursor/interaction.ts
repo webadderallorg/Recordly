@@ -10,7 +10,8 @@ import {
 } from "../../../src/shared/recordingShortcuts";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
 import { getPrebundledNativeHelperPath } from "../paths/binaries";
-import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
+import { hasX11Display, isLikelyLinuxWaylandSession } from "../register/sourceMapping";
+import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	hasLoggedInteractionHookFailure,
 	interactionCaptureCleanup,
@@ -45,6 +46,7 @@ import {
 	pushCursorSample,
 	releaseWaylandButton,
 } from "./telemetry";
+import { createTypingActivityListener } from "./typingCapture";
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -203,7 +205,7 @@ export function shouldStartGlobalInteractionHook(
 	env: NodeJS.ProcessEnv = process.env,
 ) {
 	if (platform === "linux") {
-		return !isLikelyLinuxWaylandSession(env) && Boolean(env.DISPLAY?.trim());
+		return hasX11Display(env);
 	}
 
 	// On macOS, uiohook can block forever while its native event tap starts
@@ -499,6 +501,17 @@ export async function startInteractionCapture(shortcuts = false) {
 			hook.on("keydown", onCommand.keydown);
 			hook.on("keyup", onCommand.keyup);
 		}
+		const onTypingActivity = createTypingActivityListener();
+		let closed = false;
+		// Attach only after explicit consent. A delayed preference read cannot
+		// subscribe after this recording has been stopped or replaced.
+		void recordingPreferencesStore
+			.read()
+			.then((prefs) => {
+				if (!closed && prefs.typingActivityEnabled === true)
+					hook.on("keydown", onTypingActivity);
+			})
+			.catch(() => console.warn("Typing activity is unavailable."));
 		hook.on("mousedown", onMouseDown);
 		hook.on("mouseup", onMouseUp);
 		if (process.platform === "linux") {
@@ -507,6 +520,7 @@ export async function startInteractionCapture(shortcuts = false) {
 
 		let stopLayout: (() => void) | undefined;
 		setInteractionCaptureCleanup(() => {
+			closed = true;
 			stopLayout?.();
 			try {
 				if (typeof hook.off === "function") {
@@ -516,6 +530,7 @@ export async function startInteractionCapture(shortcuts = false) {
 					}
 					hook.off("mousedown", onMouseDown);
 					hook.off("mouseup", onMouseUp);
+					hook.off("keydown", onTypingActivity);
 					if (process.platform === "linux") {
 						hook.off("mousemove", onMouseMove);
 					}
@@ -526,6 +541,7 @@ export async function startInteractionCapture(shortcuts = false) {
 					}
 					hook.removeListener("mousedown", onMouseDown);
 					hook.removeListener("mouseup", onMouseUp);
+					hook.removeListener("keydown", onTypingActivity);
 					if (process.platform === "linux") {
 						hook.removeListener("mousemove", onMouseMove);
 					}

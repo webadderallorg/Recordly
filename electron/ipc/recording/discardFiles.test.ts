@@ -49,6 +49,7 @@ it("removes a discarded take and its companion files, preserves other takes, and
 		const files = [
 			"recording-123.mp4",
 			"recording-123.mp4.cursor.json",
+			"recording-123.mp4.typing.json",
 			"recording-123.system.m4a",
 			"recording-123.mic.m4a",
 			"recording-123.system.wav",

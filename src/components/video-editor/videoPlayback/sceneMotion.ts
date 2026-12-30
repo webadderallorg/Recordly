@@ -1,6 +1,7 @@
 import { isCinematicZoomMotion } from "../cursorMotionPresets";
 import type { CropRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../types";
 import { ZOOM_DEPTH_SCALES } from "../types";
+import { type Camera3DState, resolveRegion3DState, ZERO_CAMERA_3D_STATE } from "./camera3d";
 import { DEFAULT_FOCUS } from "./constants";
 import {
 	type CursorFollowCameraState,
@@ -18,6 +19,13 @@ export type SceneZoomTarget = {
 	connected?: boolean;
 	cinematic?: boolean;
 	automatic?: boolean;
+	/**
+	 * The dominant region's 3D move, already resolved. Present on every target
+	 * so all three renderers (preview and both exporters) read the 3D state
+	 * from this one shared resolver rather than re-deriving it from the region
+	 * list — that is what keeps preview and export in agreement.
+	 */
+	move3d?: Camera3DState;
 };
 
 export type PreviewMotionMode = "spring" | "snap" | "preserve";
@@ -90,6 +98,7 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry,
 	cursorFollowCamera,
 	sourceCrop,
+	zoom3DEnabled = true,
 }: {
 	zoomRegions: ZoomRegion[];
 	timeMs: number;
@@ -103,7 +112,13 @@ export function resolveSceneZoomTarget({
 	cursorTelemetry?: CursorTelemetryPoint[];
 	cursorFollowCamera: CursorFollowCameraState;
 	sourceCrop?: CropRegion;
-}): SceneZoomTarget {
+	/**
+	 * Global 2D/3D switch. When false the 3D move is resolved out entirely, so
+	 * every region plays as a plain 2D zoom regardless of its own `move3d`.
+	 * Defaults to true so 3D is opt-out and existing 3D projects keep working.
+	 */
+	zoom3DEnabled?: boolean;
+}): SceneZoomTarget & { move3d: Camera3DState } {
 	const { region, strength, zoomingOut, blendedScale, transition, completedTransition } =
 		findDominantRegion(zoomRegions, timeMs, {
 			connectZooms,
@@ -118,10 +133,22 @@ export function resolveSceneZoomTarget({
 		// A later zoom-in must not inherit the previous zoom-out's frozen focus.
 		resetCursorFollowCamera(cursorFollowCamera);
 		connectedCameras.delete(cursorFollowCamera);
-		return { scale: 1, focus: DEFAULT_FOCUS, progress: 0 };
+		return { scale: 1, focus: DEFAULT_FOCUS, progress: 0, move3d: ZERO_CAMERA_3D_STATE };
 	}
 
+	let move3d = zoom3DEnabled ? resolveRegion3DState(region.move3d) : ZERO_CAMERA_3D_STATE;
+	if (transition && zoom3DEnabled) {
+		const start = resolveRegion3DState(transition.startMove);
+		const blend = (from: number, to: number) => from + (to - from) * transition.progress;
+		move3d = {
+			rotateX: blend(start.rotateX, move3d.rotateX),
+			rotateY: blend(start.rotateY, move3d.rotateY),
+			dolly: blend(start.dolly, move3d.dolly),
+			perspective: blend(start.perspective, move3d.perspective),
+		};
+	}
 	const weight = {
+		move3d,
 		...(isCinematicZoomMotion({ zoomInDurationMs, zoomOutDurationMs })
 			? { cinematic: true }
 			: {}),

@@ -156,6 +156,13 @@ export interface CursorTelemetryPoint {
 	cursorType?: CursorVisualType;
 }
 
+/** One second containing a typing burst and its approximate pointer location. */
+export interface TypingTelemetryPoint {
+	timeMs: number;
+	cx: number;
+	cy: number;
+}
+
 export type NativeMacWindowSource = {
 	id: string;
 	name: string;

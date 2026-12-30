@@ -7,6 +7,7 @@ import {
 } from "../../appSettingsStore";
 import { createCountdownController } from "../../countdownController";
 import { hideCursor } from "../../cursorHider";
+import { isTrustedRenderer } from "../../trustedRenderer";
 import { applyWindowControl } from "../../windowControls";
 import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
 import { recordingFocus } from "../recording/focus";
@@ -21,6 +22,8 @@ import {
 	setCountdownRemaining,
 } from "../state";
 import { parseJsonWithByteOrderMark } from "../utils";
+
+import { hasX11Display } from "./sourceMapping";
 
 const BROWSER_MICROPHONE_PROFILE_ENV = "RECORDLY_BROWSER_MIC_PROFILE";
 const DEFAULT_BROWSER_MICROPHONE_PROFILE = "no-agc";
@@ -180,6 +183,10 @@ export function registerSettingsHandlers() {
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
 				// Shown by default; only an explicit "hide" is remembered as hidden.
 				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
+				typingActivitySupported:
+					process.platform === "win32" ||
+					(process.platform === "linux" && hasX11Display(process.env)),
+				typingActivityEnabled: parsed.typingActivityEnabled === true,
 			};
 		} catch {
 			return {
@@ -198,7 +205,9 @@ export function registerSettingsHandlers() {
 		return getBrowserMicrophoneProfileFromEnv();
 	});
 
-	ipcMain.handle("set-recording-preferences", async (_, prefs: RecordingPreferencesPatch) => {
+	ipcMain.handle("set-recording-preferences", async (event, prefs: RecordingPreferencesPatch) => {
+		if (prefs?.typingActivityEnabled === true && !isTrustedRenderer(event))
+			return { success: false, error: "Untrusted recording caller" };
 		try {
 			await recordingPreferencesStore.update(prefs);
 			return { success: true };

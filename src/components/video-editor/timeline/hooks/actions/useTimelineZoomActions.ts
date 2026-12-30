@@ -1,8 +1,19 @@
 import type { Span } from "dnd-timeline";
 import { useCallback, useMemo } from "react";
-import type { ClipRegion, CursorTelemetryPoint, ZoomFocus, ZoomRegion } from "../../../types";
+import { translate } from "@/i18n/runtime";
+import type {
+	ClipRegion,
+	CursorTelemetryPoint,
+	TypingTelemetry,
+	ZoomFocus,
+	ZoomRegion,
+} from "../../../types";
 import { DEFAULT_ZOOM_BLOCK_DURATION_MS } from "../../core/constants";
 import type { ZoomPresentationOptions } from "../../core/zoomPresentation";
+import {
+	buildTypingZoomSuggestions,
+	resolveTypingZoomDepth,
+} from "../../typingZoomSuggestionUtils";
 import { buildInteractionZoomSuggestions } from "../../zoomSuggestionUtils";
 import { timelineNotifications } from "../utils/timelineNotifications";
 
@@ -18,8 +29,14 @@ interface UseTimelineZoomActionsParams {
 	};
 	cursorTelemetry: CursorTelemetryPoint[];
 	zoomPresentationOptions?: ZoomPresentationOptions;
+	typingTelemetry?: TypingTelemetry;
 	onZoomAdded: (span: Span) => void;
-	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
+	onZoomSuggested?: (
+		span: Span,
+		focus: ZoomFocus,
+		mode?: ZoomRegion["mode"],
+		depth?: ZoomRegion["depth"],
+	) => void;
 }
 
 export function useTimelineZoomActions({
@@ -27,6 +44,7 @@ export function useTimelineZoomActions({
 	regions,
 	cursorTelemetry,
 	zoomPresentationOptions,
+	typingTelemetry = [],
 	onZoomAdded,
 	onZoomSuggested,
 }: UseTimelineZoomActionsParams) {
@@ -199,6 +217,60 @@ export function useTimelineZoomActions({
 		zoomRegions,
 	]);
 
+	const handleSuggestTypingZooms = useCallback(() => {
+		if (!videoDuration || !totalMs) return;
+		if (!onZoomSuggested) {
+			timelineNotifications.error(translate("timeline.zoom.suggestHandlerUnavailable"));
+			return;
+		}
+		if (typingTelemetry === "loading") {
+			timelineNotifications.info(translate("timeline.zoom.typingLoading"));
+			return;
+		}
+		if (!Array.isArray(typingTelemetry)) {
+			typingTelemetry.retry();
+			timelineNotifications.info(translate("timeline.zoom.typingFailed"));
+			return;
+		}
+		if (typingTelemetry.length === 0) {
+			timelineNotifications.info(
+				translate("timeline.zoom.typingEmpty"),
+				translate("timeline.zoom.typingHint"),
+			);
+			return;
+		}
+		const result = buildTypingZoomSuggestions({
+			typingTelemetry,
+			clipRegions,
+			totalMs,
+			reservedSpans: zoomRegions
+				.map((region) => ({ start: region.startMs, end: region.endMs }))
+				.sort((a, b) => a.start - b.start),
+		});
+
+		if (result.status === "no-telemetry") {
+			timelineNotifications.info(translate("timeline.zoom.typingNoneRemaining"));
+			return;
+		}
+		if (result.status !== "ok" || result.suggestions.length === 0) {
+			timelineNotifications.info(translate("timeline.zoom.typingNoSlots"));
+			return;
+		}
+
+		for (const suggestion of result.suggestions) {
+			onZoomSuggested(
+				{ start: suggestion.start, end: suggestion.end },
+				suggestion.focus,
+				"auto",
+				resolveTypingZoomDepth(suggestion.activeSeconds),
+			);
+		}
+
+		timelineNotifications.success(
+			translate("timeline.zoom.typingAdded", undefined, { count: result.suggestions.length }),
+		);
+	}, [videoDuration, totalMs, onZoomSuggested, typingTelemetry, clipRegions, zoomRegions]);
+
 	return {
 		defaultRegionDurationMs,
 		canPlaceZoomAtMs,
@@ -208,5 +280,6 @@ export function useTimelineZoomActions({
 		onApplyAutoZooms: emptyTrackSuggestions?.suggestions.length
 			? handleSuggestZooms
 			: undefined,
+		handleSuggestTypingZooms,
 	};
 }

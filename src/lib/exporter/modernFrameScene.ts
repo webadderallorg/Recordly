@@ -1,3 +1,4 @@
+import { mountCamera3D } from "@/components/video-editor/videoPlayback/camera3d";
 import {
 	Application,
 	Container,
@@ -134,7 +135,7 @@ export class FrameScene {
 		this.webcamContainer = new Container();
 
 		this.app.stage.addChild(this.backgroundContainer);
-		this.app.stage.addChild(this.cameraContainer);
+		mountCamera3D(this.app.stage, this.cameraContainer);
 		this.app.stage.addChild(this.overlayContainer);
 
 		this.context.shadows.videoShadowLayers = this.context.shadows.createShadowLayers(

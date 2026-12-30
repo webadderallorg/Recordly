@@ -56,7 +56,9 @@ export type usePlaybackOptionEffectsInput = Pick<
 	| "zoomMotionBlurTuningRef"
 	| "zoomMotionBlurTuning"
 	| "zoomClassicModeRef"
+	| "zoom3DEnabledRef"
 	| "zoomClassicMode"
+	| "zoom3DEnabled"
 	| "cursorMotionBlurRef"
 	| "cursorMotionBlur"
 	| "cursorClickEffectRef"
@@ -134,7 +136,9 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		zoomMotionBlurTuningRef,
 		zoomMotionBlurTuning,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		zoomClassicMode,
+		zoom3DEnabled,
 		cursorMotionBlurRef,
 		cursorMotionBlur,
 		cursorClickEffectRef,
@@ -314,6 +318,11 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		zoomClassicModeRef.current = zoomClassicMode;
 		requestPausedFrameRefresh();
 	}, [zoomClassicMode, requestPausedFrameRefresh, zoomClassicModeRef]);
+
+	useEffect(() => {
+		zoom3DEnabledRef.current = zoom3DEnabled;
+		requestPausedFrameRefresh();
+	}, [zoom3DEnabled, requestPausedFrameRefresh, zoom3DEnabledRef]);
 
 	useEffect(() => {
 		cursorMotionBlurRef.current = cursorMotionBlur;

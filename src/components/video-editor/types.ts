@@ -9,6 +9,31 @@ export interface ZoomFocus {
 
 export type ZoomMode = "auto" | "manual";
 
+/**
+ * 3D camera move applied to a zoom region.
+ *
+ * Optional so every region written before this feature still loads and renders
+ * exactly as it did — the project loader whitelists known fields, so an absent
+ * `move3d` means "flat zoom", not "unknown move".
+ *
+ * The union is declared here rather than imported from `camera3d.ts` so the
+ * persisted project shape does not depend on a PixiJS module: the type has to
+ * stay readable by the persistence and exporter code that never touches Pixi.
+ */
+export type Camera3DPreset =
+	| "tilt-left"
+	| "tilt-right"
+	| "tilt-up"
+	| "tilt-down"
+	| "dolly"
+	| "none";
+
+export interface ZoomRegion3D {
+	preset: Camera3DPreset;
+	/** Multiplies the preset's tilt, 0..1. Lets a region reuse a preset softly. */
+	intensity?: number;
+}
+
 export interface ZoomRegion {
 	id: string;
 	startMs: number;
@@ -18,6 +43,8 @@ export interface ZoomRegion {
 	/** Telemetry targets use source coordinates; editor-picked targets use the cropped viewport. */
 	focusSpace?: "source" | "viewport";
 	mode?: ZoomMode;
+	/** 3D tilt/dolly for this region. Absent or "none" = flat 2D zoom. */
+	move3d?: ZoomRegion3D;
 }
 
 export interface CursorTelemetryPoint {
@@ -38,6 +65,14 @@ export interface CursorTelemetryPoint {
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;
 }
+
+export type TypingTelemetryPoint = import("../../../electron/ipc/types").TypingTelemetryPoint;
+
+/** An empty array is a successful read with no recorded activity. */
+export type TypingTelemetry =
+	| "loading"
+	| { status: "failed"; retry: () => void }
+	| TypingTelemetryPoint[];
 
 export interface CursorVisualSettings {
 	size: number;

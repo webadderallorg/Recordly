@@ -28,6 +28,7 @@ type ConnectedRegionPair = {
 };
 
 type ConnectedPanTransition = {
+	startMove?: ZoomRegion["move3d"];
 	key: string;
 	progress: number;
 	startFocus: ZoomFocus;
@@ -305,6 +306,7 @@ function getConnectedRegionTransition(
 				blendedScale: scale,
 				transition: {
 					key: connectionKey(pair),
+					startMove: pair.currentRegion.move3d,
 					progress,
 					startFocus,
 					endFocus,

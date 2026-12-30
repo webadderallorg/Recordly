@@ -12,6 +12,10 @@ export function isLikelyLinuxWaylandSession(env: NodeJS.ProcessEnv) {
 	return Boolean(env.WAYLAND_DISPLAY);
 }
 
+export function hasX11Display(env: NodeJS.ProcessEnv) {
+	return !isLikelyLinuxWaylandSession(env) && Boolean(env.DISPLAY?.trim());
+}
+
 export function getScreenSourceIdForDisplay({
 	displayId,
 	env = process.env,

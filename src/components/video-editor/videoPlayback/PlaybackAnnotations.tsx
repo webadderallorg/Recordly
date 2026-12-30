@@ -120,76 +120,93 @@ export function PlaybackAnnotations({
 		onAnnotationDelete,
 	]);
 
+	// Shortcuts stay in screen space. Give each layer its own transform so
+	// ordinary annotations can tilt without changing their order around shortcuts.
+	const { tilt } = annotationFrame.transform;
 	return layers.map(({ base, annotation, pose, areaIndex }) => (
-		<AnnotationOverlay
+		<div
 			key={areaIndex === undefined ? annotation.id : `${annotation.id}:area:${areaIndex}`}
-			annotation={annotation}
-			pose={pose}
-			isSelected={annotation.id === selectedAnnotationId}
-			containerWidth={annotationRecordingRect.width || overlayRef.current?.clientWidth || 800}
-			containerHeight={
-				annotationRecordingRect.height || overlayRef.current?.clientHeight || 600
-			}
-			recordingRect={
-				annotation.type === "shortcut" && overlayRef.current
-					? {
-							x: 0,
-							y: 0,
-							width: overlayRef.current.clientWidth,
-							height: overlayRef.current.clientHeight,
-						}
-					: {
-							x: annotationRecordingRect.x,
-							y: annotationRecordingRect.y,
-							width:
-								annotationRecordingRect.width ||
-								overlayRef.current?.clientWidth ||
-								800,
-							height:
-								annotationRecordingRect.height ||
-								overlayRef.current?.clientHeight ||
-								600,
-						}
-			}
-			sceneTransform={annotationFrame.transform}
-			onPositionChange={(id, position) => {
-				const bounds = authoredBounds(
-					base,
-					annotation,
-					{ position, size: annotation.size },
-					crop,
-				);
-				if (areaIndex === undefined) onAnnotationPositionChange?.(id, bounds.position);
-				else onAnnotationBoundsChange?.(id, bounds, areaIndex);
+			className="absolute inset-0"
+			style={{
+				zIndex: annotation.zIndex + (annotation.id === selectedAnnotationId ? 1000 : 0),
+				transformOrigin: "0 0",
+				transform:
+					tilt && annotation.type !== "shortcut"
+						? `matrix(${tilt.join(",")})`
+						: undefined,
 			}}
-			onSizeChange={(id, size) => {
-				const bounds = authoredBounds(
-					base,
-					annotation,
-					{ position: annotation.position, size },
-					crop,
-				);
-				if (areaIndex === undefined) onAnnotationSizeChange?.(id, bounds.size);
-				else onAnnotationBoundsChange?.(id, bounds, areaIndex);
-			}}
-			onBoundsChange={
-				onAnnotationBoundsChange &&
-				((id, bounds) =>
-					onAnnotationBoundsChange(
-						id,
-						authoredBounds(base, annotation, bounds, crop),
-						areaIndex,
-					))
-			}
-			onClick={(id) => {
-				setPickedArea(areaIndex === undefined ? undefined : { id, index: areaIndex });
-				onSelectAnnotation?.(id);
-			}}
-			onContentChange={onAnnotationContentChange}
-			onDelete={onAnnotationDelete}
-			onTextEditStart={() => clipPlaybackRef.current?.pause()}
-			zIndex={annotation.zIndex}
-			isSelectedBoost={annotation.id === selectedAnnotationId}
-		/>
+		>
+			<AnnotationOverlay
+				annotation={annotation}
+				pose={pose}
+				isSelected={annotation.id === selectedAnnotationId}
+				containerWidth={
+					annotationRecordingRect.width || overlayRef.current?.clientWidth || 800
+				}
+				containerHeight={
+					annotationRecordingRect.height || overlayRef.current?.clientHeight || 600
+				}
+				recordingRect={
+					annotation.type === "shortcut" && overlayRef.current
+						? {
+								x: 0,
+								y: 0,
+								width: overlayRef.current.clientWidth,
+								height: overlayRef.current.clientHeight,
+							}
+						: {
+								x: annotationRecordingRect.x,
+								y: annotationRecordingRect.y,
+								width:
+									annotationRecordingRect.width ||
+									overlayRef.current?.clientWidth ||
+									800,
+								height:
+									annotationRecordingRect.height ||
+									overlayRef.current?.clientHeight ||
+									600,
+							}
+				}
+				sceneTransform={annotationFrame.transform}
+				onPositionChange={(id, position) => {
+					const bounds = authoredBounds(
+						base,
+						annotation,
+						{ position, size: annotation.size },
+						crop,
+					);
+					if (areaIndex === undefined) onAnnotationPositionChange?.(id, bounds.position);
+					else onAnnotationBoundsChange?.(id, bounds, areaIndex);
+				}}
+				onSizeChange={(id, size) => {
+					const bounds = authoredBounds(
+						base,
+						annotation,
+						{ position: annotation.position, size },
+						crop,
+					);
+					if (areaIndex === undefined) onAnnotationSizeChange?.(id, bounds.size);
+					else onAnnotationBoundsChange?.(id, bounds, areaIndex);
+				}}
+				onBoundsChange={
+					onAnnotationBoundsChange &&
+					((id, bounds) =>
+						onAnnotationBoundsChange(
+							id,
+							authoredBounds(base, annotation, bounds, crop),
+							areaIndex,
+						))
+				}
+				onClick={(id) => {
+					setPickedArea(areaIndex === undefined ? undefined : { id, index: areaIndex });
+					onSelectAnnotation?.(id);
+				}}
+				onContentChange={onAnnotationContentChange}
+				onDelete={onAnnotationDelete}
+				onTextEditStart={() => clipPlaybackRef.current?.pause()}
+				zIndex={annotation.zIndex}
+				isSelectedBoost={annotation.id === selectedAnnotationId}
+			/>
+		</div>
 	));
 }

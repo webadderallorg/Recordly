@@ -241,7 +241,19 @@
 		"webcamPreviewFrame": "Frame",
 		"webcamFrameStandard": "Standaard",
 		"webcamFrameSoftBlur": "Zachte vervaging",
-		"webcamFrameHide": "Verbergen"
+		"webcamFrameHide": "Verbergen",
+		"cameraMove": {
+			"none": "Geen",
+			"tilt-left": "Links",
+			"tilt-right": "Rechts",
+			"tilt-up": "Omhoog",
+			"tilt-down": "Omlaag",
+			"dolly": "Dolly"
+		},
+		"typingActivity": "Typactiviteit voor toekomstige opnamen",
+		"typingPrivacy": "Bewaar actieve seconden en de geschatte aanwijzerpositie in alle apps voor zoomsuggesties. Toetsen worden niet opgeslagen. Alleen Windows en Linux X11.",
+		"typingError": "De instelling voor typactiviteit is niet beschikbaar.",
+		"camera3d": "3D-camerabewegingen"
 	},
 	"sections": {
 		"scene": "Scène",

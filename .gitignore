@@ -96,3 +96,10 @@ tests/ui/hero-capture.config.ts
 
 # The standalone marketing site has its own dependencies and checks.
 /landing/
+
+# Render-verification output frames (regenerate: node scripts/verify-camera-render.mjs)
+verification/*.png
+verification/manifest.json
+
+# Locally downloaded build artifacts (190MB installer) - not for git
+dist-download/

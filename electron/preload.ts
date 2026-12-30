@@ -793,6 +793,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getCursorTelemetry: (videoPath?: string) => {
 		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
 	},
+	getTypingTelemetry: (videoPath?: string) => {
+		return ipcRenderer.invoke("get-typing-telemetry", videoPath);
+	},
 	setCursorTelemetry: (videoPath: string | undefined, samples: CursorTelemetryPoint[]) => {
 		return ipcRenderer.invoke("set-cursor-telemetry", videoPath, samples);
 	},
@@ -1481,6 +1484,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		webcamEnabled?: boolean;
 		webcamDeviceId?: string;
 		floatingWebcamPreviewVisible?: boolean;
+		typingActivityEnabled?: boolean;
 	}) => invokeWithDiagnostics("set-recording-preferences", prefs),
 	getCountdownDelay: () => ipcRenderer.invoke("get-countdown-delay"),
 	setCountdownDelay: (delay: number) => ipcRenderer.invoke("set-countdown-delay", delay),

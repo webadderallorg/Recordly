@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ZoomRegion } from "../types";
+import { computeCamera3DTransform, ZERO_CAMERA_3D_STATE } from "./camera3d";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { projectCursorPositionToViewport } from "./cursorViewport";
 import { getZoomFocusSpace } from "./focusUtils";
@@ -126,7 +127,14 @@ describe("resolveSceneZoomTarget", () => {
 				timeMs: 1000,
 				cursorFollowCamera: createCursorFollowCameraState(),
 			}),
-		).toEqual({ scale: 1, focus: { cx: 0.5, cy: 0.5 }, progress: 0 });
+		).toEqual({
+			scale: 1,
+			focus: { cx: 0.5, cy: 0.5 },
+			progress: 0,
+			// Every target carries a resolved 3D move so the renderers never have
+			// to re-derive it; with no region active it is the zero state.
+			move3d: ZERO_CAMERA_3D_STATE,
+		});
 	});
 
 	it("resolves the same manual target for every rendering backend", () => {
@@ -141,6 +149,85 @@ describe("resolveSceneZoomTarget", () => {
 		expect(target.focus.cx).toBeCloseTo(2 / 3);
 		expect(target.focus.cy).toBeCloseTo(1 / 3);
 		expect(target.progress).toBe(1);
+	});
+
+	it("resolves no 3D move for a region that has none", () => {
+		const target = resolveSceneZoomTarget({
+			zoomRegions: [region],
+			timeMs: 2000,
+			cursorFollowCamera: createCursorFollowCameraState(),
+		});
+
+		expect(target.move3d).toEqual(ZERO_CAMERA_3D_STATE);
+	});
+
+	it("threads a region's 3D move through the shared resolver", () => {
+		const target = resolveSceneZoomTarget({
+			zoomRegions: [{ ...region, move3d: { preset: "tilt-right", intensity: 1 } }],
+			timeMs: 2000,
+			cursorFollowCamera: createCursorFollowCameraState(),
+		});
+
+		// This is the field all three renderers read, so a non-zero value here is
+		// what guarantees the exporters tilt exactly as the preview does.
+		expect(target.move3d.rotateY).toBeGreaterThan(0);
+	});
+
+	it("returns no 3D move once the region has ended", () => {
+		const target = resolveSceneZoomTarget({
+			zoomRegions: [{ ...region, move3d: { preset: "tilt-right" } }],
+			timeMs: 9000,
+			cursorFollowCamera: createCursorFollowCameraState(),
+		});
+
+		expect(target.move3d).toEqual(ZERO_CAMERA_3D_STATE);
+	});
+
+	/**
+	 * The 2D/3D switch must strip the move at this single shared resolver, not
+	 * in each renderer. Preview and both exporters read this one field, so
+	 * gating here is what guarantees they cannot disagree.
+	 */
+	describe("zoom3DEnabled switch", () => {
+		const tilted = [{ ...region, move3d: { preset: "tilt-right" as const, intensity: 1 } }];
+
+		it("keeps the 3D move by default", () => {
+			const target = resolveSceneZoomTarget({
+				zoomRegions: tilted,
+				timeMs: 2000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			});
+			expect(target.move3d.rotateY).toBeGreaterThan(0);
+		});
+
+		it("resolves the move out entirely when disabled", () => {
+			const target = resolveSceneZoomTarget({
+				zoomRegions: tilted,
+				timeMs: 2000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+				zoom3DEnabled: false,
+			});
+			expect(target.move3d.rotateY).toBe(0);
+			expect(target.move3d.rotateX).toBe(0);
+			expect(target.move3d.perspective).toBe(0);
+		});
+
+		it("leaves the 2D zoom completely untouched when disabled", () => {
+			const with3D = resolveSceneZoomTarget({
+				zoomRegions: tilted,
+				timeMs: 2000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			});
+			const without3D = resolveSceneZoomTarget({
+				zoomRegions: tilted,
+				timeMs: 2000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+				zoom3DEnabled: false,
+			});
+			expect(without3D.scale).toBe(with3D.scale);
+			expect(without3D.progress).toBe(with3D.progress);
+			expect(without3D.focus).toEqual(with3D.focus);
+		});
 	});
 });
 
@@ -222,4 +309,53 @@ describe("preview seek completion", () => {
 		expect(shouldComposePreviewFrame({ ...pending, isSeeking: true })).toBe(false);
 		expect(shouldComposePreviewFrame({ ...pending, isSeeking: false })).toBe(true);
 	});
+});
+
+it("blends opposite tilts through a connected zoom", () => {
+	const at = (timeMs: number) =>
+		resolveSceneZoomTarget({
+			zoomRegions: [
+				{ ...region, move3d: { preset: "tilt-left", intensity: 1 } },
+				{
+					...region,
+					id: "second",
+					startMs: 4000,
+					endMs: 8000,
+					move3d: { preset: "tilt-right", intensity: 1 },
+				},
+			],
+			timeMs,
+			connectZooms: true,
+			connectedZoomDurationMs: 1000,
+			cursorFollowCamera: createCursorFollowCameraState(),
+		}).move3d.rotateY;
+	expect(at(3000)).toBe(-8);
+	expect(at(3500)).toBeGreaterThan(-8);
+	expect(at(3500)).toBeLessThan(8);
+	expect(at(4000)).toBe(8);
+});
+
+it("keeps a connected tilt and dolly continuous at the cut", () => {
+	const scale = (timeMs: number) =>
+		computeCamera3DTransform(
+			resolveSceneZoomTarget({
+				zoomRegions: [
+					{ ...region, move3d: { preset: "tilt-right" } },
+					{
+						...region,
+						id: "second",
+						startMs: 4000,
+						endMs: 8000,
+						move3d: { preset: "dolly" },
+					},
+				],
+				timeMs,
+				connectZooms: true,
+				connectedZoomDurationMs: 1000,
+				cursorFollowCamera: createCursorFollowCameraState(),
+			}).move3d,
+			{ width: 1920, height: 1080 },
+		).scale;
+	expect(scale(4000)).toBeGreaterThan(1);
+	expect(scale(3983.33)).toBeCloseTo(scale(4000), 2);
 });

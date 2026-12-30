@@ -41,6 +41,7 @@ import type {
 	CursorTelemetryPoint,
 	SpeedRegion,
 	TrimRegion,
+	TypingTelemetry,
 	ZoomFocus,
 	ZoomRegion,
 } from "../types";
@@ -70,9 +71,15 @@ export interface TimelineEditorProps {
 	onSeek?: (time: number) => void;
 	onHoverSeek?: (time: number | null) => void;
 	cursorTelemetry?: CursorTelemetryPoint[];
+	typingTelemetry?: TypingTelemetry;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
-	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
+	onZoomSuggested?: (
+		span: Span,
+		focus: ZoomFocus,
+		mode?: ZoomRegion["mode"],
+		depth?: ZoomRegion["depth"],
+	) => void;
 	onZoomSpanChange: (id: string, span: Span) => void;
 	onZoomDelete: (target: string | readonly string[]) => void;
 	onDuplicateSelectedRegion?: () => void;
@@ -136,6 +143,7 @@ export interface TimelineEditorHandle {
 	addZoom: () => void;
 	suggestZooms: () => void;
 	clearAllZooms: () => void;
+	suggestTypingZooms: () => void;
 	splitClip: () => void;
 	trimStart: () => void;
 	trimEnd: () => void;
@@ -160,6 +168,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onSeek,
 			onHoverSeek,
 			cursorTelemetry = [],
+			typingTelemetry,
 			zoomRegions,
 			zoomPresentationOptions,
 			onZoomAdded,
@@ -405,6 +414,7 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			onPasteCopiedRegion,
 			cursorTelemetry: autoZoomTelemetry,
 			zoomPresentationOptions,
+			typingTelemetry,
 			zoomRegions,
 			onZoomAdded,
 			onZoomSuggested,

@@ -158,6 +158,7 @@ export async function runLegacyVideoExport(
 			cursorIdleHide: context.config.cursorIdleHide,
 			zoomSmoothness: context.config.zoomSmoothness,
 			zoomClassicMode: context.config.zoomClassicMode,
+			zoom3DEnabled: context.config.zoom3DEnabled,
 		});
 		await context.renderer.initialize();
 

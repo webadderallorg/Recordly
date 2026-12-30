@@ -1,5 +1,6 @@
 import { Sprite, Texture } from "pixi.js";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { cameraTiltMatrix } from "@/components/video-editor/videoPlayback/camera3d";
 import { webcamReferenceSeconds } from "@/components/video-editor/videoPlayback/webcamSync";
 import { applyZoomTransform } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { renderAnnotations } from "./annotationRenderer";
@@ -195,6 +196,7 @@ export async function renderFrame(
 			undefined,
 			{
 				scale: context.animationState.appliedScale,
+				tilt: cameraTiltMatrix(context.cameraContainer),
 				x: context.animationState.x,
 				y: context.animationState.y,
 			},

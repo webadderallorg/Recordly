@@ -39,6 +39,8 @@ export interface SettingsPanelProps {
 	selectedZoomId?: string | null;
 	selectedZoomMode?: ZoomMode | null;
 	onZoomModeChange?: (mode: ZoomMode) => void;
+	selectedCameraMove?: import("../types").Camera3DPreset;
+	onCameraMoveChange?: (preset: import("../types").Camera3DPreset) => void;
 	onZoomDelete?: (id: string) => void;
 	onClearZooms?: () => void;
 	selectedClipId?: string | null;
@@ -104,7 +106,9 @@ export interface SettingsPanelProps {
 	cameraSpringMassMultiplier?: number;
 	onCameraSpringMassMultiplierChange?: (multiplier: number) => void;
 	zoomClassicMode?: boolean;
+	zoom3DEnabled?: boolean;
 	onZoomClassicModeChange?: (enabled: boolean) => void;
+	onZoom3DEnabledChange?: (enabled: boolean) => void;
 	cursorClickEffect?: CursorClickEffectStyle;
 	onCursorClickEffectChange?: (effect: CursorClickEffectStyle) => void;
 	cursorClickEffectColor?: string;

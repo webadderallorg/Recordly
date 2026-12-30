@@ -11,6 +11,7 @@ import type {
 	CursorTelemetryPoint,
 	SpeedRegion,
 	TrimRegion,
+	TypingTelemetry,
 	ZoomFocus,
 	ZoomRegion,
 } from "../../types";
@@ -33,9 +34,15 @@ interface UseTimelineEditorRuntimeParams {
 	safeMinDurationMs: number;
 	cursorTelemetry: CursorTelemetryPoint[];
 	zoomPresentationOptions?: ZoomPresentationOptions;
+	typingTelemetry?: TypingTelemetry;
 	zoomRegions: ZoomRegion[];
 	onZoomAdded: (span: Span) => void;
-	onZoomSuggested?: (span: Span, focus: ZoomFocus) => void;
+	onZoomSuggested?: (
+		span: Span,
+		focus: ZoomFocus,
+		mode?: ZoomRegion["mode"],
+		depth?: ZoomRegion["depth"],
+	) => void;
 	onZoomSpanChange: (id: string, span: Span) => void;
 	onZoomDelete: (target: string | readonly string[]) => void;
 	onDuplicateSelectedRegion?: () => void;
@@ -92,6 +99,7 @@ export function useTimelineEditorRuntime({
 	safeMinDurationMs,
 	cursorTelemetry,
 	zoomPresentationOptions,
+	typingTelemetry,
 	zoomRegions,
 	onZoomAdded,
 	onZoomSuggested,
@@ -239,12 +247,14 @@ export function useTimelineEditorRuntime({
 		handleAddZoom,
 		handleSuggestZooms,
 		onApplyAutoZooms,
+		handleSuggestTypingZooms,
 	} = useTimelineZoomActions({
 		timeline: { videoDuration, totalMs, currentTimeMs },
 		regions: { zoom: zoomRegions, clip: clipRegions },
 		cursorTelemetry,
 		zoomPresentationOptions,
 		onZoomAdded: addZoomAndClearGroup,
+		typingTelemetry,
 		onZoomSuggested,
 	});
 
@@ -388,6 +398,7 @@ export function useTimelineEditorRuntime({
 			addZoom: handleAddZoom,
 			suggestZooms: handleSuggestZooms,
 			clearAllZooms,
+			suggestTypingZooms: handleSuggestTypingZooms,
 			splitClip: handleSplitClip,
 			trimStart: handleTrimStart,
 			trimEnd: handleTrimEnd,
@@ -402,6 +413,7 @@ export function useTimelineEditorRuntime({
 			handleAddAudio,
 			handleAddZoom,
 			handleSuggestZooms,
+			handleSuggestTypingZooms,
 			handleSplitClip,
 			handleTrimEnd,
 			handleTrimStart,
@@ -444,6 +456,7 @@ export function useTimelineEditorRuntime({
 		handleAddZoom,
 		handleSuggestZooms,
 		onApplyAutoZooms,
+		handleSuggestTypingZooms,
 		handleSplitClip,
 		handleTrimStart,
 		handleTrimEnd,

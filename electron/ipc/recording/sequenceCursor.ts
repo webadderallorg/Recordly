@@ -11,9 +11,7 @@ export function appendSequenceCursor(
 	startMs: number,
 	endMs: number,
 ) {
-	const scale = Math.min(format.width / source.width, format.height / source.height);
-	const width = source.width * scale;
-	const height = source.height * scale;
+	const mapPoint = sequencePointMapper(source, format, startMs);
 	const duration = endMs - startMs;
 	// Without explicit transitions the renderer holds the first and last positions
 	// indefinitely. Give legacy recordings their own visible interval.
@@ -27,12 +25,7 @@ export function appendSequenceCursor(
 	let last: CursorTelemetryPoint | undefined;
 	for (const point of points) {
 		if (point.timeMs >= duration) break;
-		const mapped = {
-			...point,
-			timeMs: startMs + point.timeMs,
-			cx: (point.cx * width + (format.width - width) / 2) / format.width,
-			cy: (point.cy * height + (format.height - height) / 2) / format.height,
-		};
+		const mapped = mapPoint(point);
 		if (!point.shortcut && point.interactionType !== "manual-zoom") {
 			if (!last && legacy) {
 				output.push({ timeMs: startMs, cx: mapped.cx, cy: mapped.cy, cursorVisible: true });
@@ -44,4 +37,17 @@ export function appendSequenceCursor(
 	if (last) {
 		output.push({ timeMs: endMs, cx: last.cx, cy: last.cy, cursorVisible: false });
 	}
+}
+
+/** Apply the same letterbox and time offset to every source-side event. */
+export function sequencePointMapper(source: Size, format: Size, startMs: number) {
+	const scale = Math.min(format.width / source.width, format.height / source.height);
+	const width = source.width * scale;
+	const height = source.height * scale;
+	return <T extends { timeMs: number; cx: number; cy: number }>(point: T) => ({
+		...point,
+		timeMs: startMs + point.timeMs,
+		cx: (point.cx * width + (format.width - width) / 2) / format.width,
+		cy: (point.cy * height + (format.height - height) / 2) / format.height,
+	});
 }

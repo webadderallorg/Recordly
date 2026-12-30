@@ -1,5 +1,9 @@
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
+import {
+	applyCameraMove,
+	cameraTiltMatrix,
+} from "@/components/video-editor/videoPlayback/camera3d";
 import { requiresClipTimelineRendering } from "@/lib/exporter/clipTimeline";
 import { type ZoomFocus } from "../types";
 import { computeCameraTransform, resolveCameraTargetFocus } from "./cameraTransform";
@@ -49,6 +53,7 @@ export type usePlaybackTickerInput = Pick<
 	| "shouldSnapPausedFrameRef"
 	| "shouldRegenerateFrameRef"
 	| "zoomClassicModeRef"
+	| "zoom3DEnabledRef"
 	| "videoRef"
 	| "cursorFollowCameraNeedsResetRef"
 	| "cursorFollowCameraRef"
@@ -100,6 +105,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,
@@ -248,6 +254,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				zoomRegionsRef.current.some((region) => region.mode !== "manual");
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
+				zoom3DEnabled: zoom3DEnabledRef.current,
 				connectZooms: connectZoomsRef.current,
 				zoomInDurationMs: zoomInDurationMsRef.current,
 				zoomOutDurationMs: zoomOutDurationMsRef.current,
@@ -333,6 +340,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 
 			const state = animationStateRef.current;
 
+			applyCameraMove(cameraContainerRef.current, target, stageSizeRef.current);
 			state.scale = target.scale;
 			state.focusX = target.focus.cx;
 			state.focusY = target.focus.cy;
@@ -397,7 +405,12 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				clips: clipRegionsRef.current,
 				telemetry: cursorTelemetryRef.current,
 				crop: baseMaskRef.current.sourceCrop,
-				transform: { scale: state.appliedScale, x: state.x, y: state.y },
+				transform: {
+					scale: state.appliedScale,
+					x: state.x,
+					y: state.y,
+					tilt: cameraTiltMatrix(cameraContainerRef.current),
+				},
 			};
 			if (annotationFrameStore.hasSubscribers()) {
 				flushSync(() => annotationFrameStore.publish(frame));
@@ -451,6 +464,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
+		zoom3DEnabledRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,

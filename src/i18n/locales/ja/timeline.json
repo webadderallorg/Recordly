@@ -24,7 +24,15 @@
 		"automaticOne": "操作に基づくズーム候補を1件追加しました",
 		"automaticMany": "操作に基づくズーム候補を{{count}}件追加しました",
 		"stopAutomatic": "オフにする",
-		"fit": "タイムライン全体を表示"
+		"fit": "タイムライン全体を表示",
+		"typingLoading": "入力アクティビティを読み込んでいます…",
+		"typingFailed": "入力アクティビティを読み込めませんでした。再試行しています…",
+		"typingEmpty": "この録画には入力アクティビティが保存されていません",
+		"typingHint": "Windows または Linux X11 で録画する前に、ズーム設定で入力アクティビティを有効にしてください。",
+		"typingNoneRemaining": "残っている映像に入力アクティビティはありません",
+		"typingNoSlots": "残りの映像に入力位置のズームを追加できる区間がありません",
+		"typingAdded": "入力位置に基づくズームを {{count}} 件追加しました",
+		"suggestTypingZooms": "入力位置からズームを提案"
 	},
 	"trim": {
 		"cannotPlace": "ここにトリミングを配置できません",

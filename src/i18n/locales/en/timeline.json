@@ -24,7 +24,15 @@
 		"automaticOne": "Added 1 interaction-based zoom suggestion",
 		"automaticMany": "Added {{count}} interaction-based zoom suggestions",
 		"stopAutomatic": "Turn off",
-		"fit": "Fit Timeline"
+		"fit": "Fit Timeline",
+		"typingLoading": "Loading typing activity…",
+		"typingFailed": "Couldn’t load typing activity. Trying again…",
+		"typingEmpty": "No typing activity was saved for this recording",
+		"typingHint": "Before recording, enable typing activity in Zoom settings on Windows or Linux X11.",
+		"typingNoneRemaining": "No typing activity in the remaining footage",
+		"typingNoSlots": "No room for typing zooms in the remaining footage",
+		"typingAdded": "Zooms added from typing ({{count}})",
+		"suggestTypingZooms": "Suggest Zooms from Typing"
 	},
 	"trim": {
 		"cannotPlace": "Cannot place trim here",

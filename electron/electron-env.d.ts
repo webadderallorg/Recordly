@@ -761,6 +761,17 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		/**
+		 * Keystroke telemetry for a recording. Returns an empty sample list for
+		 * recordings with no keyboard hook, which is a normal result rather than
+		 * an error — the auto-zoom-on-typing feature simply stays unavailable.
+		 */
+		getTypingTelemetry: (videoPath?: string) => Promise<{
+			success: boolean;
+			samples: TypingTelemetryPoint[];
+			message?: string;
+			error?: string;
+		}>;
 		getSystemCursorAssets: () => Promise<{
 			success: boolean;
 			cursors: Record<string, SystemCursorAsset>;
@@ -1470,6 +1481,8 @@ interface Window {
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible: boolean;
+			typingActivitySupported?: boolean;
+			typingActivityEnabled?: boolean;
 		}>;
 		getRecordingAudioLabConfig: () => Promise<{
 			browserMicrophoneProfile: string;
@@ -1482,6 +1495,7 @@ interface Window {
 			webcamEnabled?: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible?: boolean;
+			typingActivityEnabled?: boolean;
 		}) => Promise<{ success: boolean; error?: string }>;
 		/** Countdown timer before recording */
 		getCountdownDelay: () => Promise<{ success: boolean; delay: number }>;
@@ -1550,6 +1564,8 @@ interface CursorTelemetryPoint {
 		| "mouseup";
 	cursorType?: import("../src/shared/cursorVisualTypes").CursorVisualType;
 }
+
+type TypingTelemetryPoint = import("./ipc/types").TypingTelemetryPoint;
 
 interface SystemCursorAsset {
 	dataUrl: string;

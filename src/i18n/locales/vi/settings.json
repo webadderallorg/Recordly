@@ -259,7 +259,19 @@
 		"webcamCustomPosition": "Vị trí tùy chỉnh",
 		"webcamHorizontal": "Ngang",
 		"webcamVertical": "Dọc",
-		"webcamMargin": "Khoảng cách tới mép"
+		"webcamMargin": "Khoảng cách tới mép",
+		"cameraMove": {
+			"none": "Không",
+			"tilt-left": "Trái",
+			"tilt-right": "Phải",
+			"tilt-up": "Lên",
+			"tilt-down": "Xuống",
+			"dolly": "Tiến"
+		},
+		"typingActivity": "Hoạt động gõ phím cho bản ghi sau",
+		"typingPrivacy": "Lưu các giây hoạt động và vị trí con trỏ gần đúng trong mọi ứng dụng để gợi ý thu phóng. Không lưu phím đã gõ. Chỉ hỗ trợ Windows và Linux X11.",
+		"typingError": "Không thể truy cập cài đặt gõ phím.",
+		"camera3d": "Chuyển động máy quay 3D"
 	},
 	"sections": {
 		"scene": "Cảnh",

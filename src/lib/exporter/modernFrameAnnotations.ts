@@ -9,6 +9,7 @@ import {
 } from "@/components/video-editor/annotations/scene";
 import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
+import { cameraTiltMatrix } from "@/components/video-editor/videoPlayback/camera3d";
 import {
 	type AnnotationRenderAssets,
 	renderAnnotations,
@@ -124,6 +125,7 @@ export class FrameAnnotations {
 			this.annotationAssets ?? undefined,
 			{
 				scale: this.context.motion.animationState.appliedScale,
+				tilt: cameraTiltMatrix(this.context.scene.cameraContainer),
 				x: this.context.motion.animationState.x,
 				y: this.context.motion.animationState.y,
 			},
@@ -242,7 +244,13 @@ export class FrameAnnotations {
 	}
 
 	async renderOutput(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
-		if (this.hasActiveBlurAnnotations(timeMs)) {
+		// A shortcut lives in screen space. During a tilt the shared Pixi parent
+		// would shear it, so composite those frames in layer order on the output canvas.
+		const tiltedShortcut =
+			this.annotationSprites.some(
+				({ annotation, sprite }) => annotation.type === "shortcut" && sprite.visible,
+			) && cameraTiltMatrix(this.context.scene.cameraContainer);
+		if (this.hasActiveBlurAnnotations(timeMs) || tiltedShortcut) {
 			const annotationContainerVisible =
 				this.context.scene.annotationContainer?.visible ?? true;
 			const captionContainerVisible = this.context.scene.captionContainer?.visible ?? true;

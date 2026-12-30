@@ -87,6 +87,7 @@ vi.mock("../cursor/monitor", () => ({
 	stopNativeCursorMonitor: vi.fn(),
 }));
 vi.mock("../project/manager", () => ({
+	isAllowedLocalReadPath: vi.fn(() => false),
 	rememberApprovedLocalReadPath: vi.fn(),
 }));
 vi.mock("../ffmpeg/binary", () => ({
@@ -134,6 +135,7 @@ import {
 	activeCursorSamples,
 	beginPortalPicker,
 	cursorCaptureStartTimeMs,
+	isBrowserCursorCapture,
 	isCursorCaptureActive,
 	portalDisplayId,
 	portalMonitorActive,
@@ -171,6 +173,12 @@ describe("recording IPC composition", () => {
 	});
 	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
 
+	it("rejects an unapproved recording before opening its typing sidecar", async () => {
+		registerRecordingHandlers();
+		await expect(
+			invoke("get-typing-telemetry", { sender: sender() }, "/tmp/not-approved.mp4"),
+		).resolves.toMatchObject({ success: false, samples: [] });
+	});
 	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
 		const bind = vi
 			.spyOn(RecordingFileStreams.prototype, "bindCursor")
@@ -186,11 +194,13 @@ describe("recording IPC composition", () => {
 				beginPortalPicker(event.sender.id)?.("7");
 				invoke("set-recording-state", event, true, 1000, { width: 1366, height: 768 }, id);
 				expect(portalMonitorActive).toBe(true);
+				expect(isBrowserCursorCapture).toBe(true);
 				if (id === "second") {
 					invoke("set-recording-state", event, false, undefined, undefined, "first");
 					expect(isCursorCaptureActive).toBe(true);
 				}
 				invoke("set-recording-state", event, false, undefined, undefined, id);
+				expect(isBrowserCursorCapture).toBe(false);
 				expect(portalMonitorActive).toBe(false);
 			}
 			expect(snapshotBrowserCursor).toHaveBeenCalledTimes(2);
@@ -212,6 +222,7 @@ describe("recording IPC composition", () => {
 				"get-last-native-capture-diagnostics",
 				"get-recorded-video-path",
 				"get-system-cursor-assets",
+				"get-typing-telemetry",
 				"get-video-audio-fallback-paths",
 				"is-native-linux-portal-capture-available",
 				"is-native-windows-capture-available",

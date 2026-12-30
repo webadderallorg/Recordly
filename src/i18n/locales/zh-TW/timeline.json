@@ -24,7 +24,15 @@
 		"automaticOne": "已根據互動操作新增 1 則縮放建議",
 		"automaticMany": "已根據互動操作新增 {{count}} 則縮放建議",
 		"stopAutomatic": "關閉",
-		"fit": "縮放以顯示完整時間軸"
+		"fit": "縮放以顯示完整時間軸",
+		"typingLoading": "正在載入輸入活動…",
+		"typingFailed": "無法載入輸入活動。正在重試…",
+		"typingEmpty": "這段錄影沒有儲存輸入活動",
+		"typingHint": "在 Windows 或 Linux X11 上錄影前，請在縮放設定中啟用輸入活動。",
+		"typingNoneRemaining": "保留的片段中沒有輸入活動",
+		"typingNoSlots": "剩餘片段中沒有可新增輸入縮放的位置",
+		"typingAdded": "已根據輸入活動新增 {{count}} 個縮放區域",
+		"suggestTypingZooms": "根據輸入建議縮放"
 	},
 	"trim": {
 		"cannotPlace": "無法在此處新增修剪",

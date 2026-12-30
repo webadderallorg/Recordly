@@ -685,6 +685,16 @@ export function EditorPreviewPanel(props: Props) {
 					>
 						<MagicWand className="h-4 w-4" />
 					</Button>
+					<Button
+						onClick={() => timelineRef.current?.suggestTypingZooms()}
+						variant="ghost"
+						size="icon"
+						className="h-9 w-9"
+						aria-label={t("timeline.zoom.suggestTypingZooms")}
+						title={t("timeline.zoom.suggestTypingZooms")}
+					>
+						<Keyboard className="h-4 w-4" />
+					</Button>
 					{isMac && typeof window.electronAPI?.scanMaskRegions === "function" && (
 						<Button
 							variant="ghost"
