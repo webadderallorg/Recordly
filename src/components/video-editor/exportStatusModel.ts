@@ -2,6 +2,8 @@ import type { ExportFormat, ExportPipelineModel, ExportProgress } from "@/lib/ex
 
 export type ExportStatusModel = {
 	isExportSaving: boolean;
+	isGifFinalizing: boolean;
+	exportDisplayProgress: number;
 	isExportPreparing: boolean;
 	isExportFinalizing: boolean;
 	isRenderingAudio: boolean;
@@ -10,7 +12,6 @@ export type ExportStatusModel = {
 	isExportMuxingAndSaving: boolean;
 	isExportFinalSaveIndeterminate: boolean;
 	isLightningExportInProgress: boolean;
-	shouldSuspendPreviewRendering: boolean;
 	isLegacyExportInProgress: boolean;
 	renderSpeedFps: string | null;
 	runtimeLabel: string | null;
@@ -33,6 +34,17 @@ export function resolveExportStatusModel({
 	const isExportPreparing =
 		isExporting && (!exportProgress || exportProgress.phase === "preparing");
 	const isExportFinalizing = exportProgress?.phase === "finalizing";
+	const isGifFinalizing = exportFormat === "gif" && isExportFinalizing;
+	// Encoding can finish after rendering, and file persistence is still pending.
+	// Reserve completion for the successful export result, never a rounded frame count.
+	const rawDisplayProgress = exportProgress?.percentage ?? 0;
+	const exportDisplayProgress = Math.max(
+		0,
+		Math.min(
+			exportFormat === "gif" ? 95 : 99,
+			Number.isFinite(rawDisplayProgress) ? rawDisplayProgress : 0,
+		),
+	);
 	const isRenderingAudio =
 		isExportFinalizing && typeof exportProgress?.audioProgress === "number";
 	const rawFinalizingProgress =
@@ -54,13 +66,11 @@ export function resolveExportStatusModel({
 		exportPipelineModel === "modern" &&
 		!isRenderingAudio;
 	const isExportFinalSaveIndeterminate =
-		isExportMuxingAndSaving && (exportFinalizingPercent ?? 0) >= 98;
+		isGifFinalizing || (isExportMuxingAndSaving && (exportFinalizingPercent ?? 0) >= 98);
 	const isLightningExportInProgress =
 		exportFormat === "mp4" &&
 		exportPipelineModel === "modern" &&
 		(isExporting || exportProgress !== null);
-	const shouldSuspendPreviewRendering =
-		isExporting && exportFormat === "mp4" && exportPipelineModel === "modern";
 	const isLegacyExportInProgress =
 		exportFormat === "mp4" &&
 		exportPipelineModel === "legacy" &&
@@ -91,6 +101,8 @@ export function resolveExportStatusModel({
 
 	return {
 		isExportSaving,
+		isGifFinalizing,
+		exportDisplayProgress,
 		isExportPreparing,
 		isExportFinalizing,
 		isRenderingAudio,
@@ -99,7 +111,6 @@ export function resolveExportStatusModel({
 		isExportMuxingAndSaving,
 		isExportFinalSaveIndeterminate,
 		isLightningExportInProgress,
-		shouldSuspendPreviewRendering,
 		isLegacyExportInProgress,
 		renderSpeedFps,
 		runtimeLabel,

@@ -16,7 +16,7 @@ import {
 	isAudioTrackRowId,
 } from "../core/rows";
 import { spansOverlap } from "../core/spans";
-import type { TimelineRenderItem } from "../core/timelineTypes";
+import type { ClipSequenceSpan, TimelineRenderItem } from "../core/timelineTypes";
 import { buildAllRegionSpans, buildTimelineItems, resolveDropRowId } from "../model/timelineModel";
 
 interface UseTimelineDndBindingsParams {
@@ -29,7 +29,7 @@ interface UseTimelineDndBindingsParams {
 	captionCues: CaptionCue[];
 	onZoomSpanChange: (id: string, span: Span) => void;
 	onTrimSpanChange?: (id: string, span: Span) => void;
-	onClipSpanChange?: (id: string, span: Span) => void;
+	onClipSpanChange?: (id: string, span: ClipSequenceSpan) => void;
 	onAnnotationSpanChange?: (id: string, span: Span, trackIndex?: number) => void;
 	onSpeedSpanChange?: (id: string, span: Span) => void;
 	onAudioSpanChange?: (id: string, span: Span, trackIndex?: number) => void;
@@ -103,14 +103,17 @@ export function useTimelineDndBindings({
 			if (!excludeId) return false;
 			const itemKind = resolveItemKind(excludeId);
 
-			if (itemKind === "annotation") return false;
-
 			const checkOverlap = (regions: { id: string; startMs: number; endMs: number }[]) =>
 				regions.some((region) => {
 					if (region.id === excludeId) return false;
 					return spansOverlap(newSpan, { start: region.startMs, end: region.endMs });
 				});
 
+			if (itemKind === "annotation")
+				return (
+					annotationRegions.some((r) => r.id === excludeId && r.type === "shortcut") &&
+					checkOverlap(annotationRegions.filter((r) => r.type === "shortcut"))
+				);
 			if (itemKind === "zoom") return checkOverlap(zoomRegions);
 			if (itemKind === "trim") return checkOverlap(trimRegions);
 			if (itemKind === "clip") return checkOverlap(clipRegions);
@@ -130,6 +133,7 @@ export function useTimelineDndBindings({
 		},
 		[
 			resolveItemKind,
+			annotationRegions,
 			resolveTrackIndex,
 			zoomRegions,
 			trimRegions,
@@ -158,8 +162,10 @@ export function useTimelineDndBindings({
 				zoomRegions,
 				clipRegions,
 				audioRegions,
+				annotationRegions,
+				captionCues,
 			}),
-		[zoomRegions, clipRegions, audioRegions],
+		[zoomRegions, clipRegions, audioRegions, annotationRegions, captionCues],
 	);
 
 	const getResolvedDropRowId = useCallback(
@@ -168,7 +174,7 @@ export function useTimelineDndBindings({
 	);
 
 	const handleItemSpanChange = useCallback(
-		(id: string, span: Span, rowId?: string) => {
+		(id: string, span: ClipSequenceSpan, rowId?: string) => {
 			const itemKind = resolveItemKind(id);
 			if (itemKind === "zoom") {
 				onZoomSpanChange(id, span);

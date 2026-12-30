@@ -1,0 +1,28 @@
+name: Windows Capture
+
+on:
+  pull_request:
+    paths:
+      - 'electron/native/wgc-capture/**'
+      - 'electron/native/common/bt709_video.h'
+      - 'scripts/build-windows-capture.mjs'
+      - 'scripts/native-helper-manifest.mjs'
+      - 'scripts/windows-cmake-generators.mjs'
+      - '.github/workflows/windows-capture.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-capture:
+    name: Windows capture helper
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Build the capture helper and native tests
+        run: node scripts/build-windows-capture.mjs --build-tests
+      - name: Run the fixed window region regression
+        run: ctest --test-dir electron/native/wgc-capture/build -C Release --output-on-failure --no-tests=error

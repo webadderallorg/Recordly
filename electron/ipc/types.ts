@@ -1,18 +1,53 @@
+import type { CursorVisualType } from "../../src/shared/cursorVisualTypes";
+
+export type { CursorVisualType };
+
+/** A rectangle in global display points (top-left origin). */
+export type CaptureArea = {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+
 export type SelectedSource = {
 	id?: string;
 	name: string;
 	display_id?: string;
-	sourceType?: "screen" | "window";
+	sourceType?: "screen" | "window" | "area";
 	appName?: string;
 	windowTitle?: string;
+	/** For area sources, the recorded part of the display. */
+	area?: CaptureArea;
 	[key: string]: unknown;
 };
+
+/** A window the capture picker can highlight, framed in global display points. */
+export type CapturePickerWindow = CaptureArea & {
+	/** The window's source id, `window:<windowId>:0`. */
+	id: string;
+	appName: string;
+	title: string;
+	display_id?: string;
+};
+
+/**
+ * What the capture picker reports when the user confirms: an area they drew, a
+ * window they clicked, or a whole screen. `record` starts recording right away.
+ */
+export type CapturePick =
+	| (CaptureArea & { kind: "area"; displayId: number; record: boolean })
+	| { kind: "window"; windowId: string; displayId: number; record: boolean }
+	| { kind: "screen"; displayId: number; record: boolean };
+
+export type AreaCapturePick = Extract<CapturePick, { kind: "area" }>;
 
 export type NativeMacRecordingOptions = {
 	capturesSystemAudio?: boolean;
 	capturesMicrophone?: boolean;
 	microphoneDeviceId?: string;
 	microphoneLabel?: string;
+	startLinuxCapturePaused?: boolean;
 };
 
 export type WindowBounds = {
@@ -23,7 +58,7 @@ export type WindowBounds = {
 };
 
 export type NativeCaptureDiagnostics = {
-	backend: "windows-wgc" | "mac-screencapturekit" | "browser-store" | "ffmpeg";
+	backend: "windows-wgc" | "mac-screencapturekit" | "linux-portal" | "browser-store" | "ffmpeg";
 	phase: "availability" | "start" | "stop" | "mux";
 	timestamp: string;
 	sourceId?: string | null;
@@ -41,6 +76,19 @@ export type NativeCaptureDiagnostics = {
 	fileSizeBytes?: number | null;
 	processOutput?: string;
 	error?: string;
+	stopStage?:
+		| "request-helper-stop"
+		| "wait-for-helper"
+		| "move-recording"
+		| "validate-recording"
+		| "recover-recording"
+		| "complete";
+	stopElapsedMs?: number;
+	helperClosed?: boolean;
+	helperKillRequested?: boolean;
+	helperExitCode?: number | null;
+	helperSignal?: NodeJS.Signals | null;
+	recovery?: "waiting-for-close" | "recovered" | "unrecoverable";
 };
 
 export type RecordingSessionData = {
@@ -48,6 +96,8 @@ export type RecordingSessionData = {
 	webcamPath?: string | null;
 	timeOffsetMs?: number;
 	hideOverlayCursorByDefault?: boolean;
+	/** Display/area captures are "screen"; editor padding defaults differ per kind. */
+	captureSourceKind?: "screen" | "window";
 };
 
 export type PauseSegment = {
@@ -60,11 +110,13 @@ export type RecordingSessionManifest = {
 	videoFileName: string;
 	webcamFileName?: string | null;
 	timeOffsetMs?: number;
+	captureSourceKind?: RecordingSessionData["captureSourceKind"];
 };
 
 export type ProjectLibraryEntry = {
 	path: string;
 	name: string;
+	createdAt?: number;
 	updatedAt: number;
 	thumbnailPath: string | null;
 	isCurrent: boolean;
@@ -79,39 +131,29 @@ export type SystemCursorAsset = {
 	height: number;
 };
 
-export type CursorVisualType =
-	| "arrow"
-	| "text"
-	| "pointer"
-	| "crosshair"
-	| "open-hand"
-	| "closed-hand"
-	| "resize-ew"
-	| "resize-ns"
-	| "not-allowed";
-
 export type CursorInteractionType =
 	| "move"
 	| "click"
 	| "double-click"
 	| "right-click"
 	| "middle-click"
-	| "mouseup";
+	| "mouseup"
+	| "manual-zoom";
 
 export interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
+	shortcut?: Pick<
+		import("../../src/shared/recordingShortcuts").ShortcutMarker,
+		"command" | "primary"
+	>;
+	/** Button whose down/up transition this sample records. */
+	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;
-}
-
-export type KeystrokeModifier = "meta" | "ctrl" | "alt" | "shift";
-
-export interface KeystrokeTelemetryPoint {
-	timeMs: number;
-	key: string;
-	modifiers: KeystrokeModifier[];
 }
 
 export type NativeMacWindowSource = {
@@ -126,9 +168,11 @@ export type NativeMacWindowSource = {
 	y?: number;
 	width?: number;
 	height?: number;
+	/** Process that owns the window. */
+	ownerPid?: number;
 };
 
-export type HookEventName = "mousedown" | "mouseup" | "mousemove" | "keydown";
+export type HookEventName = "keydown" | "mousedown" | "mouseup" | "mousemove";
 
 export type HookMouseEvent = {
 	button?: number;
@@ -147,15 +191,15 @@ export type HookMouseEvent = {
 	};
 };
 
-export type HookKeyboardEvent = {
-	keycode?: number;
-	shiftKey?: boolean;
-	ctrlKey?: boolean;
-	altKey?: boolean;
-	metaKey?: boolean;
-};
-
-export type HookEventListener = (event: HookMouseEvent & HookKeyboardEvent) => void;
+export type HookEventListener = (
+	event: HookMouseEvent & {
+		ctrlKey?: boolean;
+		altKey?: boolean;
+		metaKey?: boolean;
+		shiftKey?: boolean;
+		keycode?: number;
+	},
+) => void;
 
 export type UiohookLike = {
 	on: (eventName: HookEventName, listener: HookEventListener) => void;
@@ -169,7 +213,6 @@ export type UiohookModuleNamespace = {
 	uIOhook?: UiohookLike;
 	uiohook?: UiohookLike;
 	Uiohook?: UiohookLike;
-	UiohookKey?: Record<string, number>;
 	default?: UiohookLike | UiohookModuleNamespace;
 };
 

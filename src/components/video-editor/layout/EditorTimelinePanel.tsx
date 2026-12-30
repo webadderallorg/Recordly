@@ -1,4 +1,7 @@
-import type { RefObject } from "react";
+import { type RefObject, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { CaretUpIcon } from "@/components/ui/icons";
+import { useScopedT } from "@/contexts/I18nContext";
 import type { useVideoEditorAudio } from "../audio/useVideoEditorAudio";
 import { retimeCaptionFragment } from "../captionTimeline";
 import type { useAnnotationRegionCommands } from "../hooks/useAnnotationRegionCommands";
@@ -9,10 +12,23 @@ import type { useEditorPlaybackControls } from "../hooks/useEditorPlaybackContro
 import type { useTimelineProjection } from "../hooks/useTimelineProjection";
 import type { useZoomRegionCommands } from "../hooks/useZoomRegionCommands";
 import type { useTimelineState } from "../state/useTimelineState";
+import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
+import type { TimelineMenuHistory } from "../timeline/TimelineContextMenu";
 import TimelineEditor, { type TimelineEditorHandle } from "../timeline/TimelineEditor";
+import {
+	getCompactTimelineMinHeightPx,
+	TIMELINE_COMPACT_TRACK_LIMIT,
+	TIMELINE_PANEL_BOTTOM_PADDING_PX,
+} from "../timeline/timelineLayout";
+import type { VideoPlaybackRef } from "../VideoPlayback";
 
 type Props = {
-	timelineRef: RefObject<TimelineEditorHandle>;
+	history: TimelineMenuHistory;
+	zoomPresentationOptions?: ZoomPresentationOptions;
+	panelRef?: RefObject<HTMLDivElement | null>;
+	timelineRef: RefObject<TimelineEditorHandle | null>;
+	onTimelineZoomPositionChange: (position: number | null) => void;
+	getAnnotationPlacement?: VideoPlaybackRef["getAnnotationPlacement"];
 	timeline: ReturnType<typeof useTimelineState>;
 	projection: ReturnType<typeof useTimelineProjection>;
 	playback: ReturnType<typeof useEditorPlaybackControls>;
@@ -26,14 +42,22 @@ type Props = {
 	videoSourcePath: string | null;
 	cursorTelemetrySourcePath: string | null;
 	normalizedCursorTelemetry: ReturnType<typeof useTimelineState>["cursorTelemetry"];
-	autoSuggestZoomsTrigger: number;
-	handleAutoSuggestZoomsConsumed: () => void;
-	disableSuggestedZooms: boolean;
 	currentTime: number;
 	handleSelectAnnotation: (id: string | null) => void;
+	onDuplicateSelectedRegion: () => void;
+	onCopySelectedRegion: () => boolean;
+	onPasteCopiedRegion: () => boolean;
 };
 
 export function EditorTimelinePanel(props: Props) {
+	const t = useScopedT("editor");
+	const [expandRequested, setExpandRequested] = useState(false);
+	const [trackCount, setTrackCount] = useState(0);
+	const canExpand = trackCount > TIMELINE_COMPACT_TRACK_LIMIT;
+	const expanded = canExpand && expandRequested;
+	const toggleLabel = expanded
+		? t("timeline.collapse", "Collapse Timeline")
+		: t("timeline.expand", "Expand Timeline");
 	const {
 		timelineRef,
 		timeline,
@@ -49,38 +73,70 @@ export function EditorTimelinePanel(props: Props) {
 		videoSourcePath,
 		cursorTelemetrySourcePath,
 		normalizedCursorTelemetry,
-		autoSuggestZoomsTrigger,
-		handleAutoSuggestZoomsConsumed,
-		disableSuggestedZooms,
 		currentTime,
 		handleSelectAnnotation,
 	} = props;
 
 	return (
-		<div className="flex flex-shrink-0 flex-col" style={{ height: "15%", minHeight: 160 }}>
+		<div
+			ref={props.panelRef}
+			tabIndex={-1}
+			data-timeline-panel
+			data-expanded={expanded || undefined}
+			className="relative outline-none flex flex-shrink-0 flex-col bg-transparent px-4 motion-height [--timeline-controls-height:0px] has-[[data-source-track-controls]]:[--timeline-controls-height:36px]"
+			style={{
+				height: expanded ? "48%" : "calc(22% + 8px)",
+				minHeight: `calc(${getCompactTimelineMinHeightPx(trackCount)}px + var(--timeline-controls-height))`,
+				maxHeight: expanded ? "100%" : 288,
+				paddingBottom: TIMELINE_PANEL_BOTTOM_PADDING_PX,
+			}}
+		>
+			{canExpand ? (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					className="absolute top-0 left-1/2 z-40 h-5 w-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-separator bg-editor-bg text-muted-foreground motion-enter"
+					title={toggleLabel}
+					aria-label={toggleLabel}
+					aria-expanded={expanded}
+					onClick={() => setExpandRequested(!expanded)}
+				>
+					<CaretUpIcon className="motion-caret size-3" aria-hidden="true" />
+				</Button>
+			) : null}
 			<TimelineEditor
+				history={props.history}
+				zoomPresentationOptions={props.zoomPresentationOptions}
 				ref={timelineRef}
+				onTimelineZoomPositionChange={props.onTimelineZoomPositionChange}
 				videoDuration={projection.timelineDuration}
+				sourceDuration={projection.sourceDuration}
 				currentTime={currentTime}
 				playheadTime={projection.timelinePlayheadTime}
 				onSeek={playback.handleTimelineSeek}
+				onHoverSeek={playback.handleTimelineHover}
 				videoPath={videoPath}
 				videoSourcePath={videoSourcePath}
 				cursorTelemetrySourcePath={cursorTelemetrySourcePath}
 				cursorTelemetry={normalizedCursorTelemetry}
-				autoSuggestZoomsTrigger={autoSuggestZoomsTrigger}
-				onAutoSuggestZoomsConsumed={handleAutoSuggestZoomsConsumed}
-				disableSuggestedZooms={disableSuggestedZooms}
 				zoomRegions={timeline.zoomRegions}
 				onZoomAdded={zoomCommands.handleZoomAdded}
 				onZoomSuggested={zoomCommands.handleZoomSuggested}
 				onZoomSpanChange={zoomCommands.handleZoomSpanChange}
 				onZoomDelete={zoomCommands.handleZoomDelete}
+				onDuplicateSelectedRegion={props.onDuplicateSelectedRegion}
+				onCopySelectedRegion={props.onCopySelectedRegion}
+				onPasteCopiedRegion={props.onPasteCopiedRegion}
+				onClearZooms={zoomCommands.handleClearZooms}
 				selectedZoomId={timeline.selectedZoomId}
 				onSelectZoom={zoomCommands.handleSelectZoom}
 				trimRegions={timeline.trimRegions}
 				clipRegions={timeline.clipRegions}
 				onClipSplit={clipCommands.handleClipSplit}
+				onClipMerge={clipCommands.handleClipMerge}
+				canMergeClips={clipCommands.canMergeClips}
+				onClipDelete={clipCommands.handleClipDelete}
 				onClipSpanChange={clipCommands.handleClipSpanChange}
 				selectedClipId={timeline.selectedClipId}
 				onSelectClip={clipCommands.handleSelectClip}
@@ -107,7 +163,11 @@ export function EditorTimelinePanel(props: Props) {
 							cue.sourceCueId === timeline.selectedCaptionId &&
 							currentTime * 1000 >= cue.startMs &&
 							currentTime * 1000 < cue.endMs,
-					)?.id ?? null
+					)?.id ??
+					projection.effectiveCaptionRegions.find(
+						(cue) => cue.sourceCueId === timeline.selectedCaptionId,
+					)?.id ??
+					null
 				}
 				onSelectCaption={(id) => {
 					const fragment = projection.effectiveCaptionRegions.find(
@@ -126,15 +186,40 @@ export function EditorTimelinePanel(props: Props) {
 				captionsEnabled={timeline.autoCaptionSettings.enabled}
 				captionQuickAddEnabled={timeline.autoCaptionSettings.timelineQuickAdd}
 				annotationRegions={timeline.annotationRegions}
-				onAnnotationAdded={annotationCommands.handleAnnotationAdded}
+				onAnnotationAdded={(span, trackIndex, type, placement) =>
+					annotationCommands.handleAnnotationAdded(
+						span,
+						trackIndex,
+						type,
+						placement ?? props.getAnnotationPlacement?.() ?? undefined,
+					)
+				}
 				onAnnotationSpanChange={annotationCommands.handleAnnotationSpanChange}
 				onAnnotationDelete={annotationCommands.handleAnnotationDelete}
 				selectedAnnotationId={timeline.selectedAnnotationId}
-				onSelectAnnotation={handleSelectAnnotation}
+				onSelectAnnotation={(id) => {
+					handleSelectAnnotation(id);
+					const region = timeline.annotationRegions.find((region) => region.id === id);
+					if (
+						region &&
+						(currentTime * 1000 < region.startMs || currentTime * 1000 >= region.endMs)
+					) {
+						playback.handleTimelineSeek(
+							(region.startMs + Math.min(1, (region.endMs - region.startMs) / 2)) /
+								1000,
+						);
+					}
+				}}
+				onTrackCountChange={setTrackCount}
 				showSourceAudioTrack={timeline.clipRegions.some((clip) => clip.showSourceAudio)}
 				sourceAudioResourceVersion={timeline.sourceAudioFallbackRefreshKey}
-				sourceAudioTrackSettings={audio.activeSourceAudioTrackSettings}
+				sourceAudioTrackSettings={audio.getSourceAudioTrackSettingsForClip(
+					timeline.selectedClipId,
+				)}
 				getSourceAudioTrackSettingsForClip={audio.getSourceAudioTrackSettingsForClip}
+				onSelectedClipSourceAudioTrackVolumeChange={
+					audio.onSelectedClipSourceAudioTrackVolumeChange
+				}
 				onSourceAudioAvailabilityChange={timeline.setHasClipSourceAudio}
 				onSourceAudioTracksMetaChange={audio.onSourceAudioTracksMetaChange}
 			/>

@@ -3,7 +3,10 @@ import {
 	getWebcamMediaTargetTimeSeconds,
 	getWebcamPreviewTargetTimeSeconds,
 	isWebcamMediaSynchronized,
+	isWebcamVisibleAtTime,
+	shouldLoopWebcamSource,
 	shouldSeekWebcamMedia,
+	webcamReferenceSeconds,
 } from "./webcamSync";
 
 describe("getWebcamPreviewTargetTimeSeconds", () => {
@@ -49,6 +52,13 @@ describe("getWebcamPreviewTargetTimeSeconds", () => {
 });
 
 describe("getWebcamMediaTargetTimeSeconds", () => {
+	it("wraps an uploaded clip after its end and keeps the source offset", () => {
+		const webcam = { webcamDuration: 4, timeOffsetMs: 250, loop: true };
+		expect(getWebcamMediaTargetTimeSeconds({ ...webcam, currentTime: 0.1 })).toBe(0);
+		expect(getWebcamMediaTargetTimeSeconds({ ...webcam, currentTime: 4.25 })).toBe(0);
+		expect(getWebcamMediaTargetTimeSeconds({ ...webcam, currentTime: 9.25 })).toBe(1);
+	});
+
 	it("clamps positive offsets at zero when the main timeline is earlier than the webcam start", () => {
 		expect(
 			getWebcamMediaTargetTimeSeconds({
@@ -60,7 +70,36 @@ describe("getWebcamMediaTargetTimeSeconds", () => {
 	});
 });
 
+it("repeats older uploads while preserving timing for paired webcam recordings", () => {
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/downloads/camera.mp4")).toBe(true);
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/downloads/demo.mp4")).toBe(true);
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/clips/demo.webm")).toBe(false);
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/clips/demo-webcam.webm")).toBe(false);
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/relocated/demo-webcam.webm")).toBe(false);
+	expect(shouldLoopWebcamSource("C:\\clips\\demo.mp4", "D:\\relocated\\demo-webcam.webm")).toBe(
+		false,
+	);
+	expect(shouldLoopWebcamSource("/clips/demo.mp4", "/camera.mp4", 150)).toBe(false);
+});
+
+it("starts an upload at zero even if the first screen clip is trimmed", () => {
+	expect(webcamReferenceSeconds(true, 6, 0)).toBe(0);
+	expect(webcamReferenceSeconds(true, 10, 2)).toBe(2);
+	expect(webcamReferenceSeconds(false, 6, 0)).toBe(6);
+});
+
 describe("shouldSeekWebcamMedia", () => {
+	it("corrects even a one-frame lead when returning to zero", () => {
+		const start = {
+			desiredTime: 0,
+			isPlaying: true,
+			isSeeking: false,
+			previousTimelineTime: 0.1,
+			timelineTime: 0,
+		};
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 1 / 60 })).toBe(true);
+		expect(shouldSeekWebcamMedia({ ...start, webcamCurrentTime: 0 })).toBe(false);
+	});
 	it("does not issue another corrective seek while the webcam element is already seeking", () => {
 		expect(
 			shouldSeekWebcamMedia({
@@ -138,5 +177,27 @@ describe("isWebcamMediaSynchronized", () => {
 				isSeeking: false,
 			}),
 		).toBe(false);
+	});
+});
+
+describe("imported webcam visibility", () => {
+	it("ends on the selected frame when the playhead rounds up to the next millisecond", () => {
+		expect(isWebcamVisibleAtTime({ hideAfterMs: 67 }, 0, 2000 / 30)).toBe(false);
+	});
+	it("hides screen-only spans and uses source-time boundaries", () => {
+		const webcam = {
+			visibleRanges: [
+				{ startMs: 1200, endMs: 2000 },
+				{ startMs: 4000, endMs: 5000 },
+			],
+		};
+		expect(isWebcamVisibleAtTime({ ...webcam, hideAfterMs: 1500 }, 4500, 1499)).toBe(true);
+		expect(isWebcamVisibleAtTime({ ...webcam, hideAfterMs: 1500 }, 1200, 1500)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 1000, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 1200, 0)).toBe(true);
+		expect(isWebcamVisibleAtTime(webcam, 2000, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime(webcam, 4500, 0)).toBe(true);
+		expect(isWebcamVisibleAtTime({ visibleRanges: [] }, 0, 0)).toBe(false);
+		expect(isWebcamVisibleAtTime({}, 0, 0)).toBe(true);
 	});
 });

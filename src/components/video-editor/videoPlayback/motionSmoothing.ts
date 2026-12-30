@@ -1,5 +1,4 @@
-// Friendly reminder: Recordly is licensed under AGPL-3.0, author @webadderall, repo-> https://github.com/webadderall/Recordly
-// Please use this code with the right attribution.
+import { isCinematicCursorMotion, isFocusedCursorMotion } from "../cursorMotionPresets";
 
 export interface SpringState {
 	value: number;
@@ -220,6 +219,17 @@ export function getCursorSpringConfig(
 	smoothingFactor: number,
 	tuning?: CursorSpringTuning,
 ): SpringConfig {
+	if (isCinematicCursorMotion(smoothingFactor, tuning)) {
+		// More inertia and damping for a heavier glide with controlled stops.
+		// Apply at render time so
+		// previously saved Cinematic presets gain the weight without migration.
+		const massScale = 1.6;
+		tuning = {
+			...tuning,
+			massMultiplier: (tuning?.massMultiplier ?? 1) * massScale,
+			dampingMultiplier: (tuning?.dampingMultiplier ?? 1) * massScale,
+		};
+	}
 	const clamped = Math.min(CURSOR_SMOOTHING_MAX, Math.max(CURSOR_SMOOTHING_MIN, smoothingFactor));
 
 	if (clamped <= 0) {
@@ -266,7 +276,7 @@ export function getCursorSpringConfig(
 		),
 	);
 
-	return applyCursorSpringTuning(
+	const config = applyCursorSpringTuning(
 		{
 			stiffness: (340 - extendedNormalized * 180) * DEFAULT_CURSOR_STIFFNESS_BOOST,
 			damping: 58 + extendedNormalized * 22,
@@ -276,11 +286,18 @@ export function getCursorSpringConfig(
 		},
 		tuning,
 	);
+	if (isFocusedCursorMotion(smoothingFactor, tuning)) {
+		// Double the natural frequency to preserve arrival time with critical damping.
+		config.stiffness *= 4;
+		config.damping = 2 * Math.sqrt(config.stiffness * config.mass);
+	}
+	return config;
 }
 
 export function getZoomSpringConfig(
 	smoothnessFactor = 0.5,
 	tuning?: CursorSpringTuning,
+	cinematic = false,
 ): SpringConfig {
 	const clamped = Math.max(0, Math.min(1, smoothnessFactor));
 
@@ -306,7 +323,7 @@ export function getZoomSpringConfig(
 	// The overshoot clamp in stepSpringValue prevents wobble even at
 	// this low damping, so animations stay fast and responsive.
 	// Higher scaled → lower stiffness + higher mass → slower, floatier settle.
-	return applyCursorSpringTuning(
+	const config = applyCursorSpringTuning(
 		{
 			stiffness: 100 / scaled,
 			damping: 21,
@@ -316,4 +333,9 @@ export function getZoomSpringConfig(
 		},
 		tuning,
 	);
+	// Preserve the damping ratio while adding camera inertia.
+	// Share this response between finite zoom envelopes and live connected pans.
+	return cinematic
+		? { ...config, mass: config.mass * 1.6, damping: config.damping * Math.sqrt(1.6) }
+		: config;
 }

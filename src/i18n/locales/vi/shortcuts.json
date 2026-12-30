@@ -1,0 +1,22 @@
+{
+	"actions": {
+		"addZoom": "Thêm thu phóng",
+		"addTrim": "Thêm đoạn cắt",
+		"addSpeed": "Thêm tốc độ",
+		"addAnnotation": "Thêm chú thích",
+		"addKeyframe": "Thêm khung hình chính",
+		"deleteSelected": "Xóa mục đã chọn",
+		"duplicateSelected": "Nhân bản mục đã chọn",
+		"copySelected": "Sao chép mục đã chọn",
+		"paste": "Dán",
+		"playPause": "Phát / Tạm dừng",
+		"cycleForward": "Chuyển chú thích tiếp theo",
+		"cycleBackward": "Chuyển chú thích trước đó",
+		"deleteSelectedAlt": "Xóa mục đã chọn (phím phụ)",
+		"panTimeline": "Di chuyển dòng thời gian",
+		"zoomTimeline": "Thu phóng dòng thời gian",
+		"openExportMenu": "Mở menu xuất",
+		"trimStart": "Cắt từ đầu đến đầu phát",
+		"trimEnd": "Cắt từ đầu phát đến cuối"
+	}
+}

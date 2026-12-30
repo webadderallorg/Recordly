@@ -1,8 +1,15 @@
 import { type RefObject, useCallback } from "react";
-import { toast } from "sonner";
-import type { ExportSettings } from "@/lib/exporter";
-import { resolveExportStartSettings } from "../exportStartSettings";
+import { useExportUpgradePrompt } from "@/components/billing/upgradePrompts";
+import { toast } from "@/components/ui/toast";
+import { translate } from "@/i18n/runtime";
+import type { ExportFormat, ExportSettings } from "@/lib/exporter";
+import { beginAppOperation } from "@/lib/feedback/diagnostics";
+import { createExportDiagnostics } from "@/lib/feedback/exportDiagnostics";
+import type { LibraryExportIdentity } from "../dashboard/libraryExportHistory";
+import { resolveExportStartSettings, resolveShareExportSettings } from "../exportStartSettings";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
+import { showCaptionSidecarWarning } from "./exportRunnerSupport";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
 
@@ -15,8 +22,11 @@ type UseExportDialogActionsInput = {
 	hasCaptionsForSidecar: boolean;
 	settings: ExportSettingsState;
 	session: ExportSession;
-	handleExport: (settings: ExportSettings) => void;
-	showExportSuccessToast: (filePath: string) => void;
+	handleExport: (
+		settings: ExportSettings,
+		options?: { destination?: "download" | "share" },
+	) => Promise<string | undefined>;
+	recordSuccessfulExport: (identity?: LibraryExportIdentity) => void;
 };
 
 export function useExportDialogActions({
@@ -26,76 +36,123 @@ export function useExportDialogActions({
 	settings,
 	session,
 	handleExport,
-	showExportSuccessToast,
+	recordSuccessfulExport,
 }: UseExportDialogActionsInput) {
+	const { scheduleExportUpgradePrompt, cancelExportUpgradePrompt } = useExportUpgradePrompt();
 	const handleOpenExportDropdown = useCallback(() => {
 		if (!videoPath) {
-			toast.error("No video loaded");
+			toast.error(translate("notifications.noVideo", "No video loaded"));
+			return;
+		}
+		if (session.isExporting) {
+			session.setShowExportDropdown(true);
 			return;
 		}
 
 		if (session.hasPendingExportSave) {
 			session.setShowExportDropdown(true);
 			session.setExportError(
-				"Save dialog canceled. Click Save Again to save without re-rendering.",
+				translate(
+					"notifications.saveDialogCanceled",
+					"Save dialog canceled. Click Save Again to save without re-rendering.",
+				),
 			);
 			return;
 		}
 		session.setShowExportDropdown(true);
 		session.setExportProgress(null);
-		session.setExportError(null);
-	}, [videoPath, session]);
-
-	const handleStartExportFromDropdown = useCallback(() => {
-		const video = videoPlaybackRef.current?.video;
-		if (!videoPath) {
-			toast.error("No video loaded");
-			return;
-		}
-		if (!video) {
-			toast.error("Video not ready");
-			return;
-		}
-		if (video.videoWidth <= 0 || video.videoHeight <= 0) {
-			toast.error("Video metadata is still loading");
-			return;
-		}
-
-		const resolvedSettings = resolveExportStartSettings({
-			sourceWidth: video.videoWidth,
-			sourceHeight: video.videoHeight,
-			exportFormat: settings.exportFormat,
-			includeCaptionSidecar: hasCaptionsForSidecar && settings.includeCaptionSidecar,
-			exportEncodingMode: settings.exportEncodingMode,
-			exportQuality: settings.exportQuality,
-			mp4FrameRate: settings.mp4FrameRate,
-			exportBackendPreference: settings.exportBackendPreference,
-			exportPipelineModel: settings.exportPipelineModel,
-			gifFrameRate: settings.gifFrameRate,
-			gifLoop: settings.gifLoop,
-			gifSizePreset: settings.gifSizePreset,
-		});
-
+		session.setGifOptimization(null);
 		session.setExportError(null);
 		session.setExportedFilePath(undefined);
-		session.setShowExportDropdown(true);
-		handleExport(resolvedSettings);
-	}, [videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings, session, handleExport]);
+	}, [videoPath, session]);
+
+	const resolveCurrentSettings = useCallback(
+		(
+			exportFormat: ExportFormat = settings.exportFormat,
+			destination: "download" | "share" = "download",
+		) => {
+			const blocked = (stage: string, message: string) => {
+				const diagnostics = createExportDiagnostics(
+					{ format: exportFormat },
+					destination,
+					beginAppOperation("export.run"),
+				);
+				diagnostics.block(stage);
+				diagnostics.complete(false);
+				toast.error(message);
+				return null;
+			};
+			const playback = videoPlaybackRef.current;
+			if (!videoPath) {
+				return blocked(
+					"missing-media",
+					translate("notifications.noVideo", "No video loaded"),
+				);
+			}
+			if (!playback?.video) {
+				return blocked(
+					"preview-not-ready",
+					translate("notifications.videoNotReady", "Video not ready"),
+				);
+			}
+			const source = getSourceVideoDimensions(playback);
+			if (!source || source.width <= 0 || source.height <= 0) {
+				return blocked(
+					"preview-metadata-not-ready",
+					translate("notifications.metadataLoading", "Video metadata is still loading"),
+				);
+			}
+
+			return resolveExportStartSettings({
+				sourceWidth: source.width,
+				sourceHeight: source.height,
+				exportFormat,
+				includeCaptionSidecar: hasCaptionsForSidecar && settings.includeCaptionSidecar,
+				exportEncodingMode: settings.exportEncodingMode,
+				exportQuality: settings.exportQuality,
+				mp4FrameRate: settings.mp4FrameRate,
+				exportBackendPreference: settings.exportBackendPreference,
+				exportPipelineModel: settings.exportPipelineModel,
+				gifFrameRate: settings.gifFrameRate,
+				gifLoop: settings.gifLoop,
+				gifOptimizeSize: settings.gifOptimizeSize,
+				gifSizePreset: settings.gifSizePreset,
+			});
+		},
+		[videoPath, videoPlaybackRef, hasCaptionsForSidecar, settings],
+	);
+
+	const handleStartExportFromDropdown = useCallback(() => {
+		const resolvedSettings = resolveCurrentSettings();
+		if (!resolvedSettings) return;
+		session.setExportError(null);
+		session.setExportedFilePath(undefined);
+		scheduleExportUpgradePrompt();
+		void handleExport(resolvedSettings, { destination: "download" });
+	}, [resolveCurrentSettings, session, scheduleExportUpgradePrompt, handleExport]);
+
+	const prepareExportForShare = useCallback(async () => {
+		const resolvedSettings = resolveCurrentSettings("mp4", "share");
+		if (!resolvedSettings) return undefined;
+		session.setExportError(null);
+		return handleExport(resolveShareExportSettings(resolvedSettings), { destination: "share" });
+	}, [resolveCurrentSettings, session, handleExport]);
 
 	const handleCancelExport = useCallback(() => {
 		if (!session.isExporting) return;
+		cancelExportUpgradePrompt();
 		session.cancelledExportRunIdRef.current = session.exportRunIdRef.current;
 		session.exportRunIdRef.current += 1;
 		session.exporterRef.current?.cancel();
 		session.exporterRef.current = null;
-		toast.info("Export canceled");
+		toast.info(translate("notifications.exportCanceled", "Export canceled"));
 		session.clearPendingExportSave();
-		session.setShowExportDropdown(false);
 		session.setIsExporting(false);
+		session.setIsOptimizingGif(false);
 		session.setExportProgress(null);
 		session.setExportError(null);
 		session.setExportedFilePath(undefined);
-	}, [session]);
+	}, [session, cancelExportUpgradePrompt]);
 
 	const handleExportDropdownClose = useCallback(() => {
 		session.clearPendingExportSave();
@@ -108,59 +165,108 @@ export function useExportDialogActions({
 	const handleRetrySaveExport = useCallback(async () => {
 		const pendingSave = session.pendingExportSaveRef.current;
 		if (!pendingSave) return;
+		const exportIdentity = { ...session.exportIdentityRef?.current };
+		const { captionSidecar } = pendingSave;
 
-		const saveResult = pendingSave.tempFilePath
-			? await window.electronAPI.finalizeExportedVideo({
-					tempPath: pendingSave.tempFilePath,
-					fileName: pendingSave.fileName,
-					outputPath: null,
-					captionSidecar: pendingSave.captionSidecar,
-				})
-			: pendingSave.arrayBuffer
-				? await window.electronAPI.saveExportedVideo(
-						pendingSave.arrayBuffer,
-						pendingSave.fileName,
-						pendingSave.captionSidecar,
-					)
-				: { success: false, message: "No pending export to save" };
+		const format = pendingSave.fileName.toLowerCase().endsWith(".gif") ? "gif" : "mp4";
+		const diagnostics = createExportDiagnostics(
+			{ format },
+			"download",
+			beginAppOperation("export.save-retry"),
+		);
+		diagnostics.stage("retry-save-output");
+		const save = async () =>
+			pendingSave.tempFilePath
+				? await window.electronAPI.finalizeExportedVideo({
+						tempPath: pendingSave.tempFilePath,
+						fileName: pendingSave.fileName,
+						outputPath: null,
+						captionSidecar,
+					})
+				: pendingSave.arrayBuffer
+					? await window.electronAPI.saveExportedVideo(
+							pendingSave.arrayBuffer,
+							pendingSave.fileName,
+							captionSidecar,
+						)
+					: {
+							success: false,
+							error: undefined,
+							message: translate(
+								"notifications.noPendingExport",
+								"No pending export to save",
+							),
+						};
+		const saveResult = await save().catch((error: unknown) => ({
+			success: false,
+			error: error instanceof Error ? error.message : String(error),
+			message: error instanceof Error ? error.message : undefined,
+			canceled: false,
+			path: undefined,
+		}));
 
 		if (saveResult.canceled) {
+			diagnostics.record("save-canceled");
+			diagnostics.complete(false);
 			session.setExportError(
-				"Save dialog canceled. Click Save Again to save without re-rendering.",
+				translate(
+					"notifications.saveDialogCanceled",
+					"Save dialog canceled. Click Save Again to save without re-rendering.",
+				),
 			);
-			toast.info("Save canceled. You can try again.");
+			toast.info(
+				translate("notifications.saveCanceled", "Save canceled. You can try again."),
+			);
 			return;
 		}
 		if (saveResult.success && saveResult.path) {
+			diagnostics.record("saved");
+			diagnostics.complete(false);
 			session.pendingExportSaveRef.current = null;
 			session.setHasPendingExportSave(false);
 			session.setExportError(null);
 			session.setExportedFilePath(saveResult.path);
-			showExportSuccessToast(saveResult.path);
-			session.setShowExportDropdown(true);
+			recordSuccessfulExport(exportIdentity);
+			showCaptionSidecarWarning(saveResult);
 			return;
 		}
 
-		const errorMessage = saveResult.message || "Failed to save video";
+		const errorMessage =
+			(format === "gif"
+				? translate("notifications.saveGifFailed", "Failed to save GIF")
+				: translate("notifications.saveVideoFailed", "Failed to save video")) +
+			(saveResult.message ? `: ${saveResult.message}` : "");
+		diagnostics.record("save-failed", { error: saveResult.error || errorMessage });
+		diagnostics.complete(false);
 		session.setExportError(errorMessage);
 		toast.error(errorMessage);
-	}, [session, showExportSuccessToast]);
+	}, [session, recordSuccessfulExport]);
 
 	const revealExportedFile = useCallback(async () => {
 		if (!session.exportedFilePath) return;
 		try {
 			const result = await window.electronAPI.revealInFolder(session.exportedFilePath);
 			if (!result.success) {
-				toast.error(result.error || result.message || "Failed to reveal item in folder.");
+				toast.error(
+					translate("notifications.revealFailed", "Failed to reveal item in folder."),
+					{ description: result.error || result.message },
+				);
 			}
 		} catch (error) {
-			toast.error(`Failed to reveal item in folder: ${String(error)}`);
+			toast.error(
+				translate(
+					"notifications.revealError",
+					"Failed to reveal item in folder: {{error}}",
+					{ error: String(error) },
+				),
+			);
 		}
 	}, [session.exportedFilePath]);
 
 	return {
 		handleOpenExportDropdown,
 		handleStartExportFromDropdown,
+		prepareExportForShare,
 		handleCancelExport,
 		handleExportDropdownClose,
 		handleRetrySaveExport,

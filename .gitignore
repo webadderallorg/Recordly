@@ -13,6 +13,15 @@ dist-electron
 dist-ssr
 *.local
 
+# Local credentials; keep only explicitly named templates in Git.
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -24,6 +33,7 @@ dist-ssr
 *.sln
 *.sw?
 release/**
+/windows-ffmpeg/
 *.kiro/
 # npx electron-builder --mac --win
 .tmp/
@@ -34,14 +44,55 @@ vite.config.js
 vite.config.d.ts
 
 # Native capture build artifacts
+electron/native/portal-cursor/target/
+electron/native/bin/linux-*/recordly-portal-cursor
 electron/native/wgc-capture/build/
 electron/native/cursor-monitor/build/
 electron/native/gpu-export-probe/build/
 electron/native/nvidia-cuda-compositor/build/
 electron/native/bin/*/whisper-*
 electron/native/bin/*/whisper-runtime.json
+electron/native/bin/win32-*/*.dll
+electron/native/bin/darwin-*/recordly-saved-sign-in.node
+electron/native/bin/darwin-*/recordly-metal-export
 
 # Local debug helpers
 tmp-*.ps1
 .tmp-*.ps1
 gpu-export-probe.mp4
+
+# Browser test output
+test-results/
+playwright-report/
+test-results-ui-*/
+output/
+.astro/
+
+# Local announcement studio build output
+announcement-studio/.next/
+announcement-studio/.vinext/
+announcement-studio/.wrangler/
+announcement-studio/next-env.d.ts
+
+# Downloaded website reference output is retained locally, not shipped.
+aside-react/extracted/
+
+# Local screenshot-generation harnesses; keep private paths out of source PRs.
+tests/ui/hero-frame.capture.spec.ts
+tests/ui/hero-capture.config.ts
+
+# Workspace-local agent configuration contains absolute paths.
+/.codex/config.toml*
+
+# Supabase CLI links and generated local metadata
+/supabase/.temp/
+/services/supabase/.temp/
+
+# Local tooling and exported diagnostics can contain machine-specific information.
+/.claude/launch.json
+/.claude/tmp-shots/
+/.impeccable/hook.*.json
+/operation-diagnostics.json
+
+# The standalone marketing site has its own dependencies and checks.
+/landing/

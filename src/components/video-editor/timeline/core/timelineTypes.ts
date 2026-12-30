@@ -1,12 +1,18 @@
 import type { Span } from "dnd-timeline";
 import type { ShortcutBinding } from "@/lib/shortcuts";
-import type { ZoomMode } from "../../types";
+import type { AnnotationType, ZoomMode } from "../../types";
+
+export interface ClipSequenceSpan extends Span {
+	/** Insertion index after removing the active clip from the ordered sequence. */
+	sequenceIndex?: number;
+}
 
 export interface TimelineRegionSpan {
 	id: string;
 	start: number;
 	end: number;
 	rowId: string;
+	minResizeStartMs?: number;
 }
 
 export interface TimelineRegion {
@@ -23,8 +29,12 @@ export interface TimelineShortcutBindings {
 	addKeyframe: ShortcutBinding;
 	addZoom: ShortcutBinding;
 	splitClip: ShortcutBinding;
+	trimStart: ShortcutBinding;
+	trimEnd: ShortcutBinding;
 	addAnnotation: ShortcutBinding;
 	deleteSelected: ShortcutBinding;
+	duplicateSelected: ShortcutBinding;
+	playPause: ShortcutBinding;
 }
 
 export interface TimelineRenderItem {
@@ -36,6 +46,7 @@ export interface TimelineRenderItem {
 	audioPath?: string;
 	audioGain?: number;
 	audioNormalize?: boolean;
+	annotationType?: AnnotationType;
 	zoomDepth?: number;
 	zoomMode?: ZoomMode;
 	speedValue?: number;

@@ -1,5 +1,8 @@
 {
 	"zoom": {
+		"selectedOne": "已选中 1 个缩放区段",
+		"selectedCount": "已选中 {{count}} 个缩放区段",
+		"applyAutoZooms": "应用自动缩放",
 		"cannotPlace": "无法在此处放置缩放",
 		"existsOrNoSpace": "此位置已存在缩放或空间不足。",
 		"suggestHandlerUnavailable": "缩放建议处理不可用",
@@ -14,7 +17,11 @@
 		"addedSuggestions": "已添加 {{count}} 个基于交互的缩放建议",
 		"label": "缩放 {{index}}",
 		"addZoom": "添加缩放 (Z)",
-		"suggestZooms": "从光标建议缩放"
+		"suggestZooms": "从光标建议缩放",
+		"automaticOne": "已根据互动操作添加 1 条缩放建议",
+		"automaticMany": "已根据互动操作添加 {{count}} 条缩放建议",
+		"stopAutomatic": "关闭",
+		"fit": "缩放以显示完整时间线"
 	},
 	"trim": {
 		"cannotPlace": "无法在此处放置修剪",
@@ -37,5 +44,11 @@
 	},
 	"addSpeed": "添加变速 (S)",
 	"resizeLeft": "向左调整",
-	"resizeRight": "向右调整"
+	"resizeRight": "向右调整",
+	"hints": {
+		"splitClip": "按 {{binding}} 拆分片段",
+		"addAnnotation": "按 {{binding}} 添加注释",
+		"addAudio": "点击音乐图标添加音频"
+	},
+	"actions": "时间线操作"
 }

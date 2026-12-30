@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { CursorTelemetryPoint } from "../types";
+import { CURSOR_MOTION_PRESETS } from "../cursorMotionPresets";
+import type { ClipRegion, CursorTelemetryPoint } from "../types";
 import {
-	buildInteractionZoomSuggestions,
-	CLICK_CLUSTER_MERGE_GAP_MS,
-	CLICK_CLUSTER_PAD_MS,
-	shouldAutoApplyFreshRecordingZoomsForSource,
-} from "./zoomSuggestionUtils";
+	computeCursorFollowFocus,
+	createCursorFollowCameraState,
+} from "../videoPlayback/cursorFollowCamera";
+import {
+	computeRegionStrength,
+	findDominantRegion,
+	getZoomRegionTiming,
+} from "../videoPlayback/zoomRegionUtils";
+import { buildInteractionZoomSuggestions, CLICK_CLUSTER_MERGE_GAP_MS } from "./zoomSuggestionUtils";
 
 function makeClick(
 	timeMs: number,
@@ -26,50 +31,336 @@ function withMoves(clicks: CursorTelemetryPoint[], totalMs: number): CursorTelem
 }
 
 const TOTAL_MS = 30_000;
+const motion = CURSOR_MOTION_PRESETS.focused;
+const { zoomInEnd, zoomOutStart } = getZoomRegionTiming({ startMs: 0, endMs: 0 }, motion);
+const exitMs = Math.ceil(-zoomOutStart);
+const holdMs = motion.zoomInDurationMs + 500;
+const leadInMs = Math.ceil(zoomInEnd) - 500;
 
-describe("shouldAutoApplyFreshRecordingZoomsForSource", () => {
-	it("allows automatic fresh-recording zooms for landscape captures", () => {
-		expect(shouldAutoApplyFreshRecordingZoomsForSource(1920, 1080)).toBe(true);
-		expect(shouldAutoApplyFreshRecordingZoomsForSource(1280, 960)).toBe(true);
+function playbackRegion(
+	suggestion: ReturnType<typeof buildInteractionZoomSuggestions>["suggestions"][number],
+) {
+	return {
+		id: "auto-zoom",
+		startMs: suggestion.start,
+		endMs: suggestion.end,
+		depth: 2 as const,
+		focus: suggestion.focus,
+	};
+}
+
+describe("auto zooms on edited clips", () => {
+	function suggest(presses: CursorTelemetryPoint[], clips: ClipRegion[], totalMs: number) {
+		return buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves(presses, 14018),
+			clipRegions: clips,
+			totalMs,
+			motion,
+		});
+	}
+
+	it("places retained recording clicks on a left-trimmed timeline instead of its end", () => {
+		const clip = { id: "clip", startMs: 0, endMs: 3712, sourceStartMs: 5988, speed: 1 };
+		const result = suggest(
+			[
+				makeClick(2000),
+				makeClick(2050, 0.5, 0.5, "mouseup"),
+				makeClick(8000, 0.6, 0.4),
+				makeClick(8080, 0.6, 0.4, "mouseup"),
+				makeClick(12000),
+				makeClick(12050, 0.5, 0.5, "mouseup"),
+			],
+			[clip],
+			3712,
+		);
+		expect(result).toEqual({
+			status: "ok",
+			suggestions: [
+				expect.objectContaining({
+					start: clip.endMs - (leadInMs + holdMs + exitMs),
+					end: clip.endMs,
+					focus: { cx: 0.6, cy: 0.4 },
+				}),
+			],
+		});
 	});
 
-	it("blocks automatic fresh-recording zooms for narrow or near-square captures", () => {
-		expect(shouldAutoApplyFreshRecordingZoomsForSource(960, 1020)).toBe(false);
-		expect(shouldAutoApplyFreshRecordingZoomsForSource(1080, 1080)).toBe(false);
+	it("scales click and release times by clip speed before padding the timeline block", () => {
+		const result = suggest(
+			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],
+			[{ id: "fast", startMs: 1000, endMs: 5000, sourceStartMs: 4000, speed: 2 }],
+			5000,
+		);
+		expect(result.suggestions).toMatchObject([
+			{ start: 3000 - leadInMs, end: 3000 + holdMs + exitMs },
+		]);
 	});
 
-	it("allows narrow Windows window captures when click telemetry is available", () => {
-		expect(shouldAutoApplyFreshRecordingZoomsForSource(936, 1028, "win32")).toBe(true);
+	it("projects reordered and duplicated source independently in timeline order", () => {
+		const result = suggest(
+			[
+				makeClick(3000, 0.3),
+				makeClick(3020, 0.3, 0.5, "mouseup"),
+				makeClick(9000, 0.7),
+				makeClick(9020, 0.7, 0.5, "mouseup"),
+			],
+			[
+				{ id: "repeat", startMs: 4000, endMs: 6000, sourceStartMs: 8000, speed: 1 },
+				{ id: "early", startMs: 2000, endMs: 4000, sourceStartMs: 2000, speed: 1 },
+				{ id: "late", startMs: 0, endMs: 2000, sourceStartMs: 8000, speed: 1 },
+			],
+			6000,
+		);
+		expect(result.suggestions).toMatchObject([
+			{ start: 0, end: 2000, focus: { cx: 0.7, cy: 0.5 } },
+			{ start: 2000, end: 4000, focus: { cx: 0.3, cy: 0.5 } },
+			{ start: 4000, end: 6000, focus: { cx: 0.7, cy: 0.5 } },
+		]);
 	});
 
-	it("does not block when source dimensions are not available yet", () => {
-		expect(shouldAutoApplyFreshRecordingZoomsForSource()).toBe(true);
+	it("clips an ongoing hold to the kept source interval and keeps padding inside its clip", () => {
+		const result = suggest(
+			[
+				{ ...makeClick(1000, 0.3), mouseButton: 1 },
+				{ ...makeClick(7000, 0.8, 0.5, "mouseup"), mouseButton: 1 },
+			],
+			[{ id: "held", startMs: 2000, endMs: 5000, sourceStartMs: 3000, speed: 1 }],
+			5000,
+		);
+		expect(result.suggestions).toMatchObject([
+			{ start: 2000, end: 5000, focus: { cx: 0.3, cy: 0.5 } },
+		]);
+	});
+
+	it("does not manufacture zooms from clicks or releases entirely outside the kept interval", () => {
+		const result = suggest(
+			[
+				makeClick(1000),
+				makeClick(3000, 0.5, 0.5, "mouseup"),
+				makeClick(6000),
+				makeClick(6050, 0.5, 0.5, "mouseup"),
+			],
+			[{ id: "kept", startMs: 0, endMs: 3000, sourceStartMs: 3000, speed: 1 }],
+			3000,
+		);
+		expect(result).toEqual({ status: "no-interactions", suggestions: [] });
 	});
 });
 
 describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
-	it("creates one zoom track for a single isolated click with 500ms padding", () => {
+	function suggest(presses: CursorTelemetryPoint[], totalMs = TOTAL_MS) {
+		return buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves(presses, totalMs),
+			totalMs,
+			motion,
+		});
+	}
+
+	it("keeps one auto zoom active from down through a long drag and release", () => {
+		const telemetry = [
+			{ ...makeClick(2000, 0.2, 0.3), mouseButton: 1 as const },
+			makeMove(8000, 0.5, 0.5),
+			{ ...makeClick(14000, 0.8, 0.7, "mouseup"), mouseButton: 1 as const },
+		];
+		const [suggestion] = suggest(telemetry).suggestions;
+		expect(suggestion).toMatchObject({
+			start: 2000 - leadInMs,
+			end: 14500 + exitMs,
+			focus: { cx: 0.2, cy: 0.3 },
+		});
+		const region = playbackRegion(suggestion);
+		expect(computeRegionStrength(region, 2000, motion)).toBeGreaterThan(0.95);
+		for (const time of [2500, 5000, 8000, 12000, 14000, 14500]) {
+			expect(computeRegionStrength(region, time, motion)).toBe(1);
+		}
+		expect(computeRegionStrength(region, 18000, motion)).toBe(0);
+		const camera = createCursorFollowCameraState();
+		computeCursorFollowFocus(
+			camera,
+			telemetry,
+			5000,
+			2,
+			computeRegionStrength(region, 5000, motion),
+			region.focus,
+		);
+		const focus = computeCursorFollowFocus(
+			camera,
+			telemetry,
+			12000,
+			2,
+			computeRegionStrength(region, 12000, motion),
+			region.focus,
+		);
+		expect(focus.cx).toBeGreaterThan(region.focus.cx);
+		expect(focus.cy).toBeGreaterThan(region.focus.cy);
+	});
+
+	it.each(
+		Object.values(CURSOR_MOTION_PRESETS),
+	)("shifts both edges of a $label zoom 500 ms later without changing its length", (preset) => {
+		const telemetry = withMoves(
+			[
+				makeClick(5000, 0.2, 0.3, "double-click"),
+				makeClick(7300, 0.8, 0.7),
+				makeClick(7380, 0.8, 0.7, "mouseup"),
+			],
+			TOTAL_MS,
+		);
+		const original = structuredClone(telemetry);
+		const [suggestion] = buildInteractionZoomSuggestions({
+			cursorTelemetry: telemetry,
+			totalMs: TOTAL_MS,
+			motion: preset,
+		}).suggestions;
+		const region = playbackRegion(suggestion);
+		const timing = getZoomRegionTiming(region, preset);
+		const baseline = getZoomRegionTiming({ startMs: 0, endMs: 0 }, preset);
+		const oldStart = Math.floor(5000 - baseline.zoomInEnd);
+		const oldEnd = Math.ceil(7300 + preset.zoomInDurationMs - baseline.zoomOutStart);
+		expect(region.startMs).toBe(oldStart + 500);
+		expect(region.endMs - region.startMs).toBe(oldEnd - oldStart);
+		expect(computeRegionStrength(region, 5000, preset)).toBeGreaterThan(0.95);
+		const holdUntil = 7300 + preset.zoomInDurationMs + 500;
+		expect(timing.zoomOutStart).toBeGreaterThanOrEqual(holdUntil);
+		expect(timing.zoomOutStart).toBeLessThan(holdUntil + 1);
+		for (const time of [5500, 7300, holdUntil]) {
+			expect(computeRegionStrength(region, time, preset)).toBe(1);
+		}
+		expect(computeRegionStrength(region, holdUntil + 50, preset)).toBeLessThan(1);
+		expect(suggestion.focus).toEqual({ cx: 0.2, cy: 0.3 });
+		expect(telemetry).toEqual(original);
+	});
+
+	it.each([28700, 29800])("finishes the normal exit at the cut for a click at %i ms", (click) => {
+		const [suggestion] = suggest([makeClick(click)]).suggestions;
+		const region = playbackRegion(suggestion);
+		const timing = getZoomRegionTiming(region, motion);
+		expect(region.endMs).toBe(TOTAL_MS);
+		expect(timing.zoomOutStart).toBeCloseTo(TOTAL_MS + zoomOutStart);
+		expect(computeRegionStrength(region, TOTAL_MS - 100, motion)).toBeLessThan(0.1);
+		expect(computeRegionStrength(region, TOTAL_MS, motion)).toBe(0);
+	});
+
+	it("moves only as far as the cut permits without shortening the zoom", () => {
+		const oldEnd = 5000 + motion.zoomInDurationMs + exitMs;
+		const [s] = suggest([makeClick(5000)], oldEnd + 120).suggestions;
+		expect(s.start).toBe(5000 - Math.ceil(zoomInEnd) + 120);
+		expect(s.end).toBe(oldEnd + 120);
+	});
+
+	it("keeps existing blocks intact when they occupy part of the lead-in or exit", () => {
+		const reservedSpans = [
+			{ start: 4000, end: 4500 },
+			{ start: 6250, end: 6500 },
+		];
+		const [suggestion] = buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves([makeClick(5000)], TOTAL_MS),
+			totalMs: TOTAL_MS,
+			motion,
+			reservedSpans,
+		}).suggestions;
+		expect(suggestion).toMatchObject({ start: 4500, end: 6250 });
+	});
+
+	it("keeps neighboring click blocks separate and connects them after the hold", () => {
+		const suggestions = suggest([
+			makeClick(3000),
+			makeClick(5600),
+			makeClick(7600),
+		]).suggestions;
+		expect(suggestions).toHaveLength(2);
+		const [first, second] = suggestions.map(playbackRegion);
+		second.id = "next";
+		expect(first.endMs).toBeLessThanOrEqual(second.startMs);
+		const options = { ...motion, connectZooms: true };
+		for (const time of [3500, 3000 + holdMs - 1]) {
+			expect(findDominantRegion([first, second], time, options)).toMatchObject({
+				strength: 1,
+				zoomingOut: false,
+				transition: null,
+			});
+		}
+	});
+
+	it("keeps stationary holds active too", () => {
+		const result = suggest([makeClick(2000), makeClick(14000, 0.5, 0.5, "mouseup")]);
+		expect(result.suggestions).toMatchObject([{ start: 2000 - leadInMs, end: 14500 + exitMs }]);
+	});
+
+	it("merges a click near the release of a long hold into the same interaction cluster", () => {
+		const result = suggest([
+			makeClick(2000),
+			makeClick(12000, 0.5, 0.5, "mouseup"),
+			makeClick(14000),
+		]);
+		expect(result.suggestions).toMatchObject([
+			{ start: 2000 - leadInMs, end: 14000 + holdMs + exitMs },
+		]);
+	});
+
+	it("does not let an unrelated button release shorten the hold", () => {
+		const result = suggest([
+			{ ...makeClick(2000), mouseButton: 1 },
+			{ ...makeClick(4000, 0.5, 0.5, "right-click"), mouseButton: 2 },
+			{ ...makeClick(4100, 0.5, 0.5, "mouseup"), mouseButton: 2 },
+			{ ...makeClick(14000, 0.5, 0.5, "mouseup"), mouseButton: 1 },
+		]);
+		expect(result.suggestions).toMatchObject([{ start: 2000 - leadInMs, end: 14500 + exitMs }]);
+	});
+
+	it("extends a known held button without a release to the end of the recording", () => {
+		expect(suggest([{ ...makeClick(2000), mouseButton: 1 }]).suggestions).toMatchObject([
+			{ start: 2000 - Math.ceil(zoomInEnd), end: TOTAL_MS },
+		]);
+	});
+
+	it("pairs each repeated click with its own release", () => {
+		const result = suggest([
+			makeClick(2000),
+			makeClick(2050, 0.5, 0.5, "mouseup"),
+			makeClick(10000),
+			makeClick(18000, 0.5, 0.5, "mouseup"),
+		]);
+		expect(result.suggestions).toMatchObject([
+			{ start: 2000 - leadInMs, end: 2000 + holdMs + exitMs },
+			{ start: 10000 - leadInMs, end: 18500 + exitMs },
+		]);
+	});
+
+	it("checks reserved spans against the whole hold, including its later portion", () => {
+		const result = buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves(
+				[makeClick(2000), makeClick(14000, 0.5, 0.5, "mouseup")],
+				TOTAL_MS,
+			),
+			totalMs: TOTAL_MS,
+			motion,
+			reservedSpans: [{ start: 10000, end: 11000 }],
+		});
+		expect(result.status).toBe("no-slots");
+	});
+	it("uses both sides of an isolated click for the lead-in and delayed exit", () => {
 		const telemetry = withMoves([makeClick(5_000)], TOTAL_MS);
 
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
 		expect(result.suggestions).toHaveLength(1);
 
 		const [s] = result.suggestions;
-		expect(s.start).toBe(5_000 - CLICK_CLUSTER_PAD_MS);
-		expect(s.end).toBe(5_000 + CLICK_CLUSTER_PAD_MS);
+		expect(s.start).toBe(5000 - leadInMs);
+		expect(s.end).toBe(5000 + holdMs + exitMs);
 	});
 
 	it("accepts a single explicit click sample without needing surrounding moves", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: [makeClick(5_000)],
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
@@ -83,15 +374,15 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: withMoves([makeClick(5_000, 0.5, 0.5, interactionType)], TOTAL_MS),
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
 		expect(result.suggestions).toHaveLength(1);
 
 		const [suggestion] = result.suggestions;
-		expect(suggestion.start).toBe(5_000 - CLICK_CLUSTER_PAD_MS);
-		expect(suggestion.end).toBe(5_000 + CLICK_CLUSTER_PAD_MS);
+		expect(suggestion.start).toBe(5000 - leadInMs);
+		expect(suggestion.end).toBe(5000 + holdMs + exitMs);
 	});
 
 	it("merges two clicks within 2500ms into one zoom track", () => {
@@ -103,7 +394,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
@@ -111,8 +402,8 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 
 		const [s] = result.suggestions;
 		const lastClickMs = 4_000 + CLICK_CLUSTER_MERGE_GAP_MS - 1;
-		expect(s.start).toBe(4_000 - CLICK_CLUSTER_PAD_MS);
-		expect(s.end).toBe(lastClickMs + CLICK_CLUSTER_PAD_MS);
+		expect(s.start).toBe(4000 - leadInMs);
+		expect(s.end).toBe(lastClickMs + holdMs + exitMs);
 	});
 
 	it("splits two clicks more than 2500ms apart into separate zoom tracks", () => {
@@ -124,17 +415,33 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
 		expect(result.suggestions).toHaveLength(2);
 
 		const [a, b] = result.suggestions;
-		expect(a.start).toBe(click1 - CLICK_CLUSTER_PAD_MS);
-		expect(a.end).toBe(click1 + CLICK_CLUSTER_PAD_MS);
-		expect(b.start).toBe(click2 - CLICK_CLUSTER_PAD_MS);
-		expect(b.end).toBe(click2 + CLICK_CLUSTER_PAD_MS);
+		expect(a.start).toBe(click1 - leadInMs);
+		expect(a.end).toBe(click1 + holdMs + exitMs);
+		expect(b.start).toBeGreaterThanOrEqual(a.end);
+		expect(b.end).toBe(click2 + holdMs + exitMs);
+	});
+
+	it("keeps adjacent cinematic zooms separate and shifts both together", () => {
+		const preset = CURSOR_MOTION_PRESETS.smooth;
+		const first = 5000;
+		const next = first + CLICK_CLUSTER_MERGE_GAP_MS + 1;
+		const { suggestions } = buildInteractionZoomSuggestions({
+			cursorTelemetry: withMoves([makeClick(first), makeClick(next)], TOTAL_MS),
+			totalMs: TOTAL_MS,
+			motion: preset,
+		});
+		expect(suggestions).toHaveLength(2);
+		expect(suggestions[0].end).toBe(suggestions[1].start);
+		const timing = getZoomRegionTiming(playbackRegion(suggestions[1]), preset);
+		expect(timing.zoomInEnd).toBeGreaterThan(next + 499);
+		expect(timing.zoomInEnd).toBeLessThanOrEqual(next + 500);
 	});
 
 	it("chains multiple clicks: 3 in a row within 2500ms each become one track", () => {
@@ -144,15 +451,15 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");
 		expect(result.suggestions).toHaveLength(1);
 
 		const [s] = result.suggestions;
-		expect(s.start).toBe(0); // clamped to 0 (would be -500)
-		expect(s.end).toBe(4_000 + CLICK_CLUSTER_PAD_MS);
+		expect(s.start).toBe(0);
+		expect(s.end).toBe(4000 + motion.zoomInDurationMs + exitMs);
 	});
 
 	it("returns no-interactions when there are no click telemetry points", () => {
@@ -167,7 +474,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("no-interactions");
@@ -185,7 +492,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: telemetry,
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("no-interactions");
@@ -198,7 +505,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: withMoves([makeClick(click)], TOTAL_MS),
 			totalMs: TOTAL_MS,
-			defaultDurationMs: 3_000,
+			motion,
 			reservedSpans: [{ start: 4_000, end: 6_000 }], // overlaps the cluster window
 		});
 
@@ -210,7 +517,7 @@ describe("buildInteractionZoomSuggestions (click-cluster logic)", () => {
 		const result = buildInteractionZoomSuggestions({
 			cursorTelemetry: withMoves([makeClick(200)], 1_000),
 			totalMs: 1_000,
-			defaultDurationMs: 3_000,
+			motion,
 		});
 
 		expect(result.status).toBe("ok");

@@ -8,17 +8,16 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
-import type { useExportSettings } from "../export/useExportSettings";
+import type { EditorHistoryStack } from "../editorHistory";
+import { persistEditorHistory, restoreEditorHistory } from "../editorHistoryPersistence";
 import type { UnsavedChangesDecision } from "../layout/EditorDialogs";
 import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
-	getDefaultBorderRadiusPercent,
-	legacyBorderRadiusPixelsToPercent,
-	normalizeProjectEditor,
+	normalizeSavedProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
 	validateProjectData,
@@ -29,13 +28,15 @@ import type { useTimelineState } from "../state/useTimelineState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { cloneStructured } from "../videoEditorUtils";
+import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
+import { migrateLegacyTrimOnlyProject } from "./legacyTrimMigration";
 
 type Input = {
+	restoringPreferencesRef: MutableRefObject<boolean>;
 	t: (key: string) => string;
 	project: ReturnType<typeof useProjectState>;
 	appearance: ReturnType<typeof useAppearanceState>;
 	timeline: ReturnType<typeof useTimelineState>;
-	exportSettings: ReturnType<typeof useExportSettings>;
 	aspectRatio: AspectRatio;
 	setAspectRatio: Dispatch<SetStateAction<AspectRatio>>;
 	currentSourcePath: string | null;
@@ -55,6 +56,8 @@ type Input = {
 		editor: Parameters<typeof createProjectData>[1],
 	) => Parameters<typeof createProjectData>[1];
 	resetHistory: () => void;
+	restoreHistory: (stack: EditorHistoryStack) => void;
+	persistedHistory: ReturnType<typeof persistEditorHistory>;
 	refs: {
 		nextZoomIdRef: MutableRefObject<number>;
 		nextClipIdRef: MutableRefObject<number>;
@@ -64,168 +67,233 @@ type Input = {
 		clipInitializedRef: MutableRefObject<boolean>;
 		autoFullTrackClipIdRef: MutableRefObject<string | null>;
 		autoFullTrackClipEndMsRef: MutableRefObject<number | null>;
-		pendingFreshRecordingAutoZoomPathRef: MutableRefObject<string | null>;
-		pendingFreshRecordingAutoSuggestTelemetryCountRef: MutableRefObject<number>;
-		autoSuggestedVideoPathRef: MutableRefObject<string | null>;
 	};
+};
+
+export type ApplyProjectOptions = {
+	isCurrent?: () => boolean;
+	refreshLibrary?: boolean;
 };
 
 export function useProjectLifecycle(input: Input) {
 	const { project, appearance } = input;
 	const inputRef = useRef(input);
+
 	inputRef.current = input;
 	const pendingSaveDialogRef = useRef<{ resolve(saved: boolean): void } | null>(null);
 	const pendingUnsavedDialogRef = useRef<{
 		resolve(decision: UnsavedChangesDecision): void;
 	} | null>(null);
 
-	const applyLoadedProject = useCallback(async (candidate: unknown, path?: string | null) => {
-		const current = inputRef.current;
-		const { project, appearance, timeline, exportSettings, refs } = current;
-		if (!validateProjectData(candidate)) return false;
-		const loadedProject = candidate;
-		const sourcePath = fromFileUrl(loadedProject.videoPath);
-		const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
-		const editor = normalizeProjectEditor({
-			...persistedEditor,
-			borderRadius:
-				loadedProject.version < 2 && typeof persistedEditor.borderRadius === "number"
-					? persistedEditor.borderRadius === 0
-						? getDefaultBorderRadiusPercent()
-						: legacyBorderRadiusPixelsToPercent(persistedEditor.borderRadius)
-					: persistedEditor.borderRadius,
-		});
-		try {
-			current.videoPlaybackRef.current?.pause();
-		} catch {
-			/* preview may be tearing down */
-		}
-		current.setIsPlaying(false);
-		current.setCurrentTime(0);
-		current.setDuration(0);
-		project.setError(null);
-		project.setVideoSourcePath(sourcePath);
-		project.setCurrentProjectPath(path ?? null);
-		refs.pendingFreshRecordingAutoZoomPathRef.current = null;
-		if (editor.webcam.sourcePath) {
-			await window.electronAPI.setCurrentRecordingSession?.(
-				{
+	const applyLoadedProject = useCallback(
+		async (
+			candidate: unknown,
+			path?: string | null,
+			options?: ApplyProjectOptions,
+			restoringCheckpoint = false,
+			beforeRestore?: () => void,
+		) => {
+			const isCurrent = options?.isCurrent ?? (() => true);
+			const current = inputRef.current;
+			const { project, appearance, timeline, refs } = current;
+			if (!validateProjectData(candidate)) return false;
+			const loadedProject = candidate;
+			const sourcePath = fromFileUrl(loadedProject.videoPath);
+			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
+			const normalizedEditor = normalizeSavedProjectEditor(
+				persistedEditor,
+				loadedProject.version,
+			);
+			const hasSavedClipSequence = Array.isArray(persistedEditor.clipRegions);
+			// Probe before replacing any editor state, so a failed legacy migration is transactional.
+			const editor = await migrateLegacyTrimOnlyProject(
+				normalizedEditor,
+				hasSavedClipSequence,
+				async () => {
+					const result = await window.electronAPI.probeNativeVideoMetadata(sourcePath);
+					if (!result.success || !result.metadata) {
+						throw new Error(
+							"Could not read the recording duration for this legacy project.",
+						);
+					}
+					return result.metadata.duration * 1000;
+				},
+			);
+
+			if (!isCurrent()) return false;
+			const videoUrl = await resolveVideoUrl(sourcePath);
+			if (!isCurrent()) return false;
+			let checkpointToken: string | undefined;
+			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
+			if (restoringCheckpoint) {
+				const restored = await window.electronAPI.prepareCheckpointMedia({
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
-				},
-				{ preserveProjectPath: Boolean(path) },
-			);
-			const session = await window.electronAPI.getCurrentRecordingSession?.();
-			current.applySessionPresentation(session?.success ? session.session : null);
-		} else {
-			await window.electronAPI.setCurrentVideoPath(sourcePath, {
-				preserveProjectPath: Boolean(path),
-			});
-			current.applySessionPresentation(null);
-		}
-		project.setVideoPath(await resolveVideoUrl(sourcePath));
+				});
+				if (!restored.success) return false;
+				checkpointToken = restored.token;
+				presentation = restored.session;
+			} else if (editor.webcam.sourcePath) {
+				const result = await window.electronAPI.setCurrentRecordingSession?.(
+					{
+						videoPath: sourcePath,
+						webcamPath: editor.webcam.sourcePath,
+						timeOffsetMs: editor.webcam.timeOffsetMs,
+					},
+					{ preserveProjectPath: Boolean(path) },
+				);
+				if (result && !result.success) throw new Error("Could not load project media");
+				const session = await window.electronAPI.getCurrentRecordingSession?.();
+				presentation = session?.success ? session.session : null;
+			} else {
+				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
+					preserveProjectPath: Boolean(path),
+				});
+				if (!result.success) throw new Error("Could not load project media");
+			}
+			if (!isCurrent()) return false;
+			if (restoringCheckpoint) {
+				if (!checkpointToken || !window.electronAPI.commitCheckpointMedia(checkpointToken))
+					return false;
+				beforeRestore?.();
+			}
+			current.applySessionPresentation(presentation);
+			// Keep the current edit intact until the replacement source is ready.
+			try {
+				current.videoPlaybackRef.current?.pause();
+			} catch {
+				/* preview may be tearing down */
+			}
+			current.setIsPlaying(false);
+			current.setCurrentTime(0);
+			// An unchanged preview does not emit loadedmetadata again on restore.
+			if (project.videoPath !== videoUrl || current.currentSourcePath !== sourcePath)
+				current.setDuration(0);
+			project.setError(null);
+			project.setVideoSourcePath(sourcePath);
+			project.setCurrentProjectPath(path ?? null);
+			project.setVideoPath(videoUrl);
+			project.setOpenedSavedProject(true);
 
-		appearance.setWallpaper(editor.wallpaper);
-		appearance.setShadowIntensity(editor.shadowIntensity);
-		appearance.setBackgroundBlur(editor.backgroundBlur);
-		appearance.setZoomMotionBlur(editor.zoomMotionBlur);
-		appearance.setZoomMotionBlurTuning({ ...editor.zoomMotionBlurTuning });
-		appearance.setConnectZooms(editor.connectZooms);
-		appearance.setZoomInDurationMs(editor.zoomInDurationMs);
-		appearance.setZoomInOverlapMs(editor.zoomInOverlapMs);
-		appearance.setZoomOutDurationMs(editor.zoomOutDurationMs);
-		appearance.setConnectedZoomGapMs(editor.connectedZoomGapMs);
-		appearance.setConnectedZoomDurationMs(editor.connectedZoomDurationMs);
-		appearance.setZoomInEasing(editor.zoomInEasing);
-		appearance.setZoomOutEasing(editor.zoomOutEasing);
-		appearance.setConnectedZoomEasing(editor.connectedZoomEasing);
-		appearance.setShowCursor(editor.showCursor);
-		appearance.setLoopCursor(editor.loopCursor);
-		appearance.setCursorStyle(editor.cursorStyle);
-		appearance.setCursorSize(editor.cursorSize);
-		appearance.setCursorSmoothing(editor.cursorSmoothing);
-		appearance.setCursorSpringStiffnessMultiplier(editor.cursorSpringStiffnessMultiplier);
-		appearance.setCursorSpringDampingMultiplier(editor.cursorSpringDampingMultiplier);
-		appearance.setCursorSpringMassMultiplier(editor.cursorSpringMassMultiplier);
-		appearance.setCameraSpringStiffnessMultiplier(editor.cameraSpringStiffnessMultiplier);
-		appearance.setCameraSpringDampingMultiplier(editor.cameraSpringDampingMultiplier);
-		appearance.setCameraSpringMassMultiplier(editor.cameraSpringMassMultiplier);
-		appearance.setCursorClickEffect(editor.cursorClickEffect);
-		appearance.setCursorClickEffectColor(editor.cursorClickEffectColor);
-		appearance.setCursorClickEffectScale(editor.cursorClickEffectScale);
-		appearance.setCursorClickEffectOpacity(editor.cursorClickEffectOpacity);
-		appearance.setCursorClickEffectDurationMs(editor.cursorClickEffectDurationMs);
-		appearance.setZoomSmoothness(editor.zoomSmoothness);
-		appearance.setZoomClassicMode(editor.zoomClassicMode);
-		appearance.setCursorMotionBlur(editor.cursorMotionBlur);
-		appearance.setCursorClickBounce(editor.cursorClickBounce);
-		appearance.setCursorClickBounceDuration(editor.cursorClickBounceDuration);
-		appearance.setCursorSway(editor.cursorSway);
-		appearance.setBorderRadius(editor.borderRadius);
-		appearance.setPadding(editor.padding);
-		appearance.setCropRegion(editor.cropRegion);
-		appearance.setWebcam(editor.webcam);
-		appearance.setKeystrokeOverlay(editor.keystrokeOverlay);
-		timeline.setZoomRegions(editor.zoomRegions);
-		timeline.setTrimRegions(editor.trimRegions);
-		timeline.setClipRegions(editor.clipRegions);
-		// An explicit empty clip list means the user deleted all footage, not a legacy project.
-		refs.clipInitializedRef.current = Array.isArray(persistedEditor.clipRegions);
-		refs.autoFullTrackClipIdRef.current = null;
-		refs.autoFullTrackClipEndMsRef.current = null;
-		timeline.setSpeedRegions(editor.speedRegions);
-		timeline.setAnnotationRegions(editor.annotationRegions);
-		timeline.setAudioRegions(editor.audioRegions);
-		timeline.setSourceAudioTrackSettingsByClip(editor.sourceAudioTrackSettingsByClip ?? {});
-		timeline.setDefaultSourceAudioTrackSettings(editor.defaultSourceAudioTrackSettings ?? {});
-		timeline.setAutoCaptions(editor.autoCaptions);
-		timeline.setAutoCaptionSettings(editor.autoCaptionSettings);
-		current.setAspectRatio(editor.aspectRatio);
-		exportSettings.setExportEncodingMode(editor.exportEncodingMode);
-		exportSettings.setExportBackendPreference(editor.exportBackendPreference);
-		exportSettings.setExportPipelineModel(editor.exportPipelineModel);
-		exportSettings.setExportQuality(editor.exportQuality);
-		exportSettings.setMp4FrameRate(editor.mp4FrameRate);
-		exportSettings.setExportFormat(editor.exportFormat);
-		exportSettings.setGifFrameRate(editor.gifFrameRate);
-		exportSettings.setGifLoop(editor.gifLoop);
-		exportSettings.setGifSizePreset(editor.gifSizePreset);
-		timeline.setSelectedZoomId(null);
-		timeline.setSelectedClipId(null);
-		timeline.setSelectedAnnotationId(null);
-		timeline.setSelectedAudioId(null);
-		refs.nextZoomIdRef.current = deriveNextId(
-			"zoom",
-			editor.zoomRegions.map(({ id }) => id),
-		);
-		refs.nextClipIdRef.current = deriveNextId(
-			"clip",
-			editor.clipRegions.map(({ id }) => id),
-		);
-		refs.nextAudioIdRef.current = deriveNextId(
-			"audio",
-			editor.audioRegions.map(({ id }) => id),
-		);
-		refs.nextAnnotationIdRef.current = deriveNextId(
-			"annotation",
-			editor.annotationRegions.map(({ id }) => id),
-		);
-		refs.nextAnnotationZIndexRef.current =
-			editor.annotationRegions.reduce((max, region) => Math.max(max, region.zIndex), 0) + 1;
-		current.resetHistory();
-		project.setLastSavedSnapshot(
-			cloneStructured(
-				createProjectData(
-					sourcePath,
-					current.buildPersistedEditorState(editor),
-					loadedProject.projectId ?? null,
-				),
-			),
-		);
-		await current.refreshProjectLibrary();
-		return true;
-	}, []);
+			// Restoring a project's look must not replace defaults for future recordings.
+			current.restoringPreferencesRef.current = true;
+			appearance.setWallpaper(editor.wallpaper);
+			appearance.setShadowIntensity(editor.shadowIntensity);
+			appearance.setBackgroundBlur(editor.backgroundBlur);
+			appearance.setZoomMotionBlur(editor.zoomMotionBlur);
+			appearance.setZoomMotionBlurTuning({ ...editor.zoomMotionBlurTuning });
+			appearance.setConnectZooms(editor.connectZooms);
+			appearance.setZoomInDurationMs(editor.zoomInDurationMs);
+			appearance.setZoomInOverlapMs(editor.zoomInOverlapMs);
+			appearance.setZoomOutDurationMs(editor.zoomOutDurationMs);
+			appearance.setConnectedZoomGapMs(editor.connectedZoomGapMs);
+			appearance.setConnectedZoomDurationMs(editor.connectedZoomDurationMs);
+			appearance.setZoomInEasing(editor.zoomInEasing);
+			appearance.setZoomOutEasing(editor.zoomOutEasing);
+			appearance.setConnectedZoomEasing(editor.connectedZoomEasing);
+			appearance.setShowCursor(editor.showCursor);
+			appearance.setLoopCursor(editor.loopCursor);
+			appearance.setAlwaysUsePointerCursor(editor.alwaysUsePointerCursor);
+			appearance.setCursorStyle(editor.cursorStyle);
+			appearance.setCursorSize(editor.cursorSize);
+			appearance.setCursorSmoothing(editor.cursorSmoothing);
+			appearance.setCursorSpringStiffnessMultiplier(editor.cursorSpringStiffnessMultiplier);
+			appearance.setCursorSpringDampingMultiplier(editor.cursorSpringDampingMultiplier);
+			appearance.setCursorSpringMassMultiplier(editor.cursorSpringMassMultiplier);
+			appearance.setCameraSpringStiffnessMultiplier(editor.cameraSpringStiffnessMultiplier);
+			appearance.setCameraSpringDampingMultiplier(editor.cameraSpringDampingMultiplier);
+			appearance.setCameraSpringMassMultiplier(editor.cameraSpringMassMultiplier);
+			appearance.setCursorClickEffect(editor.cursorClickEffect);
+			appearance.setCursorClickEffectColor(editor.cursorClickEffectColor);
+			appearance.setCursorPerButtonClickEffects(editor.cursorPerButtonClickEffects);
+			appearance.setCursorClickEffectScale(editor.cursorClickEffectScale);
+			appearance.setCursorClickEffectOpacity(editor.cursorClickEffectOpacity);
+			appearance.setCursorClickEffectDurationMs(editor.cursorClickEffectDurationMs);
+			appearance.setZoomSmoothness(editor.zoomSmoothness);
+			appearance.setZoomClassicMode(editor.zoomClassicMode);
+			appearance.setCursorMotionBlur(editor.cursorMotionBlur);
+			appearance.setCursorClickBounce(editor.cursorClickBounce);
+			appearance.setCursorClickBounceDuration(editor.cursorClickBounceDuration);
+			appearance.setCursorSway(editor.cursorSway);
+			appearance.setCursorZoomScaling(editor.cursorZoomScaling);
+			appearance.setCursorIdleHide(editor.cursorIdleHide);
+			appearance.setBorderRadius(editor.borderRadius);
+			appearance.setPadding(editor.padding);
+			appearance.setCropRegion(editor.cropRegion);
+			const webcam = {
+				...editor.webcam,
+				loop:
+					editor.webcam.loop ??
+					(!editor.webcam.visibleRanges &&
+						shouldLoopWebcamSource(
+							sourcePath,
+							editor.webcam.sourcePath ? fromFileUrl(editor.webcam.sourcePath) : null,
+							editor.webcam.timeOffsetMs,
+						)),
+			};
+			appearance.setWebcam(webcam);
+			timeline.setZoomRegions(editor.zoomRegions);
+			timeline.setTrimRegions(editor.trimRegions);
+			timeline.setClipRegions(editor.clipRegions);
+			// An explicit empty clip list means the user deleted all footage, not a legacy project.
+			refs.clipInitializedRef.current = hasSavedClipSequence || editor !== normalizedEditor;
+			refs.autoFullTrackClipIdRef.current = null;
+			refs.autoFullTrackClipEndMsRef.current = null;
+			timeline.setSpeedRegions(editor.speedRegions);
+			timeline.setAnnotationRegions(editor.annotationRegions);
+			timeline.setAudioRegions(editor.audioRegions);
+			timeline.setSourceAudioTrackSettingsByClip(editor.sourceAudioTrackSettingsByClip ?? {});
+			timeline.setDefaultSourceAudioTrackSettings(
+				editor.defaultSourceAudioTrackSettings ?? {},
+			);
+			timeline.setAutoCaptions(editor.autoCaptions);
+			timeline.setAutoCaptionSettings(editor.autoCaptionSettings);
+			current.setAspectRatio(editor.aspectRatio);
+			timeline.setSelectedZoomId(null);
+			timeline.setSelectedClipId(null);
+			timeline.setSelectedAnnotationId(null);
+			timeline.setSelectedAudioId(null);
+			refs.nextZoomIdRef.current = deriveNextId(
+				"zoom",
+				editor.zoomRegions.map(({ id }) => id),
+			);
+			refs.nextClipIdRef.current = deriveNextId(
+				"clip",
+				editor.clipRegions.map(({ id }) => id),
+			);
+			refs.nextAudioIdRef.current = deriveNextId(
+				"audio",
+				editor.audioRegions.map(({ id }) => id),
+			);
+			refs.nextAnnotationIdRef.current = deriveNextId(
+				"annotation",
+				editor.annotationRegions.map(({ id }) => id),
+			);
+			refs.nextAnnotationZIndexRef.current =
+				editor.annotationRegions.reduce((max, region) => Math.max(max, region.zIndex), 0) +
+				1;
+			const appliedEditor = { ...editor, webcam };
+			const restoredHistory = restoreEditorHistory(loadedProject.history, appliedEditor);
+			current.restoreHistory(restoredHistory);
+			// A checkpoint is a live edit. Keep the on-disk baseline for autosave.
+			if (!restoringCheckpoint) {
+				project.setLastSavedSnapshot(
+					cloneStructured(
+						createProjectData(
+							sourcePath,
+							current.buildPersistedEditorState(appliedEditor),
+							loadedProject.projectId,
+							persistEditorHistory(restoredHistory),
+						),
+					),
+				);
+			}
+			if (options?.refreshLibrary !== false) await current.refreshProjectLibrary();
+			return true;
+		},
+		[],
+	);
 
 	const currentProjectSnapshot = useMemo(
 		() =>
@@ -234,12 +302,14 @@ export function useProjectLifecycle(input: Input) {
 						input.currentSourcePath,
 						input.currentPersistedEditorState,
 						project.lastSavedSnapshot?.projectId ?? null,
+						input.persistedHistory,
 					)
 				: null,
 		[
 			input.currentSourcePath,
 			input.currentPersistedEditorState,
 			project.lastSavedSnapshot?.projectId,
+			input.persistedHistory,
 		],
 	);
 	const resolveProjectSaveDialog = useCallback(
@@ -329,6 +399,7 @@ export function useProjectLifecycle(input: Input) {
 	const resetSourceScopedEditorState = useCallback(() => {
 		const current = inputRef.current;
 		const { timeline, refs } = current;
+		current.project.setOpenedSavedProject(false);
 		timeline.setZoomRegions([]);
 		timeline.setTrimRegions([]);
 		timeline.setClipRegions([]);
@@ -354,8 +425,6 @@ export function useProjectLifecycle(input: Input) {
 		refs.nextAudioIdRef.current = 1;
 		refs.nextAnnotationIdRef.current = 1;
 		refs.nextAnnotationZIndexRef.current = 1;
-		refs.pendingFreshRecordingAutoSuggestTelemetryCountRef.current = 0;
-		refs.autoSuggestedVideoPathRef.current = null;
 		current.resetHistory();
 	}, []);
 	const handleUploadWebcam = useCallback(async () => {
@@ -365,6 +434,9 @@ export function useProjectLifecycle(input: Input) {
 			...previous,
 			enabled: true,
 			sourcePath: result.path ?? null,
+			loop: true,
+			hideAfterMs: undefined,
+			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));
 		await syncRecordingSessionWebcam(result.path, DEFAULT_WEBCAM_TIME_OFFSET_MS);
@@ -375,6 +447,9 @@ export function useProjectLifecycle(input: Input) {
 			...previous,
 			enabled: false,
 			sourcePath: null,
+			loop: false,
+			hideAfterMs: undefined,
+			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));
 		await syncRecordingSessionWebcam(null);

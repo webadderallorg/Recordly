@@ -1,9 +1,21 @@
-import type { CursorTelemetryPoint, ZoomFocus } from "../types";
+import {
+	type ClipRegion,
+	type CursorTelemetryPoint,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	type ZoomFocus,
+} from "../types";
+import { getCursorPressIntervals } from "../videoPlayback/cursorPress";
+import { getZoomPresentationTiming, type ZoomPresentationOptions } from "./core/zoomPresentation";
+import { detectInteractionCandidates } from "./cursorInteractionCandidates";
 
-export const MIN_DWELL_DURATION_MS = 450;
-export const MAX_DWELL_DURATION_MS = 2600;
-export const DWELL_MOVE_THRESHOLD = 0.02;
-export const MIN_FRESH_RECORDING_AUTO_ZOOM_SOURCE_ASPECT_RATIO = 1.2;
+export {
+	DWELL_MOVE_THRESHOLD,
+	detectInteractionCandidates,
+	detectZoomDwellCandidates,
+	MAX_DWELL_DURATION_MS,
+	MIN_DWELL_DURATION_MS,
+} from "./cursorInteractionCandidates";
 
 export interface ZoomDwellCandidate {
 	centerTimeMs: number;
@@ -12,6 +24,7 @@ export interface ZoomDwellCandidate {
 }
 
 export interface CursorInteractionCandidate extends ZoomDwellCandidate {
+	endTimeMs?: number;
 	kind:
 		| "dwell"
 		| "click-like"
@@ -40,37 +53,13 @@ export interface InteractionZoomSuggestionResult {
 	suggestions: SuggestedZoomRegion[];
 }
 
-export function shouldAutoApplyFreshRecordingZoomsForSource(
-	sourceWidth?: number,
-	sourceHeight?: number,
-	platform?: string,
-): boolean {
-	// Window capture on Windows legitimately produces portrait and near-square
-	// sources. Click telemetry is already normalized to that captured window, so
-	// its aspect ratio is not a reason to suppress interaction-based zooms.
-	if (platform === "win32") {
-		return true;
-	}
-
-	if (
-		!Number.isFinite(sourceWidth) ||
-		!Number.isFinite(sourceHeight) ||
-		(sourceWidth ?? 0) <= 0 ||
-		(sourceHeight ?? 0) <= 0
-	) {
-		return true;
-	}
-
-	return (
-		(sourceWidth as number) / (sourceHeight as number) >=
-		MIN_FRESH_RECORDING_AUTO_ZOOM_SOURCE_ASPECT_RATIO
-	);
-}
-
 /** Max gap between consecutive clicks before they are split into separate zoom clusters. */
 export const CLICK_CLUSTER_MERGE_GAP_MS = 2500;
-/** Padding added before the first click and after the last click in a cluster. */
-export const CLICK_CLUSTER_PAD_MS = 500;
+
+const AUTO_ZOOM_LEAD_IN_MS = 1000;
+const AUTO_ZOOM_DELAY_MS = 500;
+const MIN_AUTO_ZOOM_LEAD_MS = AUTO_ZOOM_LEAD_IN_MS - AUTO_ZOOM_DELAY_MS;
+
 const EXPLICIT_CLICK_TYPES = new Set<NonNullable<CursorTelemetryPoint["interactionType"]>>([
 	"click",
 	"double-click",
@@ -93,7 +82,11 @@ function normalizeTelemetrySample(
 		cx: Math.max(0, Math.min(sample.cx, 1)),
 		cy: Math.max(0, Math.min(sample.cy, 1)),
 		interactionType: sample.interactionType,
+		...(sample.mouseButton ? { mouseButton: sample.mouseButton } : {}),
 		cursorType: sample.cursorType,
+		...(typeof sample.cursorVisible === "boolean"
+			? { cursorVisible: sample.cursorVisible }
+			: {}),
 	};
 }
 
@@ -125,7 +118,7 @@ export function normalizeCursorTelemetry(
 		.sort((a, b) => a.timeMs - b.timeMs)
 		.map((sample) => normalizeTelemetrySample(sample, totalMs));
 
-	const interactions = detectInteractionCandidates(normalized);
+	const interactions = detectInteractionCandidates(normalized, totalMs);
 	for (const candidate of interactions) {
 		if (candidate.kind === "text-selection") {
 			applyCursorTypeInRange(
@@ -148,15 +141,11 @@ export function normalizeCursorTelemetry(
 		}
 	}
 
-	for (const sample of normalized) {
+	for (const { down: sample, up: mouseUp } of getCursorPressIntervals(normalized, totalMs)) {
 		if (sample.interactionType !== "click" && sample.interactionType !== "double-click") {
 			continue;
 		}
 
-		const mouseUp = normalized.find(
-			(candidate) =>
-				candidate.timeMs > sample.timeMs && candidate.interactionType === "mouseup",
-		);
 		if (!mouseUp) {
 			continue;
 		}
@@ -178,214 +167,52 @@ export function normalizeCursorTelemetry(
 	return normalized;
 }
 
-export function detectZoomDwellCandidates(samples: CursorTelemetryPoint[]): ZoomDwellCandidate[] {
-	if (samples.length < 2) {
-		return [];
-	}
-
-	const dwellCandidates: ZoomDwellCandidate[] = [];
-	let runStart = 0;
-
-	const pushRunIfDwell = (startIndex: number, endIndexExclusive: number) => {
-		if (endIndexExclusive - startIndex < 2) {
-			return;
-		}
-
-		const start = samples[startIndex];
-		const end = samples[endIndexExclusive - 1];
-		const runDuration = end.timeMs - start.timeMs;
-		if (runDuration < MIN_DWELL_DURATION_MS || runDuration > MAX_DWELL_DURATION_MS) {
-			return;
-		}
-
-		const runSamples = samples.slice(startIndex, endIndexExclusive);
-		const avgCx = runSamples.reduce((sum, sample) => sum + sample.cx, 0) / runSamples.length;
-		const avgCy = runSamples.reduce((sum, sample) => sum + sample.cy, 0) / runSamples.length;
-
-		dwellCandidates.push({
-			centerTimeMs: Math.round((start.timeMs + end.timeMs) / 2),
-			focus: { cx: avgCx, cy: avgCy },
-			strength: runDuration,
-		});
-	};
-
-	for (let index = 1; index < samples.length; index += 1) {
-		const prev = samples[index - 1];
-		const curr = samples[index];
-		const distance = Math.hypot(curr.cx - prev.cx, curr.cy - prev.cy);
-
-		if (distance > DWELL_MOVE_THRESHOLD) {
-			pushRunIfDwell(runStart, index);
-			runStart = index;
-		}
-	}
-	pushRunIfDwell(runStart, samples.length);
-
-	return dwellCandidates;
-}
-
-export function detectInteractionCandidates(
-	samples: CursorTelemetryPoint[],
-): CursorInteractionCandidate[] {
-	// --- Phase 1: Explicit interaction events (from uiohook telemetry) ---
-	const clickEvents = samples.filter((sample) => isExplicitClickType(sample.interactionType));
-
-	const explicitInteractionCandidates: CursorInteractionCandidate[] = [];
-
-	for (const clickSample of clickEvents) {
-		// Classify what happened AFTER this click by analyzing cursor trajectory
-		const kind = classifyPostClickBehavior(samples, clickSample);
-
-		const baseStrength =
-			kind === "double-click-like"
-				? 1500
-				: kind === "dropdown-open"
-					? 1200
-					: kind === "text-selection"
-						? 1300
-						: kind === "text-field-click"
-							? 1100
-							: 900;
-
-		explicitInteractionCandidates.push({
-			centerTimeMs: Math.round(clickSample.timeMs),
-			focus: { cx: clickSample.cx, cy: clickSample.cy },
-			strength: baseStrength,
-			kind,
-			source: "explicit",
-		});
-	}
-
-	// --- Phase 2: Dwell-based heuristic candidates ---
-	const dwellCandidates = detectZoomDwellCandidates(samples).map<CursorInteractionCandidate>(
-		(candidate) => {
-			if (candidate.strength >= 1100) {
-				return { ...candidate, kind: "text-focus-like", source: "heuristic" };
-			}
-			if (candidate.strength <= 800) {
-				return { ...candidate, kind: "click-like", source: "heuristic" };
-			}
-			return { ...candidate, kind: "dwell", source: "heuristic" };
-		},
-	);
-
-	// --- Phase 3: Synthetic double-click detection from dwell pairs ---
-	const doubleClickCandidates: CursorInteractionCandidate[] = [];
-	const sortedByTime = [...dwellCandidates].sort((a, b) => a.centerTimeMs - b.centerTimeMs);
-
-	for (let index = 1; index < sortedByTime.length; index += 1) {
-		const prev = sortedByTime[index - 1];
-		const curr = sortedByTime[index];
-		const timeGap = curr.centerTimeMs - prev.centerTimeMs;
-		const spatialGap = Math.hypot(curr.focus.cx - prev.focus.cx, curr.focus.cy - prev.focus.cy);
-		const bothShort = prev.strength <= 900 && curr.strength <= 900;
-
-		if (bothShort && timeGap <= 450 && spatialGap <= 0.035) {
-			doubleClickCandidates.push({
-				centerTimeMs: Math.round((prev.centerTimeMs + curr.centerTimeMs) / 2),
-				focus: {
-					cx: (prev.focus.cx + curr.focus.cx) / 2,
-					cy: (prev.focus.cy + curr.focus.cy) / 2,
-				},
-				strength: prev.strength + curr.strength + 500,
-				kind: "double-click-like",
-				source: "heuristic",
-			});
-		}
-	}
-
-	return [...explicitInteractionCandidates, ...dwellCandidates, ...doubleClickCandidates];
-}
-
-/**
- * Groups a sorted list of click timestamps into clusters where consecutive
- * clicks are no more than `mergeGapMs` apart. Returns an array of
- * `{ firstMs, lastMs, focus }` objects, one per cluster.  The focus is taken
- * from the click with the highest interaction strength, falling back to the
- * centroid of all clicks in the cluster.
- */
-function buildClickClusters(
-	clicks: CursorInteractionCandidate[],
-	mergeGapMs: number,
-): Array<{ firstMs: number; lastMs: number; focus: ZoomFocus }> {
-	if (clicks.length === 0) {
-		return [];
-	}
-
-	const sorted = [...clicks].sort((a, b) => a.centerTimeMs - b.centerTimeMs);
-	const clusters: Array<{ firstMs: number; lastMs: number; focus: ZoomFocus }> = [];
-
-	let clusterStart = sorted[0].centerTimeMs;
-	let clusterEnd = sorted[0].centerTimeMs;
-	let bestStrength = sorted[0].strength;
-	let bestFocus = sorted[0].focus;
-	let sumCx = sorted[0].focus.cx;
-	let sumCy = sorted[0].focus.cy;
-	let count = 1;
-
-	for (let i = 1; i < sorted.length; i++) {
-		const click = sorted[i];
-		const gap = click.centerTimeMs - clusterEnd;
-
-		if (gap <= mergeGapMs) {
-			// Extend current cluster
-			clusterEnd = Math.max(clusterEnd, click.centerTimeMs);
-			if (click.strength > bestStrength) {
-				bestStrength = click.strength;
-				bestFocus = click.focus;
-			}
-			sumCx += click.focus.cx;
-			sumCy += click.focus.cy;
-			count += 1;
-		} else {
-			// Flush current cluster and start a new one
+/** Group nearby press intervals and retain the strongest click as the focus. */
+function buildClickClusters(clicks: CursorInteractionCandidate[]) {
+	const clusters: Array<{
+		firstClickMs: number;
+		lastClickMs: number;
+		releaseMs: number;
+		strongest: CursorInteractionCandidate;
+	}> = [];
+	for (const click of [...clicks].sort((a, b) => a.centerTimeMs - b.centerTimeMs)) {
+		const clickMs = click.centerTimeMs;
+		const releaseMs = click.endTimeMs ?? clickMs;
+		const cluster = clusters[clusters.length - 1];
+		if (!cluster || clickMs - cluster.releaseMs > CLICK_CLUSTER_MERGE_GAP_MS) {
 			clusters.push({
-				firstMs: clusterStart,
-				lastMs: clusterEnd,
-				focus: bestFocus ?? { cx: sumCx / count, cy: sumCy / count },
+				firstClickMs: clickMs,
+				lastClickMs: clickMs,
+				releaseMs,
+				strongest: click,
 			});
-			clusterStart = click.centerTimeMs;
-			clusterEnd = click.centerTimeMs;
-			bestStrength = click.strength;
-			bestFocus = click.focus;
-			sumCx = click.focus.cx;
-			sumCy = click.focus.cy;
-			count = 1;
+			continue;
 		}
+		cluster.lastClickMs = clickMs;
+		cluster.releaseMs = Math.max(cluster.releaseMs, releaseMs);
+		if (click.strength > cluster.strongest.strength) cluster.strongest = click;
 	}
-
-	// Flush last cluster
-	clusters.push({
-		firstMs: clusterStart,
-		lastMs: clusterEnd,
-		focus: bestFocus ?? { cx: sumCx / count, cy: sumCy / count },
-	});
-
 	return clusters;
 }
 
 export function buildInteractionZoomSuggestions(params: {
 	cursorTelemetry: CursorTelemetryPoint[];
+	/** Telemetry uses recording time; zoom blocks use the edited timeline. */
+	clipRegions?: ClipRegion[];
 	totalMs: number;
-	defaultDurationMs: number;
 	reservedSpans?: Array<{ start: number; end: number }>;
-	spacingMs?: number;
-	mergeGapMs?: number;
-	padMs?: number;
+	motion?: ZoomPresentationOptions;
 }): InteractionZoomSuggestionResult {
-	const {
-		cursorTelemetry,
-		totalMs,
-		reservedSpans = [],
-		mergeGapMs = CLICK_CLUSTER_MERGE_GAP_MS,
-		padMs = CLICK_CLUSTER_PAD_MS,
-	} = params;
+	const { cursorTelemetry, clipRegions = [], totalMs, reservedSpans = [], motion } = params;
 
 	if (totalMs <= 0) {
 		return { status: "no-slots", suggestions: [] };
 	}
 
-	const normalizedSamples = normalizeCursorTelemetry(cursorTelemetry, totalMs);
+	const normalizedSamples = normalizeCursorTelemetry(
+		cursorTelemetry,
+		clipRegions.length > 0 ? Number.MAX_SAFE_INTEGER : totalMs,
+	);
 	if (normalizedSamples.length === 0) {
 		return { status: "no-telemetry", suggestions: [] };
 	}
@@ -398,7 +225,14 @@ export function buildInteractionZoomSuggestions(params: {
 	}
 
 	// Only use explicit click events (uiohook telemetry) – ignore dwell heuristics
-	const clickCandidates = detectInteractionCandidates(normalizedSamples).filter(
+	const recordingEndMs =
+		clipRegions.length > 0
+			? Math.max(
+					normalizedSamples[normalizedSamples.length - 1].timeMs,
+					...clipRegions.map(getClipSourceEndMs),
+				)
+			: totalMs;
+	const clickCandidates = detectInteractionCandidates(normalizedSamples, recordingEndMs).filter(
 		(candidate) => candidate.source === "explicit",
 	);
 
@@ -406,124 +240,110 @@ export function buildInteractionZoomSuggestions(params: {
 		return { status: "no-interactions", suggestions: [] };
 	}
 
-	// Group nearby clicks into clusters, then derive zoom windows from those clusters
-	const clusters = buildClickClusters(clickCandidates, mergeGapMs);
-
-	const reserved = [...reservedSpans].sort((a, b) => a.start - b.start);
-	const suggestions: SuggestedZoomRegion[] = [];
-
-	for (const cluster of clusters) {
-		const regionStart = Math.max(0, cluster.firstMs - padMs);
-		const regionEnd = Math.min(totalMs, cluster.lastMs + padMs);
-
-		if (regionEnd <= regionStart) {
-			continue;
-		}
-
-		const hasOverlap = reserved.some(
-			(span) => regionEnd > span.start && regionStart < span.end,
-		);
-
-		if (hasOverlap) {
-			continue;
-		}
-
-		reserved.push({ start: regionStart, end: regionEnd });
-		suggestions.push({
-			start: regionStart,
-			end: regionEnd,
-			focus: cluster.focus,
-		});
+	// Project each retained source interval separately. A removed click must not be
+	// snapped onto a cut, and duplicated/reordered source gets its own interactions.
+	const groups =
+		clipRegions.length > 0
+			? [...clipRegions]
+					.sort((a, b) => a.startMs - b.startMs)
+					.map((clip) => {
+						const sourceStart = getClipSourceStartMs(clip);
+						const sourceEnd = getClipSourceEndMs(clip);
+						const speed =
+							Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
+						const candidates = clickCandidates.flatMap((candidate) => {
+							const end = candidate.endTimeMs ?? candidate.centerTimeMs;
+							if (
+								candidate.centerTimeMs >= sourceEnd ||
+								end < sourceStart ||
+								(end === sourceStart && candidate.centerTimeMs < sourceStart)
+							)
+								return [];
+							return [
+								{
+									...candidate,
+									centerTimeMs:
+										clip.startMs +
+										(Math.max(candidate.centerTimeMs, sourceStart) -
+											sourceStart) /
+											speed,
+									endTimeMs:
+										clip.startMs +
+										(Math.min(end, sourceEnd) - sourceStart) / speed,
+								},
+							];
+						});
+						return {
+							candidates,
+							start: Math.max(0, clip.startMs),
+							end: Math.min(totalMs, clip.endMs),
+						};
+					})
+			: [{ candidates: clickCandidates, start: 0, end: totalMs }];
+	if (!groups.some(({ candidates }) => candidates.length > 0)) {
+		return { status: "no-interactions", suggestions: [] };
 	}
 
-	if (suggestions.length === 0) {
+	const { entryMs, exitMs, zoomInDurationMs } = getZoomPresentationTiming(motion);
+	const leadInMs = Math.max(AUTO_ZOOM_LEAD_IN_MS, entryMs);
+	const blocks: Array<{ region: SuggestedZoomRegion; latestEnd: number }> = [];
+
+	for (const group of groups) {
+		const clusters = buildClickClusters(group.candidates).filter(
+			({ firstClickMs, releaseMs }) =>
+				!reservedSpans.some((span) => firstClickMs < span.end && releaseMs >= span.start),
+		);
+		for (const [index, cluster] of clusters.entries()) {
+			const { firstClickMs, lastClickMs, releaseMs, strongest } = cluster;
+			// Use the preset's nominal entry duration for the pause. The block
+			// separately accounts for the full spring settling time on both ramps.
+			const holdUntil = Math.max(lastClickMs + zoomInDurationMs, releaseMs);
+			const previous = blocks[blocks.length - 1]?.region;
+			let start = Math.max(
+				group.start,
+				Math.floor(firstClickMs - leadInMs),
+				previous?.end ?? 0,
+			);
+			let limit = group.end;
+			for (const span of reservedSpans) {
+				if (span.end <= firstClickMs) start = Math.max(start, span.end);
+				if (span.start > releaseMs) limit = Math.min(limit, span.start);
+			}
+
+			// Give the current exit room, while leaving a lead-in for the next click.
+			let end = Math.min(limit, Math.ceil(holdUntil + exitMs));
+			const next = clusters[index + 1];
+			if (next) {
+				end = Math.min(end, Math.max(releaseMs, Math.floor(next.firstClickMs - leadInMs)));
+			}
+			start = Math.ceil(start);
+			end = Math.floor(end);
+			if (end <= start) continue;
+			// Keep at least half a second of anticipation where the cut allows it.
+			const leadSlack = Math.max(0, Math.floor(firstClickMs - start - MIN_AUTO_ZOOM_LEAD_MS));
+			blocks.push({
+				region: { start, end, focus: strongest.focus },
+				latestEnd: Math.min(Math.floor(limit), end + leadSlack),
+			});
+		}
+	}
+
+	if (blocks.length === 0) {
 		return { status: "no-slots", suggestions: [] };
 	}
 
-	// Sort chronologically
-	suggestions.sort((a, b) => a.start - b.start);
+	// Move whole blocks, last to first, so adjacent zooms can move together.
+	// A cut or manual zoom limits the delay without shortening either ramp.
+	blocks.sort((a, b) => a.region.start - b.region.start);
+	let nextStart = totalMs;
+	for (let i = blocks.length - 1; i >= 0; i--) {
+		const { region, latestEnd } = blocks[i];
+		const delay = Math.min(AUTO_ZOOM_DELAY_MS, Math.min(latestEnd, nextStart) - region.end);
+		region.start += delay;
+		region.end += delay;
+		nextStart = region.start;
+	}
+	const suggestions = blocks.map(({ region }) => region);
 
 	return { status: "ok", suggestions };
-}
-
-/**
- * Analyzes cursor movement after a click to classify the interaction pattern.
- *
- * - **dropdown-open**: click followed by slow downward cursor movement (browsing items)
- * - **text-selection**: click followed by primarily horizontal drag movement
- * - **text-field-click**: click followed by cursor staying mostly still (dwell)
- * - **double-click-like**: explicit double-click interaction type
- * - **click-like**: generic click with no recognizable post-click pattern
- */
-function classifyPostClickBehavior(
-	samples: CursorTelemetryPoint[],
-	clickSample: CursorTelemetryPoint,
-): CursorInteractionCandidate["kind"] {
-	// Explicit double-click from uiohook
-	if (clickSample.interactionType === "double-click") {
-		return "double-click-like";
-	}
-
-	const clickTime = clickSample.timeMs;
-
-	// Check for mouseup shortly after (drag detection)
-	const mouseUpAfter = samples.find(
-		(s) =>
-			s.interactionType === "mouseup" && s.timeMs > clickTime && s.timeMs - clickTime < 3000,
-	);
-
-	if (mouseUpAfter) {
-		const dragDx = Math.abs(mouseUpAfter.cx - clickSample.cx);
-		const dragDy = Math.abs(mouseUpAfter.cy - clickSample.cy);
-		const dragDuration = mouseUpAfter.timeMs - clickTime;
-
-		// Text selection: horizontal drag > 3% of screen, mostly horizontal, duration 200ms+
-		if (dragDuration >= 200 && dragDx > 0.03 && dragDx > dragDy * 1.8) {
-			return "text-selection";
-		}
-	}
-
-	// Analyze trajectory in the 400ms-2000ms window after click
-	const moveSamples = samples.filter(
-		(s) =>
-			s.timeMs > clickTime + 100 &&
-			s.timeMs <= clickTime + 2000 &&
-			(s.interactionType === "move" || !s.interactionType),
-	);
-
-	if (moveSamples.length < 3) {
-		// Very few move samples after click = cursor stayed still = text field click
-		return "text-field-click";
-	}
-
-	// Compute displacement from click position
-	let maxDist = 0;
-	let totalAbsDy = 0;
-	let totalAbsDx = 0;
-	for (const s of moveSamples) {
-		const dist = Math.hypot(s.cx - clickSample.cx, s.cy - clickSample.cy);
-		maxDist = Math.max(maxDist, dist);
-		totalAbsDx += Math.abs(s.cx - clickSample.cx);
-		totalAbsDy += Math.abs(s.cy - clickSample.cy);
-	}
-
-	// Cursor barely moved after click: text field click (dwell)
-	if (maxDist < 0.02) {
-		return "text-field-click";
-	}
-
-	// Primarily downward movement after click: dropdown open
-	const lastMoveSample = moveSamples[moveSamples.length - 1];
-	const netDy = lastMoveSample.cy - clickSample.cy;
-
-	if (netDy > 0.03 && totalAbsDy > totalAbsDx * 1.5) {
-		return "dropdown-open";
-	}
-
-	// Primarily horizontal movement: text selection (fallback if no mouseup)
-	if (totalAbsDx > 0.03 && totalAbsDx > totalAbsDy * 1.8) {
-		return "text-selection";
-	}
-
-	return "click-like";
 }

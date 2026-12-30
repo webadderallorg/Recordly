@@ -1,0 +1,46 @@
+import { expect, it } from "vitest";
+import { SHORTCUT_ROW_ID } from "../timeline/core/constants";
+import { buildTimelineItems, resolveDropRowId } from "../timeline/model/timelineModel";
+import { applyAnnotationCommand, createAnnotation, readAnnotations } from "./model";
+import { buildShortcutBlocks, shortcutKeys } from "./shortcuts";
+
+const markers = [
+	{ timeMs: 250, primary: "Ctrl", command: "copy" },
+	{ timeMs: 1400, primary: "Cmd", command: "palette" },
+	{ timeMs: 1800, primary: "Cmd", command: "paste" },
+] as const;
+it("omits trimmed commands, follows clip speed, caps consecutive blocks and avoids duplicate imports", () => {
+	const clips = [{ id: "c", startMs: 300, endMs: 1000, sourceStartMs: 1000, speed: 2 }];
+	const blocks = buildShortcutBlocks([...markers], clips, 1000, []);
+	expect(blocks.map((b) => [b.startMs, b.endMs, b.content])).toEqual([
+		[500, 700, "Cmd+Shift+P"],
+		[700, 1000, "Cmd+V"],
+	]);
+	expect(
+		buildShortcutBlocks(
+			[...markers],
+			clips,
+			1000,
+			blocks.map((block, i) => createAnnotation({ ...block, id: String(i) })),
+		),
+	).toEqual([]);
+});
+it("keeps custom keycaps editable in a separate row after saving and loading", () => {
+	const a = createAnnotation({ type: "shortcut", id: "a", content: "Ctrl+C" });
+	const edited = applyAnnotationCommand([a], {
+		op: "edit",
+		id: "a",
+		edit: { op: "shortcutStyle", style: "raised" },
+	});
+	const restored = readAnnotations(JSON.parse(JSON.stringify(edited)));
+	expect(restored[0]).toMatchObject({ content: "Ctrl+C", shortcutStyle: "raised" });
+	const items = buildTimelineItems({
+		annotationRegions: restored,
+		audioRegions: [],
+		zoomRegions: [],
+		clipRegions: [],
+	});
+	expect(items[0]).toMatchObject({ label: "Ctrl + C", rowId: SHORTCUT_ROW_ID });
+	expect(resolveDropRowId("a", "row-annotation-1", items)).toBe(SHORTCUT_ROW_ID);
+	expect(shortcutKeys("Cmd+Shift+P")).toEqual(["⌘", "⇧", "P"]);
+});

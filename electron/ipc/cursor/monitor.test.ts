@@ -1,67 +1,51 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("electron", () => ({
-	app: {
-		getPath: vi.fn(() => "/tmp"),
-	},
-	BrowserWindow: {
-		getAllWindows: () => [],
-	},
+vi.mock("./telemetry", () => ({ captureShortcut: vi.fn() }));
+
+import { captureShortcut } from "./telemetry";
+
+vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock("../paths/binaries", () => ({
+	ensureNativeCursorMonitorBinary: vi.fn(),
+	getCursorMonitorExePath: vi.fn(),
 }));
+vi.mock("./interaction", () => ({ recordCursorMouseDown: vi.fn(), recordCursorMouseUp: vi.fn() }));
 
-import { parseKeystrokeMonitorLine } from "./monitor";
+import { currentCursorVisualType, setNativeCursorMonitorOutputBuffer } from "../state";
+import { recordCursorMouseDown, recordCursorMouseUp } from "./interaction";
+import { handleCursorMonitorStdout } from "./monitor";
 
-const nativeMonitorSource = readFileSync(
-	fileURLToPath(new URL("../../native/NativeCursorMonitor.swift", import.meta.url)),
-	"utf8",
-);
-
-describe("parseKeystrokeMonitorLine", () => {
-	it("parses KEY:down:c:meta", () => {
-		expect(parseKeystrokeMonitorLine("KEY:down:c:meta")).toEqual({
-			key: "c",
-			modifiers: ["meta"],
-		});
-	});
-
-	it("parses empty modifiers", () => {
-		expect(parseKeystrokeMonitorLine("KEY:down:enter:")).toEqual({
-			key: "enter",
-			modifiers: [],
-		});
-	});
-
-	it("ignores malformed lines", () => {
-		expect(parseKeystrokeMonitorLine("KEY:down:C:meta")).toBeNull();
-		expect(parseKeystrokeMonitorLine("KEY:up:c:meta")).toBeNull();
-		expect(parseKeystrokeMonitorLine("STATE:arrow")).toBeNull();
-		expect(parseKeystrokeMonitorLine("INTERACTION:mousedown:1")).toBeNull();
-	});
-
-	it("parses named punctuation tokens", () => {
-		expect(parseKeystrokeMonitorLine("KEY:down:comma:")).toEqual({
-			key: "comma",
-			modifiers: [],
-		});
-	});
+beforeEach(() => {
+	vi.clearAllMocks();
+	setNativeCursorMonitorOutputBuffer("");
 });
 
-describe("native cursor monitor keystroke tap", () => {
-	it("retries the mouse-only tap when the combined key mask cannot be created", () => {
-		expect(nativeMonitorSource).toContain("installListenOnlyTap(combinedMask)");
-		expect(nativeMonitorSource).toContain("installListenOnlyTap(mouseOnlyMask)");
-		expect(nativeMonitorSource).toContain(
-			"Keyboard event tap unavailable; keystroke telemetry disabled",
-		);
-		expect(nativeMonitorSource).toContain(
-			"Mouse interaction event tap unavailable; click telemetry disabled",
-		);
-	});
+it("preserves left/right/middle button transitions across fragmented native output", () => {
+	handleCursorMonitorStdout(Buffer.from("INTERACTION:mousedown:1\nINTERACTION:mouse"));
+	handleCursorMonitorStdout(
+		Buffer.from(
+			"up:1\nINTERACTION:mousedown:2\nINTERACTION:mouseup:2\nINTERACTION:mousedown:3\nINTERACTION:mouseup:3\n",
+		),
+	);
+	expect(vi.mocked(recordCursorMouseDown).mock.calls).toEqual([[1], [2], [3]]);
+	expect(vi.mocked(recordCursorMouseUp).mock.calls).toEqual([[1], [2], [3]]);
+});
 
-	it("emits named punctuation tokens from the Swift key map", () => {
-		expect(nativeMonitorSource).toContain('return "comma"');
-		expect(nativeMonitorSource).toContain('return "period"');
-	});
+it("retains compatibility with native helpers that omit button identity", () => {
+	handleCursorMonitorStdout(Buffer.from("INTERACTION:mousedown\nINTERACTION:mouseup\n"));
+	expect(recordCursorMouseDown).toHaveBeenCalledWith(1);
+	expect(recordCursorMouseUp).toHaveBeenCalledWith(undefined);
+});
+
+it.each(["move", "resize-nwse", "resize-nesw"])("keeps native %s cursor state", (type) => {
+	handleCursorMonitorStdout(Buffer.from(`STATE:${type}\nSTATE:unsupported\n`));
+	expect(currentCursorVisualType).toBe(type);
+});
+
+it("ignores commands unless this recording opted in", () => {
+	handleCursorMonitorStdout(Buffer.from("COMMAND:paste\n"));
+	expect(captureShortcut).not.toHaveBeenCalled();
+	handleCursorMonitorStdout(Buffer.from("COMMAND:co"), true);
+	handleCursorMonitorStdout(Buffer.from("py\n"), true);
+	expect(captureShortcut).toHaveBeenCalledExactlyOnceWith("copy", "Cmd");
 });

@@ -1,8 +1,10 @@
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app } from "electron";
+import { getLocalMediaServerPath } from "../../src/lib/localMediaUrl";
 import { RECORDINGS_DIR } from "../appPaths";
 import { AUTO_RECORDING_PREFIX, RECORDINGS_SETTINGS_FILE } from "./constants";
 import {
@@ -46,7 +48,7 @@ export function normalizeVideoSourcePath(videoPath?: string | null): string | nu
 		}
 	}
 
-	return trimmed;
+	return getLocalMediaServerPath(trimmed) ?? trimmed;
 }
 
 export function stripJsonByteOrderMark(content: string) {
@@ -65,10 +67,6 @@ export function parseWindowId(sourceId?: string) {
 
 export function getTelemetryPathForVideo(videoPath: string) {
 	return `${videoPath}.cursor.json`;
-}
-
-export function getKeystrokePathForVideo(videoPath: string) {
-	return `${videoPath}.keystrokes.json`;
 }
 
 export function isAutoRecordingPath(filePath: string) {
@@ -110,19 +108,38 @@ async function loadRecordingsDirectorySetting() {
 	}
 }
 
-export async function getRecordingsDir() {
+export async function getRecordingsDirPath() {
 	await loadRecordingsDirectorySetting();
-	const targetDir = customRecordingsDir ?? RECORDINGS_DIR;
+	return customRecordingsDir ?? RECORDINGS_DIR;
+}
+
+export async function getRecordingsDir() {
+	const targetDir = await getRecordingsDirPath();
 	await fs.mkdir(targetDir, { recursive: true });
 	return targetDir;
 }
 
-export function getMacPrivacySettingsUrl(pane: "screen" | "accessibility" | "microphone"): string {
+export async function getDirectoryForDialog(directory: string): Promise<string | undefined> {
+	try {
+		if (!(await fs.stat(directory)).isDirectory()) return undefined;
+		await fs.access(directory, fsConstants.R_OK | fsConstants.X_OK);
+		return directory;
+	} catch {
+		// Let the OS choose a starting folder if the preferred one is unavailable.
+		return undefined;
+	}
+}
+
+export function getMacPrivacySettingsUrl(
+	pane: "screen" | "accessibility" | "microphone" | "camera",
+): string {
 	if (pane === "screen")
-		return "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+		return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ScreenCapture";
 	if (pane === "microphone")
-		return "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
-	return "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+		return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone";
+	if (pane === "camera")
+		return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Camera";
+	return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility";
 }
 
 export function approveUserPath(filePath: string | null | undefined): void {

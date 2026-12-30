@@ -3,9 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import {
-	formatNativeHelperManifestWarning,
+	assertNativeHelperManifest,
 	updateNativeHelperManifest,
-	verifyNativeHelperManifest,
 } from "./native-helper-manifest.mjs";
 import {
 	configureWithWindowsCmakeGenerator,
@@ -25,6 +24,7 @@ const bundledDir = path.join(
 const bundledExePath = path.join(bundledDir, "wgc-capture.exe");
 const helperId = "wgc-capture";
 const generatorArch = process.arch === "arm64" ? "ARM64" : "x64";
+const buildTests = process.argv.includes("--build-tests");
 
 if (process.platform !== "win32") {
 	console.log(
@@ -93,15 +93,17 @@ function findCmake() {
 const cmake = findCmake();
 if (!cmake) {
 	if (existsSync(bundledExePath)) {
-		const verification = verifyNativeHelperManifest({
-			projectRoot,
-			helperId,
-			sourceDir,
-			binaryPath: bundledExePath,
-			binaryName: "wgc-capture.exe",
-		});
-		if (!verification.ok) {
-			console.warn(formatNativeHelperManifestWarning("build-windows-capture", verification));
+		try {
+			assertNativeHelperManifest({
+				projectRoot,
+				helperId,
+				sourceDir,
+				binaryPath: bundledExePath,
+				binaryName: "wgc-capture.exe",
+			});
+		} catch (error) {
+			console.error(`[build-windows-capture] ${error.message}`);
+			process.exit(1);
 		}
 		console.log(`[build-windows-capture] Using bundled helper: ${bundledExePath}`);
 		process.exit(0);
@@ -129,7 +131,7 @@ try {
 		clearCache: clearCmakeCache,
 		configure: (generator, toolset) =>
 			execSync(
-				`${cmake} .. -G "${generator}" -A ${generatorArch}${toolset ? ` -T ${toolset}` : ""}`,
+				`${cmake} .. -G "${generator}" -A ${generatorArch}${toolset ? ` -T ${toolset}` : ""} -DBUILD_TESTING=${buildTests ? "ON" : "OFF"}`,
 				{
 					cwd: buildDir,
 					stdio: "inherit",

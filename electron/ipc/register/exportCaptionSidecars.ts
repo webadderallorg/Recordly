@@ -1,11 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-export type CaptionSidecarCue = {
-	startMs: number;
-	endMs: number;
-	text: string;
-};
+import {
+	type CaptionSidecarCue,
+	serializeSrt,
+	serializeVtt,
+} from "../../../src/shared/captionSidecars";
+export { type CaptionSidecarCue, serializeSrt, serializeVtt };
 
 export type CaptionSidecarPayload = {
 	format: "srt" | "vtt" | "both";
@@ -17,22 +18,11 @@ export type CaptionSidecarWriteResult = {
 	error: string | null;
 };
 
-function toSrtTimestamp(totalMs: number): string {
-	const ms = Math.max(0, Math.round(totalMs));
-	const hours = Math.floor(ms / 3_600_000);
-	const minutes = Math.floor((ms % 3_600_000) / 60_000);
-	const seconds = Math.floor((ms % 60_000) / 1000);
-	const millis = ms % 1000;
-	return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")},${String(millis).padStart(3, "0")}`;
-}
-
-function toVttTimestamp(totalMs: number): string {
-	const ms = Math.max(0, Math.round(totalMs));
-	const hours = Math.floor(ms / 3_600_000);
-	const minutes = Math.floor((ms % 3_600_000) / 60_000);
-	const seconds = Math.floor((ms % 60_000) / 1000);
-	const millis = ms % 1000;
-	return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
+export function getCaptionSidecarExtensions(
+	payload: Pick<CaptionSidecarPayload, "format"> | null,
+): readonly ("srt" | "vtt")[] {
+	if (!payload) return [];
+	return payload.format === "both" ? ["srt", "vtt"] : [payload.format];
 }
 
 function normalizeCaptionSidecarCues(cues: unknown): CaptionSidecarCue[] {
@@ -87,23 +77,6 @@ export function parseCaptionSidecarPayload(payload: unknown): CaptionSidecarPayl
 	return { format, cues };
 }
 
-export function serializeSrt(cues: CaptionSidecarCue[]): string {
-	return cues
-		.map((cue, index) => {
-			return `${index + 1}\n${toSrtTimestamp(cue.startMs)} --> ${toSrtTimestamp(cue.endMs)}\n${cue.text}`;
-		})
-		.join("\n\n");
-}
-
-export function serializeVtt(cues: CaptionSidecarCue[]): string {
-	const body = cues
-		.map((cue) => {
-			return `${toVttTimestamp(cue.startMs)} --> ${toVttTimestamp(cue.endMs)}\n${cue.text}`;
-		})
-		.join("\n\n");
-	return `WEBVTT\n\n${body}`;
-}
-
 export async function writeCaptionSidecars(
 	videoPath: string,
 	payload: CaptionSidecarPayload | null,
@@ -114,14 +87,29 @@ export async function writeCaptionSidecars(
 
 	const parsed = path.parse(videoPath);
 	const basePath = path.join(parsed.dir, parsed.name);
+	const writes: Promise<void>[] = [];
 
 	if (payload.format === "srt" || payload.format === "both") {
-		await fs.writeFile(`${basePath}.srt`, serializeSrt(payload.cues), "utf8");
+		writes.push(
+			fs.writeFile(`${basePath}.srt`, serializeSrt(payload.cues), {
+				encoding: "utf8",
+				flag: "wx",
+			}),
+		);
 	}
 
 	if (payload.format === "vtt" || payload.format === "both") {
-		await fs.writeFile(`${basePath}.vtt`, serializeVtt(payload.cues), "utf8");
+		writes.push(
+			fs.writeFile(`${basePath}.vtt`, serializeVtt(payload.cues), {
+				encoding: "utf8",
+				flag: "wx",
+			}),
+		);
 	}
+	// One failed format must not prevent saving another requested format.
+	const results = await Promise.allSettled(writes);
+	const failure = results.find((result) => result.status === "rejected");
+	if (failure) throw failure.reason;
 }
 
 export async function writeCaptionSidecarsBestEffort(

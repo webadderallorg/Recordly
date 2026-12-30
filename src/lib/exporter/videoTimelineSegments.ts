@@ -1,10 +1,10 @@
 import {
 	type ClipRegion,
-	type SpeedRegion,
-	type TrimRegion,
-	getClipSourceStartMs,
 	getClipSourceEndMs,
+	getClipSourceStartMs,
+	type SpeedRegion,
 	sortClipRegions,
+	type TrimRegion,
 } from "@/components/video-editor/types";
 
 export interface VideoSegment {
@@ -13,6 +13,58 @@ export interface VideoSegment {
 	speed: number;
 	outputStartSec?: number;
 	outputEndSec?: number;
+	/** Exact frame bounds for windows cut from an existing output frame grid. */
+	outputFrameStart?: number;
+	outputFrameEnd?: number;
+}
+
+/**
+ * Split a source-order run wherever the next clip starts more than `maxGapSec` after the
+ * previous one ends. Decoding through that gap would show no progress for as long as the
+ * skipped footage takes to decode; a new read seeks to the keyframe before the clip instead.
+ */
+export function splitClipRunAtSourceGaps(run: VideoSegment[], maxGapSec: number): VideoSegment[][] {
+	const reads: VideoSegment[][] = [];
+	for (const segment of run) {
+		const read = reads[reads.length - 1];
+		const previous = read?.[read.length - 1];
+		if (previous && segment.startSec - previous.endSec <= maxGapSec) read.push(segment);
+		else reads.push([segment]);
+	}
+	return reads;
+}
+
+export type DecodePlanDiagnostic = {
+	segments: number;
+	reads: number;
+	/** Reads that seek instead of decoding the source from 0:00. */
+	seekedReads: number;
+	/** Where the first frame on the timeline comes from: the wait before any progress. */
+	firstSourceStartSec: number;
+	furthestSourceEndSec: number;
+};
+
+/** Summarize where an export reads its source, for support diagnostics. */
+export function describeDecodeReads(
+	reads: VideoSegment[][],
+	seekAfterSec: number,
+): DecodePlanDiagnostic {
+	const segments = reads.flat();
+	const first = segments.reduce<VideoSegment | undefined>(
+		(earliest, segment) =>
+			!earliest || (segment.outputStartSec ?? 0) < (earliest.outputStartSec ?? 0)
+				? segment
+				: earliest,
+		undefined,
+	);
+	const round = (seconds: number) => Math.round(seconds * 100) / 100;
+	return {
+		segments: segments.length,
+		reads: reads.length,
+		seekedReads: reads.filter((read) => read[0].startSec > seekAfterSec).length,
+		firstSourceStartSec: round(first?.startSec ?? 0),
+		furthestSourceEndSec: round(Math.max(0, ...segments.map((segment) => segment.endSec))),
+	};
 }
 
 /** One forward decode pass per source-order run; timeline gaps need no decoding. */
@@ -34,17 +86,56 @@ export function buildClipDecodeRuns(clips: ClipRegion[]): VideoSegment[][] {
 }
 
 export function segmentFrameCount(segment: VideoSegment, fps: number): number {
+	if (segment.outputFrameStart !== undefined && segment.outputFrameEnd !== undefined)
+		return segment.outputFrameEnd - segment.outputFrameStart;
 	return segment.outputStartSec !== undefined && segment.outputEndSec !== undefined
 		? Math.ceil(segment.outputEndSec * fps) - Math.ceil(segment.outputStartSec * fps)
 		: Math.ceil(((segment.endSec - segment.startSec) / segment.speed) * fps);
 }
 
 export function segmentSourceTime(segment: VideoSegment, index: number, fps: number): number {
+	if (segment.outputFrameStart !== undefined)
+		return segment.startSec + (index / fps) * segment.speed;
 	const outputOffset =
 		segment.outputStartSec === undefined
 			? index / fps
 			: (Math.ceil(segment.outputStartSec * fps) + index) / fps - segment.outputStartSec;
 	return segment.startSec + outputOffset * segment.speed;
+}
+
+/** Slice without changing source timestamps or the original export's rounding at cuts. */
+export function sliceVideoSegmentsToFrameWindow(
+	segments: VideoSegment[],
+	fps: number,
+	startFrame: number,
+	frameCount: number,
+): VideoSegment[] {
+	const result: VideoSegment[] = [];
+	const windowEnd = startFrame + frameCount;
+	let nextFrame = 0;
+	for (const segment of segments) {
+		const count = segmentFrameCount(segment, fps);
+		const segmentStart =
+			segment.outputStartSec === undefined
+				? nextFrame
+				: Math.ceil(segment.outputStartSec * fps);
+		nextFrame = segmentStart + count;
+		const first = Math.max(startFrame, segmentStart);
+		const end = Math.min(windowEnd, nextFrame);
+		if (end <= first) continue;
+		const sourceStart = segmentSourceTime(segment, first - segmentStart, fps);
+		result.push({
+			startSec: sourceStart,
+			// Keep the original cut boundary when selecting the presented frame.
+			endSec: segment.endSec,
+			speed: segment.speed,
+			outputStartSec: first / fps,
+			outputEndSec: end / fps,
+			outputFrameStart: first,
+			outputFrameEnd: end,
+		});
+	}
+	return result;
 }
 
 export function computeVideoSegments(

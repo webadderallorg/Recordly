@@ -42,7 +42,7 @@ export function GifOptionsPanel({
 	}));
 
 	return (
-		<div className="space-y-4 animate-in slide-in-from-bottom-2 duration-200">
+		<div className="space-y-4 motion-enter">
 			{/* Frame Rate */}
 			<div className="space-y-2">
 				<label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
@@ -53,10 +53,10 @@ export function GifOptionsPanel({
 					onValueChange={(value) => onFrameRateChange(Number(value) as GifFrameRate)}
 					disabled={disabled}
 				>
-					<SelectTrigger className="w-full bg-foreground/5 border-foreground/10 text-foreground hover:bg-foreground/10">
+					<SelectTrigger className="w-full">
 						<SelectValue />
 					</SelectTrigger>
-					<SelectContent className="bg-editor-surface-alt border-foreground/10 z-[100]">
+					<SelectContent className="z-[100]">
 						{GIF_FRAME_RATES.map((rate) => (
 							<SelectItem
 								key={rate.value}
@@ -80,10 +80,10 @@ export function GifOptionsPanel({
 					onValueChange={(value) => onSizePresetChange(value as GifSizePreset)}
 					disabled={disabled}
 				>
-					<SelectTrigger className="w-full bg-foreground/5 border-foreground/10 text-foreground hover:bg-foreground/10">
+					<SelectTrigger className="w-full">
 						<SelectValue />
 					</SelectTrigger>
-					<SelectContent className="bg-editor-surface-alt border-foreground/10 z-[100]">
+					<SelectContent className="z-[100]">
 						{sizePresetOptions.map((option) => (
 							<SelectItem
 								key={option.value}
@@ -113,7 +113,12 @@ export function GifOptionsPanel({
 						{t("gifOptions.loopDescription")}
 					</p>
 				</div>
-				<Switch checked={loop} onCheckedChange={onLoopChange} disabled={disabled} />
+				<Switch
+					aria-label={t("gifOptions.loopAnimation")}
+					checked={loop}
+					onCheckedChange={onLoopChange}
+					disabled={disabled}
+				/>
 			</div>
 		</div>
 	);

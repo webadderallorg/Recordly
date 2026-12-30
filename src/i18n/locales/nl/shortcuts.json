@@ -6,11 +6,17 @@
 		"addAnnotation": "Annotatie toevoegen",
 		"addKeyframe": "Keyframe toevoegen",
 		"deleteSelected": "Selectie verwijderen",
+		"duplicateSelected": "Selectie dupliceren",
+		"copySelected": "Selectie kopiëren",
+		"paste": "Plakken",
 		"playPause": "Afspelen / Pauzeren",
 		"cycleForward": "Annotaties vooruit doorlopen",
 		"cycleBackward": "Annotaties achteruit doorlopen",
 		"deleteSelectedAlt": "Selectie verwijderen (alt)",
 		"panTimeline": "Tijdlijn verschuiven",
-		"zoomTimeline": "Tijdlijn zoomen"
+		"zoomTimeline": "Tijdlijn zoomen",
+		"openExportMenu": "Exportmenu openen",
+		"trimStart": "Begin bijsnijden tot de afspeelkop",
+		"trimEnd": "Einde bijsnijden tot de afspeelkop"
 	}
 }

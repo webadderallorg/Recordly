@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import { BrowserWindow } from "electron";
+import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import { ensureNativeCursorMonitorBinary, getCursorMonitorExePath } from "../paths/binaries";
 import {
 	currentCursorVisualType,
@@ -11,33 +12,9 @@ import {
 	setNativeCursorMonitorOutputBuffer,
 	setNativeCursorMonitorProcess,
 } from "../state";
-import type { CursorVisualType, KeystrokeModifier } from "../types";
+import type { CursorVisualType } from "../types";
 import { recordCursorMouseDown, recordCursorMouseUp } from "./interaction";
-import { recordKeystroke } from "./keystrokeTelemetry";
-
-const KEYSTROKE_MONITOR_LINE = /^KEY:down:([a-z0-9]+):([a-z,]*)$/;
-const MODIFIER_ORDER: KeystrokeModifier[] = ["meta", "ctrl", "alt", "shift"];
-
-export function parseKeystrokeMonitorLine(
-	line: string,
-): { key: string; modifiers: KeystrokeModifier[] } | null {
-	const match = line.match(KEYSTROKE_MONITOR_LINE);
-	if (!match) {
-		return null;
-	}
-
-	const seen = new Set<KeystrokeModifier>();
-	for (const value of match[2].split(",")) {
-		if (value === "meta" || value === "ctrl" || value === "alt" || value === "shift") {
-			seen.add(value);
-		}
-	}
-
-	return {
-		key: match[1],
-		modifiers: MODIFIER_ORDER.filter((modifier) => seen.has(modifier)),
-	};
-}
+import { captureShortcut } from "./telemetry";
 
 export function emitCursorStateChanged(cursorType: CursorVisualType) {
 	BrowserWindow.getAllWindows().forEach((window) => {
@@ -47,16 +24,23 @@ export function emitCursorStateChanged(cursorType: CursorVisualType) {
 	});
 }
 
-export function handleCursorMonitorStdout(chunk: Buffer) {
+export function handleCursorMonitorStdout(chunk: Buffer, shortcuts = false) {
 	setNativeCursorMonitorOutputBuffer(nativeCursorMonitorOutputBuffer + chunk.toString());
 	const lines = nativeCursorMonitorOutputBuffer.split(/\r?\n/);
 	setNativeCursorMonitorOutputBuffer(lines.pop() ?? "");
 
 	for (const line of lines) {
+		if (line.startsWith("COMMAND:")) {
+			if (shortcuts) captureShortcut(line.slice(8), "Cmd");
+			continue;
+		}
 		const interactionMatch = line.match(/^INTERACTION:(mousedown|mouseup)(?::([123]))?$/);
 		if (interactionMatch) {
 			if (interactionMatch[1] === "mouseup") {
-				recordCursorMouseUp();
+				const button = Number(interactionMatch[2]);
+				recordCursorMouseUp(
+					button === 1 || button === 2 || button === 3 ? button : undefined,
+				);
 			} else {
 				const button = Number(interactionMatch[2]);
 				recordCursorMouseDown(button === 2 || button === 3 ? button : 1);
@@ -64,36 +48,19 @@ export function handleCursorMonitorStdout(chunk: Buffer) {
 			continue;
 		}
 
-		const keystroke = parseKeystrokeMonitorLine(line);
-		if (keystroke) {
-			recordKeystroke(keystroke.key, keystroke.modifiers);
-			continue;
-		}
-
 		const match = line.match(/^STATE:(.+)$/);
 		if (!match) continue;
-		const next = match[1].trim() as CursorVisualType;
-		if (
-			next === "arrow" ||
-			next === "text" ||
-			next === "pointer" ||
-			next === "crosshair" ||
-			next === "open-hand" ||
-			next === "closed-hand" ||
-			next === "resize-ew" ||
-			next === "resize-ns" ||
-			next === "not-allowed"
-		) {
-			if (currentCursorVisualType !== next) {
-				setCurrentCursorVisualType(next);
-				// sampleCursorStateChange is called from cursor/telemetry.ts via the handler
-				emitCursorStateChanged(next);
-			}
+		const next = match[1].trim();
+		if (isCursorVisualType(next) && currentCursorVisualType !== next) {
+			setCurrentCursorVisualType(next);
+			emitCursorStateChanged(next);
 		}
 	}
 }
 
+let monitorGeneration = 0;
 export function stopNativeCursorMonitor() {
+	monitorGeneration++;
 	setCurrentCursorVisualType("arrow");
 
 	if (!nativeCursorMonitorProcess) {
@@ -115,8 +82,9 @@ export function stopNativeCursorMonitor() {
 	setNativeCursorMonitorOutputBuffer("");
 }
 
-export async function startNativeCursorMonitor(options?: { captureKeys?: boolean }) {
+export async function startNativeCursorMonitor(shortcuts = false) {
 	stopNativeCursorMonitor();
+	const generation = monitorGeneration;
 
 	if (process.platform !== "darwin" && process.platform !== "win32") {
 		setCurrentCursorVisualType("arrow");
@@ -139,16 +107,19 @@ export async function startNativeCursorMonitor(options?: { captureKeys?: boolean
 			helperPath = await ensureNativeCursorMonitorBinary();
 		}
 
+		if (generation !== monitorGeneration) return;
 		setNativeCursorMonitorOutputBuffer("");
 		setCurrentCursorVisualType("arrow");
 
 		let proc: ReturnType<typeof spawn> | null;
 		try {
-			const spawnArgs =
-				process.platform === "darwin" && options?.captureKeys ? ["--capture-keys"] : [];
-			proc = spawn(helperPath, spawnArgs, {
-				stdio: ["pipe", "pipe", "pipe"],
-			});
+			proc = spawn(
+				helperPath,
+				shortcuts && process.platform === "darwin" ? ["--shortcut-commands"] : [],
+				{
+					stdio: ["pipe", "pipe", "pipe"],
+				},
+			);
 		} catch (spawnError) {
 			console.warn("Failed to spawn cursor monitor:", spawnError);
 			setNativeCursorMonitorProcess(null);
@@ -173,7 +144,11 @@ export async function startNativeCursorMonitor(options?: { captureKeys?: boolean
 			}
 		});
 
-		if (spawned.stdout) spawned.stdout.on("data", handleCursorMonitorStdout);
+		if (spawned.stdout)
+			spawned.stdout.on("data", (chunk) => {
+				if (nativeCursorMonitorProcess === spawned)
+					handleCursorMonitorStdout(chunk, shortcuts && process.platform === "darwin");
+			});
 		if (spawned.stderr) {
 			spawned.stderr.on("data", () => {
 				// Drain stderr so helper logging cannot block the process.

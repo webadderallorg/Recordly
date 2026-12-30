@@ -1,31 +1,39 @@
-import { WebDemuxer } from "web-demuxer";
+import type { WebDemuxer } from "web-demuxer";
 import {
 	type ClipRegion,
+	findClipAtTimelineTime,
+	getTimelineDurationMs,
 	type SpeedRegion,
 	type TrimRegion,
-	getTimelineDurationMs,
-	findClipAtTimelineTime,
 } from "@/components/video-editor/types";
 import { getEffectiveVideoStreamDurationSeconds } from "@/lib/mediaTiming";
-import { createFallbackDemuxerSource, resolveMediaResourceUrl } from "./localMediaSource";
 import { decodeVideoStream } from "./streamingDecodePipeline";
+import type { ExportDiagnosticCallbacks } from "./types";
+import { loadVideoDemuxerMetadata } from "./videoDemuxerMetadata";
 import {
 	buildClipDecodeRuns,
 	computeVideoSegments,
+	describeDecodeReads,
+	sliceVideoSegmentsToFrameWindow,
+	splitClipRunAtSourceGaps,
 	splitVideoSegmentsBySpeed,
 } from "./videoTimelineSegments";
 
 const DEFAULT_MAX_DECODE_QUEUE = 12;
 const DEFAULT_MAX_PENDING_FRAMES = 32;
+// Seek rather than decode through more than this much unused source. Recordings put a
+// keyframe every 0.5–7.5 s, so a seek never costs more than decoding a short gap.
+const SOURCE_SEEK_GAP_SEC = 5;
 
 import type { DecodedVideoInfo } from "./streamingDecoderSupport";
+
 export {
 	buildVideoDecodeFailure,
+	type DecodedVideoInfo,
 	getDecodedFrameStartupOffsetUs,
 	getDecodedFrameTimelineOffsetUs,
 	getVideoDecodeFailureCode,
 	preserveFirstVideoDecodeFailure,
-	type DecodedVideoInfo,
 	type VideoDecodeFailureContext,
 } from "./streamingDecoderSupport";
 
@@ -51,16 +59,36 @@ type OnFrameCallback = (
 export class StreamingVideoDecoder {
 	private demuxer: WebDemuxer | null = null;
 	private decoder: VideoDecoder | null = null;
-	private cancelled = false;
+	private readonly abortController = new AbortController();
+	private cancellationHandlers = new Set<() => void>();
 	private metadata: DecodedVideoInfo | null = null;
 	private pendingFrames: VideoFrame[] = [];
 	private readonly maxDecodeQueue: number;
 	private readonly maxPendingFrames: number;
+	private readonly onDiagnostic?: ExportDiagnosticCallbacks["onDiagnostic"];
+	private readonly forceSoftwareDecode: boolean;
+	private readonly onSoftwareDecodeFallback?: () => void;
+	private softwareDecodeFallback = false;
+
+	private rememberSoftwareDecodeFallback = () => {
+		this.softwareDecodeFallback = true;
+		this.onSoftwareDecodeFallback?.();
+	};
+
+	private get cancelled() {
+		return this.abortController.signal.aborted;
+	}
 
 	constructor(options?: {
 		maxDecodeQueue?: number;
 		maxPendingFrames?: number;
+		onDiagnostic?: ExportDiagnosticCallbacks["onDiagnostic"];
+		forceSoftwareDecode?: boolean;
+		onSoftwareDecodeFallback?: () => void;
 	}) {
+		this.onDiagnostic = options?.onDiagnostic;
+		this.forceSoftwareDecode = options?.forceSoftwareDecode === true;
+		this.onSoftwareDecodeFallback = options?.onSoftwareDecodeFallback;
 		this.maxDecodeQueue = Math.max(
 			1,
 			Math.floor(options?.maxDecodeQueue ?? DEFAULT_MAX_DECODE_QUEUE),
@@ -86,47 +114,16 @@ export class StreamingVideoDecoder {
 			this.decoder = null;
 		}
 
-		if (this.demuxer) {
-			try {
-				this.demuxer.destroy();
-			} catch {
-				// Ignore cleanup errors while reloading metadata.
-			}
-			this.demuxer = null;
-		}
-
-		const resourceUrl = await resolveMediaResourceUrl(videoUrl);
-
-		// Relative URL so it resolves correctly in both dev (http) and packaged (file://) builds
-		const wasmUrl = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
-		const loadMediaInfo = async (source: string | File) => {
-			this.demuxer = new WebDemuxer({ wasmFilePath: wasmUrl });
-			await this.demuxer.load(source);
-			return this.demuxer.getMediaInfo();
-		};
-
-		let mediaInfo;
-		if (options.useFallbackMediaSource) {
-			mediaInfo = await loadMediaInfo(await createFallbackDemuxerSource(videoUrl));
-		} else {
-			try {
-				mediaInfo = await loadMediaInfo(resourceUrl);
-			} catch (error) {
-				console.warn(
-					"[StreamingVideoDecoder] Direct source load failed, retrying with a fresh media source:",
-					error,
-				);
-				const currentDemuxer = this.demuxer;
-				if (currentDemuxer) {
-					try {
-						(currentDemuxer as unknown as { destroy: () => void }).destroy();
-					} catch {
-						// Ignore cleanup errors before fallback re-init.
-					}
-				}
-				mediaInfo = await loadMediaInfo(await createFallbackDemuxerSource(videoUrl));
-			}
-		}
+		this.discardDemuxer();
+		this.metadata = null;
+		this.softwareDecodeFallback = false;
+		const { demuxer, mediaInfo } = await loadVideoDemuxerMetadata(
+			videoUrl,
+			this.abortController.signal,
+			options.useFallbackMediaSource,
+			this.onDiagnostic,
+		);
+		this.demuxer = demuxer;
 
 		const videoStream = mediaInfo.streams.find((s) => s.codec_type_string === "video");
 		const audioStream = mediaInfo.streams.find((s) => s.codec_type_string === "audio");
@@ -140,12 +137,16 @@ export class StreamingVideoDecoder {
 				: mediaStartTime;
 
 		let frameRate = 60;
+		let frameRateSource: DecodedVideoInfo["frameRateSource"] = "fallback";
 		if (videoStream?.avg_frame_rate) {
 			const parts = videoStream.avg_frame_rate.split("/");
 			if (parts.length === 2) {
 				const num = parseInt(parts[0], 10);
 				const den = parseInt(parts[1], 10);
-				if (den > 0 && num > 0) frameRate = num / den;
+				if (den > 0 && num > 0) {
+					frameRate = num / den;
+					frameRateSource = "metadata";
+				}
 			}
 		}
 
@@ -160,6 +161,7 @@ export class StreamingVideoDecoder {
 					? videoStream.duration
 					: undefined,
 			frameRate,
+			frameRateSource,
 			codec: videoStream?.codec_string || "unknown",
 			hasAudio: !!audioStream,
 			audioCodec: audioStream?.codec_string,
@@ -169,6 +171,16 @@ export class StreamingVideoDecoder {
 					: undefined,
 		};
 
+		const { width, height, duration, codec, hasAudio } = this.metadata;
+		this.onDiagnostic?.("source-metadata", {
+			width,
+			height,
+			duration,
+			codec,
+			hasAudio,
+			frameRate,
+			frameRateSource,
+		});
 		return this.metadata;
 	}
 
@@ -185,11 +197,25 @@ export class StreamingVideoDecoder {
 
 		const owner = this;
 		const context = {
-			demuxer: this.demuxer,
+			get demuxer() {
+				return owner.demuxer;
+			},
+			discardDemuxer: () => this.discardDemuxer(),
+			signal: this.abortController.signal,
 			metadata: this.metadata,
 			pendingFrames: this.pendingFrames,
 			maxDecodeQueue: this.maxDecodeQueue,
 			maxPendingFrames: this.maxPendingFrames,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
+			onCancel(handler: () => void) {
+				owner.cancellationHandlers.add(handler);
+				return () => {
+					owner.cancellationHandlers.delete(handler);
+				};
+			},
 			get cancelled() {
 				return owner.cancelled;
 			},
@@ -201,6 +227,18 @@ export class StreamingVideoDecoder {
 			},
 		};
 		if (!clipRegions) {
+			const segments = splitVideoSegmentsBySpeed(
+				computeVideoSegments(
+					getEffectiveVideoStreamDurationSeconds(this.metadata),
+					trimRegions,
+				),
+				speedRegions,
+			);
+			// Trimmed timelines are one forward read from 0:00.
+			this.onDiagnostic?.(
+				"decode-plan",
+				describeDecodeReads(segments.length ? [segments] : [], Number.POSITIVE_INFINITY),
+			);
 			await decodeVideoStream(context, targetFrameRate, trimRegions, speedRegions, onFrame);
 			return;
 		}
@@ -214,8 +252,13 @@ export class StreamingVideoDecoder {
 				nextFrame++;
 			}
 		};
-		for (const run of buildClipDecodeRuns(clipRegions)) {
+		const reads = buildClipDecodeRuns(clipRegions).flatMap((run) =>
+			splitClipRunAtSourceGaps(run, SOURCE_SEEK_GAP_SEC),
+		);
+		this.onDiagnostic?.("decode-plan", describeDecodeReads(reads, SOURCE_SEEK_GAP_SEC));
+		for (const segments of reads) {
 			if (this.cancelled) break;
+			const startSec = segments[0].startSec;
 			await decodeVideoStream(
 				context,
 				targetFrameRate,
@@ -227,7 +270,16 @@ export class StreamingVideoDecoder {
 					await onFrame(frame, timestamp, source, cursor);
 					nextFrame++;
 				},
-				run,
+				segments,
+				// A clip deep in the source (a trimmed start, a reordered clip, or a recording
+				// appended from the library) seeks instead of decoding everything before it.
+				startSec > SOURCE_SEEK_GAP_SEC
+					? {
+							// One source-frame pre-roll, as in decodeSampleWindow.
+							startSec: Math.max(0, startSec - 1 / this.metadata.frameRate),
+							endSec: segments[segments.length - 1].endSec,
+						}
+					: undefined,
 			);
 		}
 		await emitGapsUntil(
@@ -235,6 +287,121 @@ export class StreamingVideoDecoder {
 				this.getEffectiveDuration(undefined, undefined, clipRegions) * targetFrameRate,
 			),
 		);
+	}
+
+	/** Decode only a consecutive window of export frames, seeking from nearby keyframes.
+	 * Callbacks retain absolute export/source/cursor timestamps, including gap frames.
+	 */
+	async decodeSampleWindow(
+		targetFrameRate: number,
+		trimRegions: TrimRegion[] | undefined,
+		speedRegions: SpeedRegion[] | undefined,
+		onFrame: OnFrameCallback,
+		clipRegions: ClipRegion[] | undefined,
+		startFrame: number,
+		frameCount: number,
+	): Promise<void> {
+		if (!this.demuxer || !this.metadata) {
+			throw new Error("Must call loadMetadata() before decodeSampleWindow()");
+		}
+		if (
+			!Number.isFinite(targetFrameRate) ||
+			targetFrameRate <= 0 ||
+			!Number.isInteger(startFrame) ||
+			startFrame < 0 ||
+			!Number.isInteger(frameCount) ||
+			frameCount < 0
+		) {
+			throw new Error("Invalid video sample frame window");
+		}
+		const sourceSegments = clipRegions
+			? buildClipDecodeRuns(clipRegions).flat()
+			: splitVideoSegmentsBySpeed(
+					computeVideoSegments(
+						getEffectiveVideoStreamDurationSeconds(this.metadata),
+						trimRegions,
+					),
+					speedRegions,
+				);
+		const segments = sliceVideoSegmentsToFrameWindow(
+			sourceSegments,
+			targetFrameRate,
+			startFrame,
+			frameCount,
+		);
+		const totalFrames = Math.ceil(
+			this.getEffectiveDuration(trimRegions, speedRegions, clipRegions) * targetFrameRate,
+		);
+		const endFrame = Math.min(totalFrames, startFrame + frameCount);
+		const owner = this;
+		const context = {
+			get demuxer() {
+				return owner.demuxer;
+			},
+			discardDemuxer: () => this.discardDemuxer(),
+			signal: this.abortController.signal,
+			metadata: this.metadata,
+			pendingFrames: this.pendingFrames,
+			maxDecodeQueue: this.maxDecodeQueue,
+			maxPendingFrames: this.maxPendingFrames,
+			get forceSoftwareDecode() {
+				return owner.forceSoftwareDecode || owner.softwareDecodeFallback;
+			},
+			onSoftwareDecodeFallback: this.rememberSoftwareDecodeFallback,
+			onCancel(handler: () => void) {
+				owner.cancellationHandlers.add(handler);
+				return () => {
+					owner.cancellationHandlers.delete(handler);
+				};
+			},
+			get cancelled() {
+				return owner.cancelled;
+			},
+			get decoder() {
+				return owner.decoder;
+			},
+			set decoder(value) {
+				owner.decoder = value;
+			},
+		};
+		let nextFrame = startFrame;
+		const emitGapsUntil = async (end: number) => {
+			while (!this.cancelled && nextFrame < end) {
+				if (
+					!clipRegions ||
+					findClipAtTimelineTime((nextFrame * 1000) / targetFrameRate, clipRegions)
+				) {
+					throw new Error(`Missing decoded sample frame at output frame ${nextFrame}`);
+				}
+				await onFrame(null, (nextFrame * 1_000_000) / targetFrameRate, 0, 0);
+				nextFrame++;
+			}
+		};
+		// Separate reads avoid decoding long discarded source ranges between cuts
+		// and support reordered/duplicated footage without scanning the prefix.
+		for (const segment of segments) {
+			if (this.cancelled) break;
+			await emitGapsUntil(segment.outputFrameStart!);
+			await decodeVideoStream(
+				context,
+				targetFrameRate,
+				undefined,
+				undefined,
+				async (frame, timestamp, source, cursor) => {
+					if (this.cancelled) return;
+					await onFrame(frame, timestamp, source, cursor);
+					nextFrame++;
+				},
+				[segment],
+				{
+					// One source-frame pre-roll preserves nearest-frame resampling
+					// when the requested first sample lies just after a keyframe.
+					startSec: Math.max(0, segment.startSec - 1 / this.metadata!.frameRate),
+					endSec: segment.endSec,
+				},
+			);
+		}
+		await emitGapsUntil(endFrame);
 	}
 
 	getEffectiveDuration(
@@ -257,15 +424,26 @@ export class StreamingVideoDecoder {
 	}
 
 	cancel(): void {
-		this.cancelled = true;
+		this.abortController.abort();
+		for (const handler of this.cancellationHandlers) handler();
 	}
 
 	getDemuxer() {
 		return this.demuxer;
 	}
 
+	private discardDemuxer() {
+		const demuxer = this.demuxer;
+		this.demuxer = null;
+		try {
+			demuxer?.destroy();
+		} catch {
+			// Preserve the original failure if the worker is already gone.
+		}
+	}
+
 	destroy(): void {
-		this.cancelled = true;
+		this.cancel();
 
 		if (this.decoder) {
 			try {
@@ -276,14 +454,7 @@ export class StreamingVideoDecoder {
 			this.decoder = null;
 		}
 
-		if (this.demuxer) {
-			try {
-				this.demuxer.destroy();
-			} catch {
-				/* ignore */
-			}
-			this.demuxer = null;
-		}
+		this.discardDemuxer();
 
 		for (const frame of this.pendingFrames) {
 			try {

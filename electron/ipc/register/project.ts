@@ -2,47 +2,215 @@ import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { BrowserWindow, dialog, ipcMain, shell } from "electron";
-import { RECORDINGS_DIR } from "../../appPaths";
-import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
-import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
-import { getProjectBackupPath, writeProjectFileAtomically } from "../project/atomicSave";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import {
+	checkpointScopePath,
+	finishNamedRename,
+	projectCheckpointFolder,
+} from "../../agentCheckpointScope";
+import { checkpointSnapshots, withStableCheckpoints } from "../../agentCheckpoints";
+import { RECORDINGS_DIR } from "../../appPaths";
+import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../../mediaServer";
+import { nativeT } from "../../nativeI18n";
+import { recordingEditorLoading } from "../../recordingEditorLoading";
+import { isTrustedRenderer } from "../../trustedRenderer";
+import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
+import {
+	createProjectFileExclusively,
+	getProjectBackupPaths,
+	writeProjectFileAtomically,
+} from "../project/atomicSave";
+import { canonicalMediaSources } from "../project/canonicalMediaSources";
+import { createUntitledProject } from "../project/createUntitledProject";
+import { duplicateLibraryProject } from "../project/duplicateLibraryProject";
+import {
+	prepareLibraryDeletion,
+	protectedLibrarySources,
+	recordingUsesSources,
+	removableLibrarySources,
+} from "../project/libraryDeletion";
+import {
+	cacheProjectThumbnail,
+	forgetPendingProjectCopy,
 	getProjectsDir,
+	getProjectsDirPath,
 	getProjectThumbnailPath,
+	getProjectThumbnailPaths,
+	isLoadableProjectData,
 	isPathInsideDirectory,
 	isTrustedProjectPath,
 	listProjectLibraryEntries,
 	loadProjectFromPath,
-	loadRecentProjectPaths,
 	persistRecordingsDirectorySetting,
+	readProjectPreview,
 	rememberApprovedLocalReadPath,
+	rememberProjectCopy,
 	rememberRecentProject,
 	replaceApprovedSessionLocalReadPaths,
+	requireLibraryProject,
 	resolveApprovedLocalMediaPath,
 	saveProjectThumbnail,
-	saveRecentProjectPaths,
+	updateRecentProjectPaths,
 } from "../project/manager";
+import { withProjectAccess, withStableProjectNames } from "../project/projectAccess";
+import { persistRecentMetadata } from "../project/recentMetadata";
+import { relinkProjectRecording } from "../project/relinkRecording";
+import { renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
+import { removeThumbnail } from "../project/thumbnailOwnership";
+import { trashLibraryProjects } from "../project/trashProjects";
+import { discardRecordingFiles } from "../recording/discardFiles";
+import { findDuplicateRecordingSources } from "../recording/duplicateSources";
+import { discardRecordingImport, importRecording } from "../recording/importRecording";
+import { listRecordings, setRecordingsRemoved, trashRecordingSources } from "../recording/library";
+import { getRecordingThumbnail } from "../recording/thumbnail";
 import {
+	anotherEditorRetainedProject,
+	canSaveRetainedProject,
+	currentProjectContextVersion,
 	currentProjectPath,
 	currentRecordingSession,
 	currentVideoPath,
+	ffmpegScreenRecordingActive,
+	nativeScreenRecordingActive,
 	setCurrentProjectPath,
 	setCurrentRecordingSession,
 	setCurrentVideoPath,
+	setWindowsPendingVideoPath,
+	windowsNativeCaptureActive,
+	windowsPendingVideoPath,
 } from "../state";
+import type { RecordingSessionData } from "../types";
 import {
 	approveUserPath,
+	getDirectoryForDialog,
 	getRecordingsDir,
-	getTelemetryPathForVideo,
+	getRecordingsDirPath,
 	isAutoRecordingPath,
+	normalizePath,
 	normalizeVideoSourcePath,
 	parseJsonWithByteOrderMark,
 } from "../utils";
 
+async function retireDeletionMarker(marker: string, delay = 1000): Promise<void> {
+	try {
+		await fs.rm(marker, { force: true });
+	} catch (error) {
+		if (delay === 1000) console.warn("Retrying source deletion marker cleanup", error);
+		setTimeout(
+			() => void retireDeletionMarker(marker, Math.min(60000, delay * 2)),
+			delay,
+		).unref();
+	}
+}
+
+// Reserve source deletion before scanning writers. MCP publishes its staging
+// file before checking this marker and revalidating media. At least one side
+// sees the other, or the reference scan observes the completed project.
+async function withSourceDeletion<T>(task: () => Promise<T>) {
+	return withStableProjectNames(() =>
+		withStableCheckpoints(async () => {
+			const root = await getProjectsDir();
+			const marker = path.join(root, `.recordly-trash-${process.pid}-${randomUUID()}.tmp`);
+			await fs.writeFile(marker, "", { flag: "wx", mode: 0o600 });
+			try {
+				for (const name of await fs.readdir(root)) {
+					const match = /^\.recordly-write-([1-9]\d{0,9})-[a-f0-9-]{36}\.tmp$/.exec(name);
+					if (!match) continue;
+					try {
+						process.kill(Number(match[1]), 0); // Existence probe only. Ignore crashed writers.
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code === "ESRCH") continue;
+					}
+					throw new Error("A project is being saved. Source files were kept.");
+				}
+
+				return await task();
+			} finally {
+				await retireDeletionMarker(marker);
+			}
+		}),
+	);
+}
+
+function libraryDeletionDependencies(protectedSources: unknown = []) {
+	if (
+		!Array.isArray(protectedSources) ||
+		protectedSources.length > 10000 ||
+		protectedSources.some((value) => typeof value !== "string" || value.length > 65536)
+	)
+		throw new Error("Invalid protected source references");
+	const additionalSources = (protectedSources as string[])
+		.map((value) => normalizeVideoSourcePath(value))
+		.filter((value): value is string =>
+			Boolean(value && !/^(https?:|blob:|data:)/i.test(value)),
+		);
+
+	return {
+		list: listProjectLibraryEntries,
+		backupPaths: getProjectBackupPaths,
+		recordings: () => listRecordings(true),
+		activeSources: () =>
+			[
+				currentVideoPath,
+				currentRecordingSession?.videoPath,
+				currentRecordingSession?.webcamPath,
+				...additionalSources,
+			]
+				.map((file) => normalizeVideoSourcePath(file))
+				.filter((file): file is string => Boolean(file)),
+		checkpointSources: async (owners: ReadonlyMap<string, string>) => {
+			const sources = new Set<string>();
+			const dir = path.join(app.getPath("userData"), "mcp");
+			for await (const { snapshot, projectPath } of checkpointSnapshots(dir, owners)) {
+				const media = await canonicalMediaSources(snapshot, {
+					preserveMissing: true,
+					projectPath,
+				});
+				if (!media.sourcePathsComplete)
+					throw Error("Checkpoint references could not be checked");
+				for (const source of media.sourcePaths) sources.add(source);
+			}
+			return sources;
+		},
+		readSources: async (
+			file: string,
+			kind: "primary" | "recovery",
+			projectPath: string,
+			includeCheckpoints = false,
+		) => {
+			try {
+				// Listed primaries may be leaf symlinks; recovery generations remain strict.
+				const stat = kind === "primary" ? await fs.stat(file) : await fs.lstat(file);
+				if (!stat.isFile()) throw new Error("Project reference is not a regular file");
+				const project = parseJsonWithByteOrderMark(await fs.readFile(file, "utf-8"));
+				if (!isLoadableProjectData(project))
+					throw new Error("Project reference could not be read");
+				const result = await canonicalMediaSources(project, {
+					preserveMissing: true,
+					projectPath,
+				});
+				const id = includeCheckpoints && getProjectId(project);
+				if (!id) return result;
+				const dir = path.join(app.getPath("userData"), "mcp");
+				return {
+					...result,
+					checkpointFolder: await projectCheckpointFolder(dir, projectPath, id),
+				};
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+				throw error;
+			}
+		},
+	};
+}
+
 function normalizeRecordingTimeOffsetMs(value: unknown): number {
 	return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : 0;
+}
+
+function normalizeCaptureSourceKind(value: unknown): RecordingSessionData["captureSourceKind"] {
+	return value === "screen" || value === "window" ? value : undefined;
 }
 
 function normalizeBoolean(value: unknown, fallback = false): boolean {
@@ -138,6 +306,17 @@ async function resolveComparablePath(filePath: string) {
 	return fs.realpath(filePath).catch(() => path.resolve(filePath));
 }
 
+// Once the project is durable, a cache failure must not trigger another save.
+async function updateSavedProjectLibrary(projectPath: string, thumbnailDataUrl?: string | null) {
+	const warning = await persistRecentMetadata(() => rememberRecentProject(projectPath));
+	try {
+		await saveProjectThumbnail(projectPath, thumbnailDataUrl);
+	} catch (error) {
+		console.warn("Could not save project thumbnail", error);
+	}
+	return warning;
+}
+
 /**
  * Prevents a named save from silently overwriting a different project file.
  */
@@ -210,8 +389,233 @@ async function ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
 	}
 }
 
-export function registerProjectHandlers() {
-	ipcMain.handle("reveal-in-folder", async (_, filePath: string) => {
+export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebContents) => void) {
+	const relinkingProjects = new Set<string>();
+	// Project handlers expose private recordings, files and media capabilities.
+	// Apply the document boundary to every entry point, including read-only IPC.
+	const handle = (channel: string, listener: Parameters<typeof ipcMain.handle>[1]) => {
+		ipcMain.handle(channel, (event, ...args) => {
+			if (!isTrustedRenderer(event)) return { success: false };
+			return listener(event, ...args);
+		});
+	};
+	handle("duplicate-library-project", async (_, source: string) => {
+		try {
+			const target = await duplicateLibraryProject(await requireLibraryProject(source));
+			const warning = await rememberProjectCopy(target);
+			return { success: true, path: target, warning };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("rename-library-project", async (_, source: string, name: string) => {
+		try {
+			const entries = await listProjectLibraryEntries();
+			const target = await renameLibraryProject(
+				source,
+				name,
+				entries.entries.map((entry) => entry.path),
+				async (value) => [
+					await getProjectBackupPaths(value),
+					{ paths: [await checkpointScopePath(value)], kind: "checkpoint" },
+				],
+				getProjectThumbnailPaths,
+			);
+			if (currentProjectPath && normalizePath(currentProjectPath) === normalizePath(source))
+				setCurrentProjectPath(target);
+			const warning = await rememberProjectCopy(target);
+			return { success: true, path: target, warning };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	const imports = new Map<number, AbortController>();
+	const pendingImports = new Map<number, Set<string>>();
+	const watchedImportSenders = new WeakSet<Electron.WebContents>();
+	const abandonImports = (owner: number) => {
+		imports.get(owner)?.abort();
+		const outputs = pendingImports.get(owner);
+		pendingImports.delete(owner);
+		void Promise.allSettled([...(outputs ?? [])].map(discardRecordingImport)).then(
+			(results) => {
+				for (const result of results)
+					if (result.status === "rejected")
+						console.warn("Could not discard abandoned import", result.reason);
+			},
+		);
+	};
+	handle("finish-recording-import", async (event, keepPath: string, commit = false) => {
+		if (imports.has(event.sender.id))
+			return { success: false, error: "Import is still running" };
+		const outputs = pendingImports.get(event.sender.id);
+		// Commit only after the renderer confirms that its project is still active.
+		if (commit) outputs?.delete(keepPath);
+		try {
+			for (const output of outputs ?? []) {
+				if (output === keepPath) continue;
+				await discardRecordingImport(output);
+				outputs?.delete(output);
+			}
+			if (!outputs?.size) pendingImports.delete(event.sender.id);
+			return { success: true };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("cancel-recording-import", (event) => {
+		imports.get(event.sender.id)?.abort();
+		return { success: true };
+	});
+	handle("get-recording-thumbnail", async (_, file: string) => {
+		try {
+			return { success: true, value: await getRecordingThumbnail(file) };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle(
+		"cache-project-thumbnail",
+		async (_, projectPath: string, revision: string, dataUrl: string) => {
+			try {
+				return {
+					success: true,
+					value: await cacheProjectThumbnail(projectPath, revision, dataUrl),
+				};
+			} catch (error) {
+				return { success: false, error: String(error) };
+			}
+		},
+	);
+	handle("get-project-preview", async (_, projectPath: string) => {
+		try {
+			return { success: true, value: await readProjectPreview(projectPath) };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("find-duplicate-recording-sources", async () => {
+		try {
+			if (
+				nativeScreenRecordingActive ||
+				windowsNativeCaptureActive ||
+				ffmpegScreenRecordingActive
+			)
+				throw new Error("Stop recording before scanning source files");
+			return { success: true, value: await findDuplicateRecordingSources() };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("list-recordings", async (_, includeSources?: boolean) => {
+		try {
+			return { success: true, value: await listRecordings(includeSources === true) };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("set-recordings-removed", async (_, paths: string[], removed: boolean) => {
+		try {
+			if (removed === true) {
+				if (
+					!Array.isArray(paths) ||
+					!paths.length ||
+					paths.some((file) => typeof file !== "string")
+				)
+					throw Error("Invalid recording selection");
+				await withSourceDeletion(async () => {
+					const references = await protectedLibrarySources(libraryDeletionDependencies());
+					await setRecordingsRemoved(paths, true, (file) =>
+						recordingUsesSources(file, references),
+					);
+				});
+			} else {
+				// Undo restores files and must remain available even if a project is unreadable.
+				await setRecordingsRemoved(paths, removed);
+			}
+			return { success: true, value: null };
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle("trash-recording-sources", async (_, paths: unknown, protectedSources?: string[]) => {
+		try {
+			if (
+				nativeScreenRecordingActive ||
+				windowsNativeCaptureActive ||
+				ffmpegScreenRecordingActive
+			)
+				throw new Error("Stop recording before deleting source files");
+			if (
+				!Array.isArray(paths) ||
+				!paths.length ||
+				paths.some((file) => typeof file !== "string")
+			)
+				throw new Error("Invalid source file selection");
+			return await withSourceDeletion(async () => {
+				const protectedReferences = await protectedLibrarySources(
+					libraryDeletionDependencies(protectedSources),
+				);
+				const preserved = (paths as string[]).filter((file) =>
+					recordingUsesSources(file, protectedReferences),
+				);
+				const removable = (paths as string[]).filter((file) => !preserved.includes(file));
+				const result = removable.length
+					? await trashRecordingSources(removable)
+					: { deleted: [], errors: [] as string[] };
+				if (preserved.length)
+					result.errors.push(
+						`Kept ${preserved.length} source files used by saved projects or the current editor.`,
+					);
+				return { success: true, value: result };
+			});
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle(
+		"import-recording",
+		async (
+			event,
+			currentPath: string,
+			recordingPath: string,
+			webcam?: import("../../../src/types/recordingLibrary").RecordingWebcamSource,
+		) => {
+			const owner = event.sender.id;
+			if (!watchedImportSenders.has(event.sender)) {
+				watchedImportSenders.add(event.sender);
+				event.sender.once("destroyed", () => abandonImports(owner));
+				event.sender.on("render-process-gone", () => abandonImports(owner));
+				event.sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+					if (isMainFrame && !isInPlace) abandonImports(owner);
+				});
+			}
+			if (imports.has(owner))
+				return { success: false, error: "An import is already running" };
+			const controller = new AbortController();
+			imports.set(owner, controller);
+			try {
+				const value = await importRecording(
+					currentPath,
+					recordingPath,
+					webcam,
+					controller.signal,
+				);
+				if (controller.signal.aborted || event.sender.isDestroyed()) {
+					await discardRecordingImport(value.path);
+					throw new Error("Import cancelled because its editor closed or reloaded");
+				}
+				const outputs = pendingImports.get(owner) ?? new Set<string>();
+				outputs.add(value.path);
+				pendingImports.set(owner, outputs);
+				return { success: true, value };
+			} catch (error) {
+				return { success: false, error: String(error) };
+			} finally {
+				imports.delete(owner);
+			}
+		},
+	);
+	handle("reveal-in-folder", async (_, filePath: string) => {
 		try {
 			// shell.showItemInFolder doesn't return a value, it throws on error
 			shell.showItemInFolder(filePath);
@@ -235,7 +639,7 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("open-recordings-folder", async () => {
+	handle("open-recordings-folder", async () => {
 		try {
 			const recordingsDir = await getRecordingsDir();
 			const openPathResult = await shell.openPath(recordingsDir);
@@ -258,9 +662,9 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("get-recordings-directory", async () => {
+	handle("get-recordings-directory", async () => {
 		try {
-			const recordingsDir = await getRecordingsDir();
+			const recordingsDir = await getRecordingsDirPath();
 			return {
 				success: true,
 				path: recordingsDir,
@@ -276,12 +680,12 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("choose-recordings-directory", async () => {
+	handle("choose-recordings-directory", async () => {
 		try {
-			const current = await getRecordingsDir();
+			const current = await getRecordingsDirPath();
 			const result = await dialog.showOpenDialog({
-				title: "Choose recordings folder",
-				defaultPath: current,
+				title: nativeT("chooseRecordings"),
+				defaultPath: await getDirectoryForDialog(current),
 				properties: ["openDirectory", "createDirectory", "promptToCreate"],
 			});
 
@@ -308,24 +712,31 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle(
+	handle(
 		"save-project-file",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			suggestedName?: string,
 			existingProjectPath?: string,
 			thumbnailDataUrl?: string | null,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
+			const saveContextVersion = currentProjectContextVersion;
 			try {
-				const projectsDir = await getProjectsDir();
 				const preparedProject = ensureProjectDataHasProjectId(projectData);
+				// The open project may still be writable when the library volume is offline.
 				const trustedExistingProjectPath =
 					existingProjectPath &&
 					path.extname(existingProjectPath).toLowerCase() ===
 						`.${PROJECT_FILE_EXTENSION}` &&
 					(isTrustedProjectPath(existingProjectPath) ||
-						isPathInsideDirectory(existingProjectPath, projectsDir))
+						canSaveRetainedProject(event.senderFrame, existingProjectPath) ||
+						isPathInsideDirectory(existingProjectPath, await getProjectsDir()))
 						? path.resolve(existingProjectPath)
 						: null;
 
@@ -334,11 +745,15 @@ export function registerProjectHandlers() {
 						trustedExistingProjectPath,
 						JSON.stringify(preparedProject.projectData, null, 2),
 					);
-					setCurrentProjectPath(trustedExistingProjectPath);
-					await saveProjectThumbnail(trustedExistingProjectPath, thumbnailDataUrl);
-					await rememberRecentProject(trustedExistingProjectPath);
+					if (currentProjectContextVersion === saveContextVersion)
+						setCurrentProjectPath(trustedExistingProjectPath);
+					const warning = await updateSavedProjectLibrary(
+						trustedExistingProjectPath,
+						thumbnailDataUrl,
+					);
 					return {
 						success: true,
+						warning,
 						path: trustedExistingProjectPath,
 						projectId: preparedProject.projectId,
 						message: "Project saved successfully",
@@ -357,10 +772,10 @@ export function registerProjectHandlers() {
 				const defaultName = `${safeName}.${PROJECT_FILE_EXTENSION}`;
 
 				const result = await dialog.showSaveDialog({
-					title: "Save Recordly Project",
-					defaultPath: path.join(projectsDir, defaultName),
+					title: nativeT("saveRecordlyProject"),
+					defaultPath: path.join(await getProjectsDir(), defaultName),
 					filters: [
-						{ name: "Recordly Project", extensions: [PROJECT_FILE_EXTENSION] },
+						{ name: nativeT("recordlyProject"), extensions: [PROJECT_FILE_EXTENSION] },
 						{ name: "JSON", extensions: ["json"] },
 					],
 					properties: ["createDirectory", "showOverwriteConfirmation"],
@@ -378,12 +793,13 @@ export function registerProjectHandlers() {
 					result.filePath,
 					JSON.stringify(preparedProject.projectData, null, 2),
 				);
-				setCurrentProjectPath(result.filePath);
-				await saveProjectThumbnail(result.filePath, thumbnailDataUrl);
-				await rememberRecentProject(result.filePath);
+				if (currentProjectContextVersion === saveContextVersion)
+					setCurrentProjectPath(result.filePath);
+				const warning = await updateSavedProjectLibrary(result.filePath, thumbnailDataUrl);
 
 				return {
 					success: true,
+					warning,
 					path: result.filePath,
 					projectId: preparedProject.projectId,
 					message: "Project saved successfully",
@@ -399,15 +815,22 @@ export function registerProjectHandlers() {
 		},
 	);
 
-	ipcMain.handle(
+	handle(
 		"save-project-file-named",
 		async (
-			_,
+			event,
 			projectData: unknown,
 			projectName: string,
 			thumbnailDataUrl?: string | null,
 			mode?: unknown,
 		) => {
+			if (anotherEditorRetainedProject(event.senderFrame))
+				return {
+					success: false,
+					message: "Save from the editor that kept this project open.",
+				};
+			const saveContextVersion = currentProjectContextVersion;
+			const sourceProjectPath = currentProjectPath;
 			try {
 				const normalizedProjectName = normalizeProjectSaveName(projectName);
 				if (!normalizedProjectName) {
@@ -419,8 +842,8 @@ export function registerProjectHandlers() {
 
 				const projectsDir = await getProjectsDir();
 				const namedSaveMode = normalizeNamedProjectSaveMode(mode);
-				const activeProjectPath = isTrustedProjectPath(currentProjectPath)
-					? currentProjectPath
+				const activeProjectPath = isTrustedProjectPath(sourceProjectPath)
+					? sourceProjectPath
 					: null;
 				const targetProjectPath = path.join(
 					projectsDir,
@@ -445,56 +868,117 @@ export function registerProjectHandlers() {
 							})()
 						: ensureProjectDataHasProjectId(projectData);
 
-				const overwriteCheck = await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
-					targetProjectPath,
-					preparedProject.projectData,
-					activeProjectPath,
-				);
-				if (!overwriteCheck.success) {
-					return overwriteCheck;
-				}
-
-				await writeProjectFileAtomically(
-					targetProjectPath,
-					JSON.stringify(preparedProject.projectData, null, 2),
-				);
-				await saveProjectThumbnail(targetProjectPath, thumbnailDataUrl);
-				await rememberRecentProject(targetProjectPath);
-
-				if (namedSaveMode === "rename" && activeProjectPath && isSavingToDifferentPath) {
-					await fs
-						.unlink(activeProjectPath)
-						.catch((unlinkError: NodeJS.ErrnoException) => {
-							if (unlinkError.code !== "ENOENT") {
-								throw unlinkError;
-							}
-						});
-					await fs
-						.rm(getProjectThumbnailPath(activeProjectPath), { force: true })
-						.catch(() => undefined);
-					await fs
-						.rm(getProjectBackupPath(activeProjectPath), { force: true })
-						.catch(() => undefined);
-
-					const recentProjectPaths = await loadRecentProjectPaths();
-					const filteredRecentProjectPaths: string[] = [];
-					for (const recentProjectPath of recentProjectPaths) {
-						const recentResolvedPath = await resolveComparablePath(recentProjectPath);
-						if (recentResolvedPath !== activeResolvedPath) {
-							filteredRecentProjectPaths.push(recentProjectPath);
+				// Filesystem copies can share a document ID, but own independent checkpoints.
+				const renaming =
+					isSavingToDifferentPath && activeProjectPath && namedSaveMode === "rename";
+				const contents = JSON.stringify(preparedProject.projectData, null, 2);
+				const publish = async () => {
+					if (renaming) {
+						// Even identical files can be independent copies. Never resume a
+						// suspected interrupted rename by overwriting either project.
+						const conflict = {
+							success: false,
+							message:
+								"That name is already in use. If a rename was interrupted, inspect both projects and their checkpoints before removing either one.",
+						};
+						try {
+							await createProjectFileExclusively(targetProjectPath, contents);
+						} catch (error) {
+							if ((error as NodeJS.ErrnoException).code === "EEXIST") return conflict;
+							throw error;
 						}
+						// Only exclusive creation proves there was no live destination.
+						// As in Library Rename, detach an orphan key, never its snapshots.
+						try {
+							await fs.rm(await checkpointScopePath(targetProjectPath), {
+								force: true,
+							});
+						} catch (error) {
+							await fs.unlink(targetProjectPath);
+							throw error;
+						}
+					} else {
+						const overwriteCheck =
+							await ensureNamedProjectSaveDoesNotOverwriteDifferentProject(
+								targetProjectPath,
+								preparedProject.projectData,
+								activeProjectPath,
+							);
+						if (!overwriteCheck.success) return overwriteCheck;
+						await writeProjectFileAtomically(targetProjectPath, contents);
 					}
-					await saveRecentProjectPaths(filteredRecentProjectPaths);
-				}
+					let warning = await updateSavedProjectLibrary(
+						targetProjectPath,
+						thumbnailDataUrl,
+					);
 
-				setCurrentProjectPath(targetProjectPath);
+					// A newer session may have reopened the source while this save was pending.
+					// Keep the saved file, but do not remove files belonging to that session.
+					if (
+						currentProjectContextVersion === saveContextVersion &&
+						namedSaveMode === "rename" &&
+						activeProjectPath &&
+						isSavingToDifferentPath &&
+						(await finishNamedRename(
+							activeProjectPath,
+							targetProjectPath,
+							() => currentProjectContextVersion === saveContextVersion,
+						))
+					) {
+						forgetPendingProjectCopy(activeProjectPath);
+						// Retire recovery files before a contended preview lock can delay cleanup.
+						const backups = await getProjectBackupPaths(activeProjectPath);
+						const vacant = await fs.stat(activeProjectPath).then(
+							() => false,
+							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
+						);
+						if (vacant)
+							await Promise.all(
+								backups.map((backupPath) =>
+									fs.rm(backupPath, { force: true }).catch(() => undefined),
+								),
+							);
+						await Promise.all(
+							(await getProjectThumbnailPaths(activeProjectPath)).map(
+								(thumbnailPath) =>
+									removeThumbnail(
+										thumbnailPath,
+										(item) => fs.rm(item, { force: true }),
+										activeProjectPath,
+									).catch(() => undefined),
+							),
+						);
+						warning ??= await persistRecentMetadata(() =>
+							updateRecentProjectPaths(async (recentProjectPaths) => {
+								const filteredRecentProjectPaths: string[] = [];
+								for (const recentProjectPath of recentProjectPaths) {
+									const recentResolvedPath =
+										await resolveComparablePath(recentProjectPath);
+									if (recentResolvedPath !== activeResolvedPath) {
+										filteredRecentProjectPaths.push(recentProjectPath);
+									}
+								}
+								return filteredRecentProjectPaths;
+							}),
+						);
+					}
 
-				return {
-					success: true,
-					path: targetProjectPath,
-					projectId: preparedProject.projectId,
-					message: "Project saved successfully",
+					if (currentProjectContextVersion === saveContextVersion)
+						setCurrentProjectPath(targetProjectPath);
+
+					return {
+						success: true,
+						warning,
+						path: targetProjectPath,
+						projectId: preparedProject.projectId,
+						message: "Project saved successfully",
+					};
 				};
+				// Reserve the destination from publication through sidecar transfer and adoption.
+				// This also excludes Trash without nesting two project write queues.
+				return await (renaming
+					? withProjectAccess("rename", targetProjectPath, publish)
+					: publish());
 			} catch (error) {
 				console.error("Failed to save named project file:", error);
 				return {
@@ -506,19 +990,19 @@ export function registerProjectHandlers() {
 		},
 	);
 
-	ipcMain.handle("load-project-file", async () => {
+	handle("load-project-file", async (event) => {
+		onEditorOpen?.(event.sender);
 		try {
-			const projectsDir = await getProjectsDir();
 			const result = await dialog.showOpenDialog({
-				title: "Open Recordly Project",
-				defaultPath: projectsDir,
+				title: nativeT("openRecordlyProject"),
+				defaultPath: await getDirectoryForDialog(await getProjectsDirPath()),
 				filters: [
 					{
-						name: "Recordly Project",
+						name: nativeT("recordlyProject"),
 						extensions: [PROJECT_FILE_EXTENSION, ...LEGACY_PROJECT_FILE_EXTENSIONS],
 					},
 					{ name: "JSON", extensions: ["json"] },
-					{ name: "All Files", extensions: ["*"] },
+					{ name: nativeT("allFiles"), extensions: ["*"] },
 				],
 				properties: ["openFile"],
 			});
@@ -538,7 +1022,7 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("load-current-project-file", async () => {
+	handle("load-current-project-file", async () => {
 		try {
 			if (!currentProjectPath) {
 				return { success: false, message: "No active project" };
@@ -555,11 +1039,11 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("get-projects-directory", async () => {
+	handle("get-projects-directory", async () => {
 		try {
 			return {
 				success: true,
-				path: await getProjectsDir(),
+				path: await getProjectsDirPath(),
 			};
 		} catch (error) {
 			return {
@@ -569,13 +1053,130 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("list-project-files", async () => {
+	handle(
+		"create-project-file",
+		async (_, projectData: unknown, thumbnailDataUrl?: string | null) => {
+			const saveContextVersion = currentProjectContextVersion;
+			try {
+				const prepared = ensureProjectDataHasProjectId(projectData);
+				const target = await createUntitledProject(
+					await getProjectsDir(),
+					JSON.stringify(prepared.projectData, null, 2),
+				);
+				if (currentProjectContextVersion === saveContextVersion)
+					setCurrentProjectPath(target);
+				const warning = await updateSavedProjectLibrary(target, thumbnailDataUrl);
+				return { success: true, path: target, projectId: prepared.projectId, warning };
+			} catch (error) {
+				return { success: false, message: String(error) };
+			}
+		},
+	);
+	handle("review-project-deletion", async (_, paths: unknown, protectedSources?: string[]) => {
 		try {
-			const library = await listProjectLibraryEntries();
+			const plan = await prepareLibraryDeletion(
+				paths,
+				libraryDeletionDependencies(protectedSources),
+			);
+			return {
+				success: true,
+				sourceCount: Object.keys(plan.sourceOwners).length,
+				preservedSourceCount: plan.preservedSources.length,
+			};
+		} catch (error) {
+			return { success: false, error: String(error) };
+		}
+	});
+	handle(
+		"trash-project-files",
+		async (
+			_,
+			paths: unknown,
+			options?: { includeSources?: boolean; protectedSources?: string[] },
+		) => {
+			try {
+				if (
+					options?.includeSources &&
+					(nativeScreenRecordingActive ||
+						windowsNativeCaptureActive ||
+						ffmpegScreenRecordingActive)
+				)
+					throw new Error("Stop recording before deleting source files");
+				const deps = libraryDeletionDependencies(options?.protectedSources);
+				const plan = options?.includeSources
+					? await prepareLibraryDeletion(paths, deps)
+					: null;
+				const result = await trashLibraryProjects(paths, {
+					list: listProjectLibraryEntries,
+					trash: (filePath) => shell.trashItem(filePath),
+					thumbnailPath: getProjectThumbnailPath,
+					thumbnailPaths: getProjectThumbnailPaths,
+				});
+				const sourcesDeleted: string[] = [];
+				const sourcesKept = [...(plan?.preservedSources ?? [])];
+				if (plan && result.deleted.length && !result.errors.length) {
+					try {
+						// Re-read remaining projects/recovery copies after Trash, before touching media.
+						await withSourceDeletion(async () => {
+							const protectedSources = await protectedLibrarySources(deps);
+							const { removable, kept } = removableLibrarySources(
+								plan.sourceOwners,
+								result.deleted,
+								protectedSources,
+							);
+							sourcesKept.push(...kept);
+							for (let index = 0; index < removable.length; index += 500) {
+								const media = await trashRecordingSources(
+									removable.slice(index, index + 500),
+								);
+								sourcesDeleted.push(...media.deleted);
+								result.errors.push(...media.errors);
+							}
+						});
+					} catch {
+						result.errors.push(
+							"Some source files could not be safely removed and were kept.",
+						);
+					}
+				}
+				if (plan && result.errors.length)
+					sourcesKept.push(
+						...Object.keys(plan.sourceOwners).filter(
+							(file) => !sourcesDeleted.includes(file),
+						),
+					);
+				for (const deleted of result.deleted) forgetPendingProjectCopy(deleted);
+				if (currentProjectPath && result.deleted.includes(path.resolve(currentProjectPath)))
+					setCurrentProjectPath(null);
+				const warning = await persistRecentMetadata(async () =>
+					updateRecentProjectPaths((paths) =>
+						paths.filter((p) => !result.deleted.includes(path.resolve(p))),
+					),
+				);
+				return {
+					success: result.errors.length === 0,
+					...result,
+					warning,
+					sourcesDeleted,
+					sourcesKept: [...new Set(sourcesKept)],
+				};
+			} catch (error) {
+				return { success: false, deleted: [], errors: [String(error)] };
+			}
+		},
+	);
+
+	handle("list-project-files", async (event) => {
+		try {
+			const library = await listProjectLibraryEntries((ready) => {
+				if (!event.sender.isDestroyed())
+					event.sender.send("project-library-thumbnail-ready", ready);
+			});
 			return {
 				success: true,
 				projectsDir: library.projectsDir,
 				entries: library.entries,
+				warning: library.warning,
 			};
 		} catch (error) {
 			return {
@@ -587,9 +1188,71 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("open-project-file-at-path", async (_, filePath: string) => {
+	handle("relink-project-recording", async (event, filePath: string) => {
+		let key: string | undefined;
+		let acquired = false;
 		try {
-			return await loadProjectFromPath(filePath);
+			if (typeof filePath !== "string" || !filePath) throw new Error("Invalid project path");
+			key = normalizePath(filePath);
+			if (relinkingProjects.has(key)) return { success: false, canceled: true };
+			relinkingProjects.add(key);
+			acquired = true;
+			const contextVersion = currentProjectContextVersion;
+			const isCurrent = () =>
+				currentProjectContextVersion === contextVersion &&
+				!nativeScreenRecordingActive &&
+				!windowsNativeCaptureActive &&
+				!ffmpegScreenRecordingActive;
+			if (!isCurrent()) return { success: false, canceled: true };
+			onEditorOpen?.(event.sender);
+			const result = await relinkProjectRecording(
+				key,
+				async (missingPath) => {
+					const selected = await dialog.showOpenDialog({
+						title: nativeT("locateProjectRecording"),
+						defaultPath: missingPath,
+						filters: [
+							{
+								name: nativeT("replacementRecording"),
+								extensions: ["mp4", "mov", "webm", "mkv", "avi"],
+							},
+						],
+						properties: ["openFile"],
+					});
+					return selected.canceled ? null : (selected.filePaths[0] ?? null);
+				},
+				undefined,
+				isCurrent,
+			);
+			if (!result.success || !("path" in result) || !result.path) return result;
+			const loaded = await loadProjectFromPath(result.path, isCurrent);
+			return {
+				...loaded,
+				recovered: Boolean(
+					loaded.success &&
+						(("recovered" in result && result.recovered) ||
+							("recovered" in loaded && loaded.recovered)),
+				),
+			};
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const localized =
+				message === "relinkRecordingInvalid" ||
+				message === "relinkRecordingTooShort" ||
+				message === "relinkProjectChanged"
+					? nativeT(message)
+					: message;
+			return { success: false, error: localized };
+		} finally {
+			if (key && acquired) relinkingProjects.delete(key);
+		}
+	});
+
+	handle("open-project-file-at-path", async (event, filePath: string, source?: "agent") => {
+		try {
+			// A late HUD-ready event must not hide a project opened from Home.
+			onEditorOpen?.(event.sender);
+			return await loadProjectFromPath(filePath, undefined, source);
 		} catch (error) {
 			console.error("Failed to open project file at path:", error);
 			return {
@@ -600,7 +1263,7 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("open-projects-directory", async () => {
+	handle("open-projects-directory", async () => {
 		try {
 			const projectsDir = await getProjectsDir();
 			const openPathResult = await shell.openPath(projectsDir);
@@ -622,17 +1285,71 @@ export function registerProjectHandlers() {
 			};
 		}
 	});
-	ipcMain.handle(
+	// A renderer may reload or exit during restore. Stage the approved session
+	// without touching the active source until that editor accepts the snapshot.
+	const prepared = new WeakMap<
+		Electron.WebContents,
+		{ token: string; version: number; session: RecordingSessionData }
+	>();
+	handle("prepare-checkpoint-media", async (event, media: RecordingSessionData) => {
+		const version = currentProjectContextVersion;
+		const videoPath = await resolveApprovedLocalMediaPath(media.videoPath);
+		const webcamPath = media.webcamPath
+			? await resolveApprovedLocalMediaPath(media.webcamPath)
+			: null;
+		if (!videoPath || (media.webcamPath && !webcamPath)) return { success: false };
+		const source = await resolveRecordingSession(videoPath);
+		if (currentProjectContextVersion !== version) return { success: false };
+		const session = {
+			...source,
+			videoPath,
+			webcamPath,
+			timeOffsetMs: normalizeRecordingTimeOffsetMs(media.timeOffsetMs),
+		};
+		const token = randomUUID();
+		prepared.set(event.sender, { token, version, session });
+		return { success: true, token, session };
+	});
+	// Keep only the in-memory compare-and-set synchronous. A renderer edit must
+	// not interleave between its revision guard and committing the prepared source.
+	ipcMain.on("commit-checkpoint-media", (event, token: string) => {
+		const item = prepared.get(event.sender);
+		if (!isTrustedRenderer(event) || !item || item.token !== token) {
+			event.returnValue = false;
+			return;
+		}
+		prepared.delete(event.sender);
+		const accepted = item.version === currentProjectContextVersion;
+		if (accepted) {
+			setCurrentVideoPath(item.session.videoPath);
+			setCurrentRecordingSession(item.session);
+		}
+		event.returnValue = accepted;
+	});
+	handle(
 		"set-current-video-path",
 		async (
-			_,
+			event,
 			path: string,
-			options?: { preserveProjectPath?: boolean; hideOverlayCursorByDefault?: boolean },
+			options?: {
+				preserveProjectPath?: boolean;
+				hideOverlayCursorByDefault?: boolean;
+				captureSourceKind?: RecordingSessionData["captureSourceKind"];
+			},
 		) => {
-			setCurrentVideoPath(normalizeVideoSourcePath(path) ?? path);
-			approveUserPath(currentVideoPath);
-			const resolvedSession = (await resolveRecordingSession(currentVideoPath)) ?? {
-				videoPath: currentVideoPath!,
+			const videoPath = normalizeVideoSourcePath(path) ?? path;
+			// A busy editor keeps its media permissions and session. Persist the new
+			// recording separately for the HUD's folder reveal.
+			const blocked = recordingEditorLoading.stageBlockedRecording(
+				event.sender.id,
+				videoPath,
+			);
+			if (!blocked) {
+				setCurrentVideoPath(videoPath);
+				approveUserPath(videoPath);
+			}
+			const resolvedSession = (await resolveRecordingSession(videoPath)) ?? {
+				videoPath,
 				webcamPath: null,
 				timeOffsetMs: 0,
 			};
@@ -642,18 +1359,32 @@ export function registerProjectHandlers() {
 				hideOverlayCursorByDefault:
 					normalizeBoolean(options?.hideOverlayCursorByDefault) ||
 					normalizeBoolean(resolvedSession.hideOverlayCursorByDefault),
+				captureSourceKind:
+					normalizeCaptureSourceKind(options?.captureSourceKind) ??
+					resolvedSession.captureSourceKind,
 			};
 
-			setCurrentRecordingSession(nextSession);
-			await replaceApprovedSessionLocalReadPaths([
-				resolvedSession.videoPath,
-				resolvedSession.webcamPath,
-			]);
-
-			if (nextSession.webcamPath) {
+			if (!blocked) {
+				setCurrentRecordingSession(nextSession);
+				if (options?.preserveProjectPath) {
+					// Project loading already approved its audio, including undo/redo media.
+					await rememberApprovedLocalReadPath(resolvedSession.videoPath);
+					await rememberApprovedLocalReadPath(resolvedSession.webcamPath);
+				} else {
+					await replaceApprovedSessionLocalReadPaths([
+						resolvedSession.videoPath,
+						resolvedSession.webcamPath,
+					]);
+				}
+			}
+			if (
+				nextSession.webcamPath ||
+				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
+			) {
 				await persistRecordingSessionManifest(nextSession);
 			}
 
+			if (blocked) return { success: true, webcamPath: nextSession.webcamPath ?? null };
 			if (!options?.preserveProjectPath) {
 				setCurrentProjectPath(null);
 			}
@@ -668,37 +1399,64 @@ export function registerProjectHandlers() {
 		},
 	);
 
-	ipcMain.handle(
+	handle(
 		"set-current-recording-session",
 		async (
-			_,
+			event,
 			session: {
 				videoPath: string;
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
+				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
-			options?: { preserveProjectPath?: boolean },
+			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => {
 			const normalizedVideoPath =
 				normalizeVideoSourcePath(session.videoPath) ?? session.videoPath;
-			setCurrentVideoPath(normalizedVideoPath);
-			setCurrentRecordingSession({
+			const previousCaptureSourceKind =
+				currentRecordingSession?.videoPath === normalizedVideoPath
+					? currentRecordingSession.captureSourceKind
+					: undefined;
+			const nextSession: RecordingSessionData = {
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
 				hideOverlayCursorByDefault: normalizeBoolean(session.hideOverlayCursorByDefault),
-			});
-			await rememberApprovedLocalReadPath(currentRecordingSession!.videoPath);
-			await rememberApprovedLocalReadPath(currentRecordingSession!.webcamPath);
-			if (!options?.preserveProjectPath) {
-				setCurrentProjectPath(null);
+				captureSourceKind:
+					normalizeCaptureSourceKind(session.captureSourceKind) ??
+					previousCaptureSourceKind,
+			};
+			if (
+				options?.supplemental
+					? currentVideoPath !== normalizedVideoPath
+					: recordingEditorLoading.stageBlockedRecording(
+							event.sender.id,
+							normalizedVideoPath,
+						)
+			) {
+				await persistRecordingSessionManifest(nextSession);
+				return { success: true };
 			}
-			await persistRecordingSessionManifest(currentRecordingSession!);
+			// A late webcam or audio update belongs to the saved recording. It
+			// must never switch the active editor back or clear a newly saved project.
+			if (!options?.supplemental) {
+				setCurrentVideoPath(normalizedVideoPath);
+				if (!options?.preserveProjectPath) setCurrentProjectPath(null);
+			}
+			setCurrentRecordingSession(nextSession, options?.supplemental);
+			// Enqueue the manifest before any asynchronous approval can let a
+			// later removal overtake this update.
+			await persistRecordingSessionManifest(nextSession);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.videoPath);
+			if (currentRecordingSession !== nextSession) return { success: true };
+			await rememberApprovedLocalReadPath(nextSession.webcamPath);
+			if (currentRecordingSession !== nextSession) return { success: true };
 
 			for (const window of BrowserWindow.getAllWindows()) {
 				if (!window.isDestroyed()) {
-					window.webContents.send("recording-session-changed", currentRecordingSession);
+					window.webContents.send("recording-session-changed", nextSession);
 				}
 			}
 
@@ -706,7 +1464,7 @@ export function registerProjectHandlers() {
 		},
 	);
 
-	ipcMain.handle("get-current-recording-session", () => {
+	handle("get-current-recording-session", () => {
 		if (!currentRecordingSession) {
 			return { success: false };
 		}
@@ -717,17 +1475,17 @@ export function registerProjectHandlers() {
 		};
 	});
 
-	ipcMain.handle("get-current-video-path", () => {
+	handle("get-current-video-path", () => {
 		return currentVideoPath ? { success: true, path: currentVideoPath } : { success: false };
 	});
 
-	ipcMain.handle("clear-current-video-path", () => {
+	handle("clear-current-video-path", () => {
 		setCurrentVideoPath(null);
 		setCurrentRecordingSession(null);
 		return { success: true };
 	});
 
-	ipcMain.handle("delete-recording-file", async (_, filePath: string) => {
+	handle("delete-recording-file", async (_, filePath: string) => {
 		try {
 			if (!filePath) {
 				return { success: false, error: "Only auto-generated recordings can be deleted" };
@@ -743,11 +1501,10 @@ export function registerProjectHandlers() {
 			) {
 				return { success: false, error: "Only auto-generated recordings can be deleted" };
 			}
-			await fs.unlink(resolvedPath);
-			// Also delete the cursor telemetry sidecar if it exists
-			const telemetryPath = getTelemetryPathForVideo(resolvedPath);
-			await fs.unlink(telemetryPath).catch(() => undefined);
-			await fs.unlink(`${resolvedPath}.keystrokes.json`).catch(() => undefined);
+			await discardRecordingFiles(resolvedPath);
+			if (windowsPendingVideoPath && path.resolve(windowsPendingVideoPath) === resolvedPath) {
+				setWindowsPendingVideoPath(null);
+			}
 			const currentResolved = currentVideoPath
 				? await fs.realpath(currentVideoPath).catch(() => currentVideoPath)
 				: null;
@@ -761,9 +1518,9 @@ export function registerProjectHandlers() {
 		}
 	});
 
-	ipcMain.handle("get-local-media-url", async (_, filePath: string) => {
+	handle("get-local-media-url", async (_, filePath: unknown) => {
 		const baseUrl = getMediaServerBaseUrl();
-		if (!baseUrl || !filePath) {
+		if (!baseUrl || typeof filePath !== "string" || !filePath) {
 			return { success: false as const };
 		}
 		const resolved = await resolveApprovedLocalMediaPath(filePath);
@@ -773,5 +1530,10 @@ export function registerProjectHandlers() {
 			return { success: false as const };
 		}
 		return { success: true as const, url: buildMediaUrl(baseUrl, resolved) };
+	});
+
+	handle("inspect-media-preview", async (_, previewUrl: unknown) => {
+		const evidence = await inspectMediaPreview(getMediaServerBaseUrl(), previewUrl);
+		return evidence ? { success: true as const, evidence } : { success: false as const };
 	});
 }

@@ -1,5 +1,8 @@
 {
 	"zoom": {
+		"selectedOne": "1 Zoom ausgewählt",
+		"selectedCount": "{{count}} Zooms ausgewählt",
+		"applyAutoZooms": "Automatische Zooms anwenden",
 		"cannotPlace": "Zoom kann hier nicht platziert werden",
 		"existsOrNoSpace": "Zoom existiert bereits an dieser Stelle oder es ist nicht genügend Platz verfügbar.",
 		"suggestHandlerUnavailable": "Zoom-Vorschlags-Handler nicht verfügbar",
@@ -14,7 +17,11 @@
 		"addedSuggestions": "{{count}} interaktionsbasierte Zoomvorschläge hinzugefügt",
 		"label": "Zoom {{index}}",
 		"addZoom": "Zoom hinzufügen (Z)",
-		"suggestZooms": "Zooms vom Cursor vorschlagen"
+		"suggestZooms": "Zooms vom Cursor vorschlagen",
+		"automaticOne": "1 Zoomvorschlag auf Basis deiner Interaktionen hinzugefügt",
+		"automaticMany": "{{count}} Zoomvorschläge auf Basis deiner Interaktionen hinzugefügt",
+		"stopAutomatic": "Ausschalten",
+		"fit": "Gesamte Zeitleiste anzeigen"
 	},
 	"trim": {
 		"cannotPlace": "Trim kann hier nicht platziert werden",
@@ -37,5 +44,11 @@
 	},
 	"addSpeed": "Geschwindigkeit hinzufügen (S)",
 	"resizeLeft": "Größe links anpassen",
-	"resizeRight": "Größe rechts anpassen"
+	"resizeRight": "Größe rechts anpassen",
+	"hints": {
+		"splitClip": "Drücke {{binding}}, um den Clip zu teilen",
+		"addAnnotation": "Drücke {{binding}}, um eine Anmerkung hinzuzufügen",
+		"addAudio": "Klicke auf das Musiksymbol, um Audio hinzuzufügen"
+	},
+	"actions": "Aktionen für die Zeitleiste"
 }

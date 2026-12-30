@@ -1,58 +1,70 @@
-"use client";
+import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { type ComponentProps } from "react";
+import { SlidingHighlightGroup } from "./sliding-highlight";
 
-import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group";
-import { type VariantProps } from "class-variance-authority";
-import * as React from "react";
-import { toggleVariants } from "@/components/ui/toggle";
-import { cn } from "@/lib/utils";
-
-const ToggleGroupContext = React.createContext<VariantProps<typeof toggleVariants>>({
-	size: "default",
-	variant: "default",
-});
-
-const ToggleGroup = React.forwardRef<
-	React.ElementRef<typeof ToggleGroupPrimitive.Root>,
-	React.ComponentPropsWithoutRef<typeof ToggleGroupPrimitive.Root> &
-		VariantProps<typeof toggleVariants>
->(({ className, variant, size, children, ...props }, ref) => (
-	<ToggleGroupPrimitive.Root
-		ref={ref}
-		className={cn("flex items-center justify-center gap-1", className)}
-		{...props}
-	>
-		<ToggleGroupContext.Provider value={{ variant, size }}>
-			{children}
-		</ToggleGroupContext.Provider>
-	</ToggleGroupPrimitive.Root>
-));
-
-ToggleGroup.displayName = ToggleGroupPrimitive.Root.displayName;
-
-const ToggleGroupItem = React.forwardRef<
-	React.ElementRef<typeof ToggleGroupPrimitive.Item>,
-	React.ComponentPropsWithoutRef<typeof ToggleGroupPrimitive.Item> &
-		VariantProps<typeof toggleVariants>
->(({ className, children, variant, size, ...props }, ref) => {
-	const context = React.useContext(ToggleGroupContext);
-
+export function SlidingToggleButtonGroup({
+	previewSelection,
+	...props
+}: ComponentProps<typeof ToggleButtonGroup> & { previewSelection?: boolean }) {
 	return (
-		<ToggleGroupPrimitive.Item
-			ref={ref}
-			className={cn(
-				toggleVariants({
-					variant: context.variant || variant,
-					size: context.size || size,
-				}),
-				className,
-			)}
-			{...props}
+		<SlidingHighlightGroup
+			items=".toggle-button"
+			selection={props.selectionMode !== "multiple"}
+			previewSelection={previewSelection}
+			className={props.fullWidth ? "w-full" : "inline-flex max-w-full"}
 		>
-			{children}
-		</ToggleGroupPrimitive.Item>
+			<ToggleButtonGroup {...props} />
+		</SlidingHighlightGroup>
 	);
-});
+}
 
-ToggleGroupItem.displayName = ToggleGroupPrimitive.Item.displayName;
-
-export { ToggleGroup, ToggleGroupItem };
+type Props = Omit<ComponentProps<typeof ToggleButtonGroup>, "onSelectionChange" | "size"> & {
+	value?: string | string[];
+	defaultValue?: string | string[];
+	disabled?: boolean;
+	size?: "default" | "sm" | "lg";
+	variant?: "default" | "outline";
+} & (
+		| { type: "single"; onValueChange?: (value: string) => void }
+		| { type: "multiple"; onValueChange?: (value: string[]) => void }
+	);
+const keys = (value?: string | string[]) =>
+	value === undefined ? undefined : Array.isArray(value) ? value : value ? [value] : [];
+export function ToggleGroup({
+	type,
+	value,
+	defaultValue,
+	onValueChange,
+	disabled,
+	size,
+	variant: _variant,
+	...props
+}: Props) {
+	return (
+		<SlidingToggleButtonGroup
+			{...props}
+			selectionMode={type}
+			selectedKeys={keys(value) ?? props.selectedKeys}
+			defaultSelectedKeys={keys(defaultValue) ?? props.defaultSelectedKeys}
+			isDisabled={disabled ?? props.isDisabled}
+			size={size === "default" ? "md" : size}
+			onSelectionChange={(selection) => {
+				const values = Array.from(selection, String);
+				if (type === "single")
+					(onValueChange as ((v: string) => void) | undefined)?.(values[0] ?? "");
+				else (onValueChange as ((v: string[]) => void) | undefined)?.(values);
+			}}
+		/>
+	);
+}
+export function ToggleGroupItem({
+	value,
+	disabled,
+	...props
+}: Omit<ComponentProps<typeof ToggleButton>, "id"> & {
+	value: string;
+	disabled?: boolean;
+	title?: string;
+}) {
+	return <ToggleButton {...props} id={value} isDisabled={disabled ?? props.isDisabled} />;
+}

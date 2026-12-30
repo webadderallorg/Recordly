@@ -1,6 +1,9 @@
+import { withMediaDeadline } from "./mediaDeadline";
+
 export const DEFAULT_MP4_CODEC = "avc1.640033";
 export const MP4_CODEC_FALLBACK_LIST = [
 	DEFAULT_MP4_CODEC,
+	"avc1.640034", // H.264 level 5.2 supports 4K at 60 FPS.
 	"avc1.4d4033",
 	"avc1.420033",
 	"avc1.4d401f",
@@ -10,6 +13,8 @@ export const MP4_CODEC_FALLBACK_LIST = [
 export type SupportedMp4EncoderPath = {
 	codec: string;
 	hardwareAcceleration: "prefer-hardware" | "prefer-software";
+	/** Avoid re-entering the stalled hardware probe during this export. */
+	hardwareProbeTimedOut?: true;
 };
 
 export type SupportedMp4Dimensions = {
@@ -37,6 +42,22 @@ type ProbeSupportedMp4DimensionsOptions = {
 
 const encoderSupportCache = new Map<string, SupportedMp4EncoderPath | null>();
 const supportedDimensionCache = new Map<string, SupportedMp4Dimensions>();
+const ENCODER_SUPPORT_TIMEOUT_MS = 8_000;
+
+export function probeVideoEncoderSupport(
+	config: VideoEncoderConfig,
+	signal?: AbortSignal,
+): Promise<VideoEncoderSupport> {
+	return withMediaDeadline(() => VideoEncoder.isConfigSupported(config), {
+		signal,
+		timeoutMs: ENCODER_SUPPORT_TIMEOUT_MS,
+		message: `Video encoder support check timed out (${config.codec}, ${config.hardwareAcceleration})`,
+	});
+}
+
+export function isVideoEncoderProbeTimeout(error: unknown): error is DOMException {
+	return error instanceof DOMException && error.name === "TimeoutError";
+}
 
 function normalizeEvenDimension(value: number): number {
 	return Math.max(2, Math.floor(value / 2) * 2);
@@ -121,17 +142,18 @@ export function getOrderedSupportedMp4EncoderCandidates(options: {
 	return candidates;
 }
 
-export async function resolveSupportedMp4EncoderPath(
+async function probeMp4EncoderPath(
 	options: ResolveMp4EncoderPathOptions,
-): Promise<SupportedMp4EncoderPath | null> {
+	previousHardwareTimeout?: DOMException,
+): Promise<{ encoderPath: SupportedMp4EncoderPath | null; hardwareTimeout?: DOMException }> {
 	const codec = options.codec ?? DEFAULT_MP4_CODEC;
 	const width = normalizeEvenDimension(options.width);
 	const height = normalizeEvenDimension(options.height);
 	const cacheKey = buildEncoderSupportCacheKey({ ...options, codec, width, height });
-	const cachedResult = encoderSupportCache.get(cacheKey);
+	const cachedResult = previousHardwareTimeout ? undefined : encoderSupportCache.get(cacheKey);
 
 	if (cachedResult !== undefined) {
-		return cachedResult;
+		return { encoderPath: cachedResult };
 	}
 
 	const baseConfig: Omit<VideoEncoderConfig, "hardwareAcceleration"> = {
@@ -144,21 +166,42 @@ export async function resolveSupportedMp4EncoderPath(
 		bitrateMode: "variable",
 	};
 
-	for (const hardwareAcceleration of ["prefer-hardware", "prefer-software"] as const) {
-		const support = await VideoEncoder.isConfigSupported({
-			...baseConfig,
-			hardwareAcceleration,
-		});
-
-		if (support.supported) {
-			const result = { codec, hardwareAcceleration } satisfies SupportedMp4EncoderPath;
-			encoderSupportCache.set(cacheKey, result);
-			return result;
+	// Try the same codec paths as the exporter before reducing resolution.
+	// A level 5.1 rejection at 4K/60 must not silently shrink the output.
+	let hardwareTimeout = previousHardwareTimeout;
+	for (const candidate of getOrderedSupportedMp4EncoderCandidates({ codec })) {
+		const hardware = candidate.hardwareAcceleration === "prefer-hardware";
+		if (hardware && hardwareTimeout) continue;
+		try {
+			const support = await probeVideoEncoderSupport({ ...baseConfig, ...candidate });
+			if (support.supported) {
+				if (hardwareTimeout)
+					return {
+						encoderPath: { ...candidate, hardwareProbeTimedOut: true },
+						hardwareTimeout,
+					};
+				encoderSupportCache.set(cacheKey, candidate);
+				return { encoderPath: candidate };
+			}
+		} catch (error) {
+			if (isVideoEncoderProbeTimeout(error)) {
+				if (!hardware) throw error;
+				hardwareTimeout = error;
+			}
+			// Some platforms throw for unsupported codec profiles; try the next path.
 		}
 	}
 
-	encoderSupportCache.set(cacheKey, null);
-	return null;
+	if (!hardwareTimeout) encoderSupportCache.set(cacheKey, null);
+	return { encoderPath: null, hardwareTimeout };
+}
+
+export async function resolveSupportedMp4EncoderPath(
+	options: ResolveMp4EncoderPathOptions,
+): Promise<SupportedMp4EncoderPath | null> {
+	const { encoderPath, hardwareTimeout } = await probeMp4EncoderPath(options);
+	if (!encoderPath && hardwareTimeout) throw hardwareTimeout;
+	return encoderPath;
 }
 
 export async function probeSupportedMp4Dimensions(
@@ -181,7 +224,7 @@ export async function probeSupportedMp4Dimensions(
 		return cachedResult;
 	}
 
-	const directPath = await resolveSupportedMp4EncoderPath({
+	const direct = await probeMp4EncoderPath({
 		width: normalizedWidth,
 		height: normalizedHeight,
 		frameRate: options.frameRate,
@@ -189,18 +232,21 @@ export async function probeSupportedMp4Dimensions(
 		codec,
 	});
 
-	if (directPath) {
+	if (direct.encoderPath) {
 		const result = {
 			width: normalizedWidth,
 			height: normalizedHeight,
 			capped: false,
-			encoderPath: directPath,
+			encoderPath: direct.encoderPath,
 		} satisfies SupportedMp4Dimensions;
-		supportedDimensionCache.set(dimensionCacheKey, result);
+		if (!direct.hardwareTimeout) supportedDimensionCache.set(dimensionCacheKey, result);
 		return result;
 	}
 
 	let bestResult: SupportedMp4Dimensions | null = null;
+	// A stalled hardware check is inconclusive. Smaller software configurations may
+	// still work, and no later candidate should spend another deadline on hardware.
+	let hardwareTimeout = direct.hardwareTimeout;
 	let low = 1;
 	let high = 1000;
 
@@ -208,22 +254,26 @@ export async function probeSupportedMp4Dimensions(
 		const mid = Math.floor((low + high) / 2);
 		const scale = mid / 1000;
 		const candidateDimensions = scaleDimensions(normalizedWidth, normalizedHeight, scale);
-		const candidatePath = await resolveSupportedMp4EncoderPath({
-			width: candidateDimensions.width,
-			height: candidateDimensions.height,
-			frameRate: options.frameRate,
-			bitrate: options.getBitrate(candidateDimensions.width, candidateDimensions.height),
-			codec,
-		});
+		const candidate = await probeMp4EncoderPath(
+			{
+				width: candidateDimensions.width,
+				height: candidateDimensions.height,
+				frameRate: options.frameRate,
+				bitrate: options.getBitrate(candidateDimensions.width, candidateDimensions.height),
+				codec,
+			},
+			hardwareTimeout,
+		);
+		hardwareTimeout ??= candidate.hardwareTimeout;
 
-		if (candidatePath) {
+		if (candidate.encoderPath) {
 			bestResult = {
 				width: candidateDimensions.width,
 				height: candidateDimensions.height,
 				capped:
 					candidateDimensions.width !== normalizedWidth ||
 					candidateDimensions.height !== normalizedHeight,
-				encoderPath: candidatePath,
+				encoderPath: candidate.encoderPath,
 			};
 			low = mid + 1;
 		} else {
@@ -231,6 +281,7 @@ export async function probeSupportedMp4Dimensions(
 		}
 	}
 
+	if (!bestResult && hardwareTimeout) throw hardwareTimeout;
 	const result =
 		bestResult ??
 		({
@@ -240,6 +291,6 @@ export async function probeSupportedMp4Dimensions(
 			encoderPath: null,
 		} satisfies SupportedMp4Dimensions);
 
-	supportedDimensionCache.set(dimensionCacheKey, result);
+	if (!hardwareTimeout) supportedDimensionCache.set(dimensionCacheKey, result);
 	return result;
 }

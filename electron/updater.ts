@@ -1,18 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { MessageBoxOptions, MessageBoxReturnValue } from "electron";
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, autoUpdater as nativeUpdater, shell } from "electron";
 import { autoUpdater } from "electron-updater";
-import { USER_DATA_PATH } from "./appPaths";
+import { beginMacUpdate, cancelMacUpdate, USER_DATA_PATH } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
-import { EXPERIMENTAL_UPDATE_DESCRIPTION, getUpdateChannelConfiguration } from "./updateChannel";
+import { nativeNumber, nativeT } from "./nativeI18n";
+import { readPackagedRelease } from "./packagedRelease";
+import { findReleaseUpdateFeed } from "./releaseVersions";
+import { getUpdateChannelConfiguration } from "./updateChannel";
+import {
+	type PreparedWindowsUpdate,
+	prepareWindowsUpdate,
+	supportsWindowsUpdateStaging,
+	WindowsStagingUnavailable,
+} from "./windowsUpdateStaging";
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const INITIAL_UPDATE_CHECK_DELAY_MS = 15 * 1000;
+const INITIAL_UPDATE_CHECK_DELAY_MS = 1500;
 export const UPDATE_REMINDER_DELAY_MS = 3 * 60 * 60 * 1000;
-const DISMISSED_READY_REMINDER_DELAY_MS = 5 * 60 * 1000;
 const AUTO_UPDATES_DISABLED = process.env.RECORDLY_DISABLE_AUTO_UPDATES === "1";
 const UPDATE_FEED_URL_OVERRIDE = process.env.RECORDLY_UPDATE_FEED_URL?.trim() ?? "";
+const packagedRelease = app.isPackaged ? readPackagedRelease(process.resourcesPath) : null;
 const UPDATER_LOG_PATH =
 	process.env.RECORDLY_UPDATER_LOG_PATH?.trim() || path.join(USER_DATA_PATH, "updater.log");
 const DEV_UPDATE_PREVIEW_VERSION = "9.9.9";
@@ -22,6 +31,7 @@ const DEV_UPDATE_PREVIEW_PROGRESS_STEP_MS = 300;
 const DEV_UPDATE_PREVIEW_PROGRESS_INCREMENT = 20;
 const ONE_MEGABYTE = 1024 * 1024;
 const EXPERIMENTAL_UPDATES_SETTING_KEY = "experimentalUpdatesEnabled";
+const AUTOMATIC_DOWNLOADS_SETTING_KEY = "automaticUpdateDownloadsEnabled";
 
 export type UpdateToastPhase = "available" | "downloading" | "ready" | "error";
 
@@ -38,7 +48,10 @@ export interface UpdateStatusSummary {
 	status: UpdateStatusKind;
 	currentVersion: string;
 	availableVersion: string | null;
+	progressPercent?: number;
 	detail?: string;
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 export interface UpdateToastPayload {
@@ -54,6 +67,8 @@ export interface UpdateToastPayload {
 	remainingBytes?: number;
 	bytesPerSecond?: number;
 	primaryAction?: "install-and-restart" | "retry-check";
+	preparing?: boolean;
+	restartAfterDownload?: boolean;
 }
 
 interface DownloadProgressSnapshot {
@@ -68,20 +83,84 @@ type UpdateToastSender = (
 	payload: UpdateToastPayload | null,
 ) => boolean;
 
+type UpdateActionResult = { success: boolean; message?: string; code?: "restart-blocked" };
+
 let updaterInitialized = false;
-let updateCheckInProgress = false;
-let manualCheckRequested = false;
+let updateCheckInProgress: Promise<void> | undefined;
+let menuCheckInProgress = false;
 let periodicCheckTimer: NodeJS.Timeout | null = null;
 let initialCheckTimer: NodeJS.Timeout | null = null;
 let deferredReminderTimer: NodeJS.Timeout | null = null;
+let reminderDueAt = 0;
 let devPreviewProgressTimer: NodeJS.Timeout | null = null;
 let currentToastPayload: UpdateToastPayload | null = null;
 let availableVersion: string | null = null;
 let pendingDownloadedVersion: string | null = null;
+let downloadedWindowsInstaller: string | undefined;
+let stageDuringDownload: string | null = null;
+let deferWindowsRestart = false;
+let windowsPreparation: AbortController | undefined;
+let preparedWindowsUpdate: PreparedWindowsUpdate | undefined;
+let preparedRestartTimer: NodeJS.Timeout | undefined;
 let downloadInProgress = false;
 let downloadToastDismissed = false;
 let skippedVersion: string | null = null;
-let installAfterDownloadRequested = false;
+let canInstallUpdate = () => false;
+let macInstallVersion: string | null = null;
+let closingForUpdate = false;
+let stagedMacVersion: string | null = null;
+const markUpdateQuit = () => {
+	closingForUpdate = true;
+};
+
+function finishMacStaging() {
+	if (!macInstallVersion) return;
+	stagedMacVersion = macInstallVersion;
+	try {
+		// The user can switch channels, start recording, or open a callback
+		// launcher during the native fetch. Recheck while still reserved.
+		if (
+			stagedMacVersion !== pendingDownloadedVersion ||
+			!canInstallUpdate() ||
+			!beginMacUpdate()
+		) {
+			cancelMacInstall();
+			return;
+		}
+		// MacUpdater has already observed update-downloaded, so this also
+		// closes its loopback server without adding a deferred quit listener.
+		autoUpdater.quitAndInstall();
+	} catch (error) {
+		writeUpdaterLog("Could not restart for the staged Mac update.", error);
+		cancelMacInstall();
+	}
+}
+
+export function cancelUpdateRestart() {
+	if (!closingForUpdate) return;
+	// Cancelling editor close does not unstage Squirrel's native update.
+	// Permit a retry but keep new instances out until this process exits.
+	cancelMacInstall();
+}
+
+function cancelMacInstall() {
+	if (!macInstallVersion) return;
+	clearMacInstallAttempt();
+	if (!stagedMacVersion) cancelMacUpdate();
+	if (pendingDownloadedVersion) publishDownloadedUpdate(pendingDownloadedVersion, updaterSender);
+}
+
+function clearMacInstallAttempt() {
+	macInstallVersion = null;
+	closingForUpdate = false;
+	nativeUpdater.removeListener("before-quit-for-update", markUpdateQuit);
+	nativeUpdater.removeListener("error", cancelMacInstall);
+	nativeUpdater.removeListener("update-not-available", cancelMacInstall);
+	nativeUpdater.removeListener("update-downloaded", finishMacStaging);
+}
+let updaterWindow: (() => BrowserWindow | null) | undefined;
+let updaterSender: UpdateToastSender | undefined;
+let channelRecheckRequested = false;
 let updateStatusSummary: UpdateStatusSummary = {
 	status: "idle",
 	currentVersion: app.getVersion(),
@@ -91,6 +170,10 @@ let updateStatusSummary: UpdateStatusSummary = {
 function setUpdateStatusSummary(summary: Partial<UpdateStatusSummary>) {
 	updateStatusSummary = {
 		...updateStatusSummary,
+		...(summary.status !== undefined && summary.status !== "downloading"
+			? { progressPercent: undefined, preparing: false }
+			: {}),
+		restartAfterDownload: process.platform === "win32" && !process.windowsStore,
 		currentVersion: app.getVersion(),
 		...summary,
 	};
@@ -119,7 +202,7 @@ function writeUpdaterLog(message: string, detail?: unknown) {
 }
 
 function configureUpdateFeed() {
-	if (!UPDATE_FEED_URL_OVERRIDE) {
+	if (!UPDATE_FEED_URL_OVERRIDE || packagedRelease?.official) {
 		writeUpdaterLog("Using published GitHub update feed.");
 		return;
 	}
@@ -132,13 +215,41 @@ function configureUpdateFeed() {
 	writeUpdaterLog(`Using overridden update feed: ${UPDATE_FEED_URL_OVERRIDE}`);
 }
 
+export function isOfficialRelease() {
+	return packagedRelease?.official === true;
+}
+
 export function getExperimentalUpdatesEnabled() {
+	if (!supportsExperimentalUpdates()) return false;
 	return readAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY) === true;
+}
+
+export function supportsExperimentalUpdates() {
+	return isAutoUpdateFeatureEnabled() && !packagedRelease?.official && !process.mas;
+}
+
+export function getAutomaticUpdateDownloadsEnabled() {
+	return isAutoUpdateFeatureEnabled() && readAppSetting(AUTOMATIC_DOWNLOADS_SETTING_KEY) === true;
+}
+
+export function setAutomaticUpdateDownloadsEnabled(
+	enabled: boolean,
+	sendToRenderer?: UpdateToastSender,
+) {
+	if (!isAutoUpdateFeatureEnabled()) return false;
+	writeAppSetting(AUTOMATIC_DOWNLOADS_SETTING_KEY, enabled);
+	if (enabled && availableVersion && !downloadInProgress && !pendingDownloadedVersion) {
+		void downloadAvailableUpdate(sendToRenderer);
+	}
+	return enabled;
 }
 
 function applyExperimentalUpdatesPreference() {
 	const enabled = getExperimentalUpdatesEnabled();
-	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(enabled);
+	const { channel, allowPrerelease, allowDowngrade } = getUpdateChannelConfiguration(
+		enabled,
+		packagedRelease?.official,
+	);
 	autoUpdater.channel = channel;
 	autoUpdater.allowPrerelease = allowPrerelease;
 	// Changing channels enables downgrades inside electron-updater. Recordly never
@@ -150,20 +261,50 @@ function applyExperimentalUpdatesPreference() {
 	return enabled;
 }
 
+function isExperimentalVersion(version: string | null) {
+	return Boolean(version?.includes("-"));
+}
+
+function recheckChangedChannel() {
+	if (!channelRecheckRequested || !updaterWindow || downloadInProgress || updateCheckInProgress)
+		return;
+	channelRecheckRequested = false;
+	// Let electron-updater finish clearing its own in-flight promise first.
+	const getWindow = updaterWindow;
+	setImmediate(() => void checkForAppUpdates(getWindow));
+}
+
 export function setExperimentalUpdatesEnabled(enabled: boolean) {
+	if (!supportsExperimentalUpdates()) return false;
 	writeAppSetting(EXPERIMENTAL_UPDATES_SETTING_KEY, enabled);
 	applyExperimentalUpdatesPreference();
 	skippedVersion = null;
+	channelRecheckRequested = downloadInProgress || Boolean(updateCheckInProgress);
+	if (
+		!enabled &&
+		(isExperimentalVersion(availableVersion) || isExperimentalVersion(pendingDownloadedVersion))
+	) {
+		availableVersion = null;
+		cancelWindowsPreparation();
+		pendingDownloadedVersion = null;
+		downloadToastDismissed = false;
+		clearDeferredReminderTimer();
+		clearVisibleUpdateToast(updaterSender);
+		setUpdateStatusSummary({ status: "idle", availableVersion: null, detail: undefined });
+	}
 	writeUpdaterLog(`Experimental updates ${enabled ? "enabled" : "disabled"} by user.`);
 	return enabled;
 }
 
 function canUseAutoUpdates() {
-	return !AUTO_UPDATES_DISABLED && app.isPackaged && !process.mas;
+	return isAutoUpdateFeatureEnabled() && app.isPackaged && !process.mas;
 }
 
 export function isAutoUpdateFeatureEnabled() {
-	return !AUTO_UPDATES_DISABLED;
+	// Store packages must never replace themselves with the direct-download installer.
+	return (
+		!AUTO_UPDATES_DISABLED && !process.windowsStore && Boolean(packagedRelease?.hasUpdateFeed)
+	);
 }
 
 function getDialogWindow(getMainWindow: () => BrowserWindow | null) {
@@ -184,6 +325,7 @@ function showMessageBox(
 }
 
 function clearDeferredReminderTimer() {
+	reminderDueAt = 0;
 	if (deferredReminderTimer) {
 		clearTimeout(deferredReminderTimer);
 		deferredReminderTimer = null;
@@ -209,30 +351,31 @@ function emitUpdateToastState(
 	return sendToRenderer("update-toast-state", payload);
 }
 
-function getCurrentToastExperimentalFlag() {
-	return currentToastPayload?.isExperimental ?? getExperimentalUpdatesEnabled();
+function getCurrentToastExperimentalFlag(version: string) {
+	return currentToastPayload?.version === version
+		? (currentToastPayload.isExperimental ?? isExperimentalVersion(version))
+		: isExperimentalVersion(version);
 }
 
 function createAvailableUpdateToastPayload(
 	version: string,
-	isExperimental = getExperimentalUpdatesEnabled(),
+	isExperimental = isExperimentalVersion(version),
 ): UpdateToastPayload {
 	return {
 		version,
 		phase: "available",
-		detail: isExperimental
-			? EXPERIMENTAL_UPDATE_DESCRIPTION
-			: "Install the latest version now, or remind yourself to come back to it later.",
+		detail: isExperimental ? nativeT("experimentalDescription") : nativeT("installOrLater"),
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isExperimental,
 		primaryAction: "install-and-restart",
+		restartAfterDownload: process.platform === "win32" && !process.windowsStore,
 	};
 }
 
 function createDownloadingUpdateToastPayload(
 	version: string,
 	progress: DownloadProgressSnapshot = {},
-	isExperimental = getCurrentToastExperimentalFlag(),
+	isExperimental = getCurrentToastExperimentalFlag(version),
 ): UpdateToastPayload {
 	const normalizedProgress = Math.max(
 		0,
@@ -261,10 +404,15 @@ function createDownloadingUpdateToastPayload(
 		phase: "downloading",
 		detail:
 			normalizedProgress >= 100
-				? "Finishing the update download. Recordly will restart as soon as the installer is ready."
+				? nativeT("finishingDownload")
 				: remainingMb !== null
-					? `${remainingMb.toFixed(1)} MB left before Recordly restarts.`
-					: "Downloading the update now. Recordly will restart when it finishes.",
+					? nativeT("remainingDownload", {
+							amount: nativeNumber(remainingMb, {
+								minimumFractionDigits: 1,
+								maximumFractionDigits: 1,
+							}),
+						})
+					: nativeT("downloadingRestart"),
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isExperimental,
 		progressPercent: normalizedProgress,
@@ -278,12 +426,12 @@ function createDownloadingUpdateToastPayload(
 
 function createDownloadedUpdateToastPayload(
 	version: string,
-	isExperimental = getCurrentToastExperimentalFlag(),
+	isExperimental = getCurrentToastExperimentalFlag(version),
 ): UpdateToastPayload {
 	return {
 		version,
 		phase: "ready",
-		detail: "The update is ready. Install and restart now, or remind yourself later.",
+		detail: nativeT("updateReadyDetail"),
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isExperimental,
 		primaryAction: "install-and-restart",
@@ -293,12 +441,12 @@ function createDownloadedUpdateToastPayload(
 function createUpdateErrorToastPayload(
 	version: string,
 	error: unknown,
-	isExperimental = getCurrentToastExperimentalFlag(),
+	isExperimental = getCurrentToastExperimentalFlag(version),
 ): UpdateToastPayload {
 	return {
 		version,
 		phase: "error",
-		detail: `The update could not be downloaded. ${String(error)}`,
+		detail: nativeT("downloadError", { error: String(error) }),
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isExperimental,
 		primaryAction: "install-and-restart",
@@ -325,6 +473,33 @@ export function getCurrentUpdateToastPayload() {
 	return currentToastPayload;
 }
 
+export function showUpdateNotificationOnOpen(
+	getMainWindow: () => BrowserWindow | null,
+	sendToRenderer: UpdateToastSender,
+) {
+	if (reminderDueAt > Date.now()) return false;
+	if (downloadInProgress) return false;
+	const payload = currentToastPayload ?? getReminderPayload();
+	if (!payload || (payload.phase !== "available" && payload.phase !== "ready")) return false;
+	clearDeferredReminderTimer();
+	if (payload.phase === "available" && getAutomaticUpdateDownloadsEnabled()) {
+		void downloadAvailableUpdate(sendToRenderer);
+		return true;
+	}
+	if (!emitUpdateToastState(sendToRenderer, payload)) {
+		if (payload.phase === "ready") {
+			void showDownloadedUpdateDialog(getMainWindow, payload.version, {
+				isPreview: payload.isPreview,
+			});
+		} else {
+			void showAvailableUpdateDialog(getMainWindow, payload.version, sendToRenderer, {
+				isPreview: payload.isPreview,
+			});
+		}
+	}
+	return true;
+}
+
 export function getUpdaterLogPath() {
 	return UPDATER_LOG_PATH;
 }
@@ -340,11 +515,10 @@ function resetDevPreviewState(sendToRenderer?: UpdateToastSender) {
 	downloadInProgress = false;
 	downloadToastDismissed = false;
 	skippedVersion = null;
-	installAfterDownloadRequested = false;
 	clearVisibleUpdateToast(sendToRenderer);
 }
 
-function simulateDevPreviewDownload(sendToRenderer?: UpdateToastSender) {
+function simulateDevPreviewDownload(sendToRenderer?: UpdateToastSender, onReady?: () => void) {
 	availableVersion = DEV_UPDATE_PREVIEW_VERSION;
 	pendingDownloadedVersion = null;
 	downloadInProgress = true;
@@ -373,8 +547,9 @@ function simulateDevPreviewDownload(sendToRenderer?: UpdateToastSender) {
 			emitUpdateToastState(sendToRenderer, {
 				...createDownloadedUpdateToastPayload(DEV_UPDATE_PREVIEW_VERSION),
 				isPreview: true,
-				detail: "Development preview: the update is ready to install. No real update will be installed.",
+				detail: nativeT("previewReady"),
 			});
+			onReady?.();
 			return;
 		}
 
@@ -405,19 +580,15 @@ export function dismissUpdateToast(
 		return { success: true };
 	}
 
-	if (downloadInProgress) {
-		installAfterDownloadRequested = false;
+	if (downloadInProgress || windowsPreparation) {
+		deferWindowsRestart = true;
 		downloadToastDismissed = true;
 		clearVisibleUpdateToast(sendToRenderer);
 		return { success: true };
 	}
 
 	if (currentToastPayload?.phase === "ready") {
-		return deferUpdateReminder(
-			getMainWindow,
-			sendToRenderer,
-			DISMISSED_READY_REMINDER_DELAY_MS,
-		);
+		return deferUpdateReminder(getMainWindow, sendToRenderer, UPDATE_REMINDER_DELAY_MS);
 	}
 
 	if (currentToastPayload?.phase === "available" || currentToastPayload?.phase === "error") {
@@ -429,49 +600,234 @@ export function dismissUpdateToast(
 }
 
 export function installDownloadedUpdateNow(sendToRenderer?: UpdateToastSender) {
+	if (process.windowsStore) return { success: false, message: nativeT("updatesDisabled") };
 	if (currentToastPayload?.isPreview) {
 		resetDevPreviewState(sendToRenderer);
-		return;
+		return { success: true };
 	}
 
+	if (!pendingDownloadedVersion) return { success: false, message: nativeT("noDownloadReady") };
+	if (!canInstallUpdate())
+		return {
+			success: false,
+			code: "restart-blocked" as const,
+			message: nativeT("restartBlocked"),
+		};
+	if (macInstallVersion)
+		return macInstallVersion === pendingDownloadedVersion
+			? { success: true }
+			: { success: false, message: nativeT("preparingUpdate") };
+	if (process.platform === "darwin" && !beginMacUpdate())
+		return {
+			success: false,
+			code: "restart-blocked" as const,
+			message: nativeT("closeOtherInstances"),
+		};
+	if (preparedWindowsUpdate) {
+		try {
+			preparedWindowsUpdate.activate();
+		} catch (error) {
+			writeUpdaterLog("Could not activate the prepared Windows update.", error);
+			preparedWindowsUpdate.cancel();
+			preparedWindowsUpdate = undefined;
+			publishDownloadedUpdate(pendingDownloadedVersion, sendToRenderer);
+			return { success: false, message: nativeT("updatePreparationFailed") };
+		}
+		preparedWindowsUpdate = undefined;
+		writeUpdaterLog("Activating prepared Windows update and restarting.");
+		app.quit();
+		return { success: true };
+	}
 	clearDeferredReminderTimer();
 	downloadToastDismissed = false;
-	installAfterDownloadRequested = false;
 	clearVisibleUpdateToast(sendToRenderer);
 	setUpdateStatusSummary({ status: "ready", availableVersion: pendingDownloadedVersion });
 	writeUpdaterLog("Installing downloaded update.");
-	autoUpdater.quitAndInstall();
+	if (process.platform === "win32") {
+		// The assisted NSIS installer needs both silent mode and an explicit relaunch.
+		autoUpdater.quitAndInstall(true, true);
+	} else {
+		macInstallVersion = process.platform === "darwin" ? pendingDownloadedVersion : null;
+		if (macInstallVersion) {
+			// Feed checks also emit electron-updater errors. Only a native
+			// failure can end the reservation while Squirrel fetches the bundle.
+			nativeUpdater.once("before-quit-for-update", markUpdateQuit);
+			nativeUpdater.once("error", cancelMacInstall);
+		}
+		try {
+			if (macInstallVersion && stagedMacVersion !== macInstallVersion) {
+				// MacUpdater.quitAndInstall before staging leaves a persistent
+				// download listener behind on error. Own this one attempt instead.
+				nativeUpdater.once("update-downloaded", finishMacStaging);
+				nativeUpdater.once("update-not-available", cancelMacInstall);
+				nativeUpdater.checkForUpdates();
+			} else {
+				autoUpdater.quitAndInstall();
+			}
+		} catch (error) {
+			cancelMacInstall();
+			throw error;
+		}
+	}
+	return { success: true };
+}
+
+function cancelWindowsPreparation() {
+	stopPreparedRestartTimer();
+	windowsPreparation?.abort();
+	preparedWindowsUpdate?.cancel();
+	preparedWindowsUpdate = undefined;
+	downloadedWindowsInstaller = undefined;
+}
+
+function stopPreparedRestartTimer() {
+	clearInterval(preparedRestartTimer);
+	preparedRestartTimer = undefined;
+}
+
+function restartPreparedUpdateWhenSafe(sendToRenderer?: UpdateToastSender) {
+	stopPreparedRestartTimer();
+	preparedRestartTimer = setInterval(() => {
+		if (deferWindowsRestart || !preparedWindowsUpdate?.isReady()) {
+			stopPreparedRestartTimer();
+		} else if (canInstallUpdate()) {
+			stopPreparedRestartTimer();
+			installDownloadedUpdateNow(sendToRenderer);
+		}
+	}, 500);
+	preparedRestartTimer.unref();
+}
+
+function publishDownloadedUpdate(version: string, sendToRenderer?: UpdateToastSender) {
+	setUpdateStatusSummary({
+		status: "ready",
+		availableVersion: version,
+		detail: nativeT("versionReady", { version }),
+	});
+	return emitUpdateToastState(sendToRenderer, createDownloadedUpdateToastPayload(version));
+}
+
+export async function requestUpdateRestart(
+	sendToRenderer?: UpdateToastSender,
+	afterDownload = false,
+): Promise<UpdateActionResult> {
+	const version = pendingDownloadedVersion;
+	const installer = downloadedWindowsInstaller;
+	if (process.platform !== "win32" || !installer || !version || currentToastPayload?.isPreview) {
+		if (afterDownload && version) {
+			publishDownloadedUpdate(version, sendToRenderer);
+			return { success: true };
+		}
+		return installDownloadedUpdateNow(sendToRenderer);
+	}
+	if (windowsPreparation) return { success: true };
+	if (!afterDownload) deferWindowsRestart = false;
+	if (preparedWindowsUpdate?.isReady()) return installDownloadedUpdateNow(sendToRenderer);
+	preparedWindowsUpdate?.cancel();
+	preparedWindowsUpdate = undefined;
+	const controller = new AbortController();
+	windowsPreparation = controller;
+	try {
+		if (!(await supportsWindowsUpdateStaging(installer))) {
+			controller.signal.throwIfAborted();
+			if (!afterDownload) return installDownloadedUpdateNow(sendToRenderer);
+			if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+				void showDownloadedUpdateDialog(updaterWindow, version);
+			}
+			return { success: true };
+		}
+		controller.signal.throwIfAborted();
+		const detail = nativeT("preparingUpdate");
+		setUpdateStatusSummary({
+			status: "downloading",
+			preparing: true,
+			progressPercent: undefined,
+			detail,
+		});
+		emitUpdateToastState(sendToRenderer, {
+			...createDownloadingUpdateToastPayload(version),
+			preparing: true,
+			detail,
+		});
+		writeUpdaterLog(`Preparing Windows update ${version} while Recordly is running.`);
+		preparedWindowsUpdate = await prepareWindowsUpdate(
+			installer,
+			path.dirname(process.execPath),
+			controller.signal,
+		);
+		writeUpdaterLog(`Windows update ${version} is prepared.`);
+		if (!deferWindowsRestart && canInstallUpdate()) {
+			return installDownloadedUpdateNow(sendToRenderer);
+		}
+		if (!deferWindowsRestart) restartPreparedUpdateWhenSafe(sendToRenderer);
+		if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+			void showDownloadedUpdateDialog(updaterWindow, version);
+		}
+		return { success: true };
+	} catch (error) {
+		if (controller.signal.aborted) return { success: true };
+		if (error instanceof WindowsStagingUnavailable) {
+			writeUpdaterLog("Staging unavailable for the current Windows install mode.");
+			downloadedWindowsInstaller = undefined;
+			if (!afterDownload) return installDownloadedUpdateNow(sendToRenderer);
+			if (!publishDownloadedUpdate(version, sendToRenderer) && updaterWindow) {
+				void showDownloadedUpdateDialog(updaterWindow, version);
+			}
+			return { success: true };
+		}
+		writeUpdaterLog("Windows update preparation failed.", error);
+		downloadedWindowsInstaller = undefined;
+		publishDownloadedUpdate(version, sendToRenderer);
+		return { success: false, message: nativeT("updatePreparationFailed") };
+	} finally {
+		if (windowsPreparation === controller) windowsPreparation = undefined;
+	}
 }
 
 export async function downloadAvailableUpdate(
 	sendToRenderer?: UpdateToastSender,
-	options?: { installAfterDownload?: boolean },
-) {
+	options?: {
+		installAfterDownload?: boolean;
+		canInstall?: () => boolean;
+		prepareWindows?: boolean;
+	},
+): Promise<UpdateActionResult> {
+	if (process.windowsStore) {
+		return { success: false, message: nativeT("updatesDisabled") };
+	}
 	if (currentToastPayload?.isPreview) {
-		return simulateDevPreviewDownload(sendToRenderer);
+		return simulateDevPreviewDownload(sendToRenderer, () => {
+			if (options?.installAfterDownload && options.canInstall?.()) {
+				installDownloadedUpdateNow(sendToRenderer);
+			}
+		});
 	}
 
 	if (!availableVersion) {
-		return { success: false, message: "No update is ready to download." };
+		return { success: false, message: nativeT("noDownloadReady") };
 	}
 
 	if (pendingDownloadedVersion === availableVersion) {
-		return { success: false, message: "This update has already been downloaded." };
+		return { success: false, message: nativeT("alreadyDownloaded") };
 	}
 
 	if (downloadInProgress) {
-		return { success: false, message: "This update is already downloading." };
+		return { success: false, message: nativeT("alreadyDownloading") };
 	}
 
 	clearDeferredReminderTimer();
+	const downloadVersion = availableVersion;
+	if (options?.prepareWindows && process.platform === "win32") {
+		stageDuringDownload = downloadVersion;
+		deferWindowsRestart = false;
+	}
 	downloadInProgress = true;
 	downloadToastDismissed = false;
-	installAfterDownloadRequested =
-		Boolean(options?.installAfterDownload) || installAfterDownloadRequested;
 	setUpdateStatusSummary({
 		status: "downloading",
 		availableVersion,
-		detail: `Downloading Recordly ${availableVersion}`,
+		progressPercent: 0,
+		detail: nativeT("downloadingVersion", { version: availableVersion ?? "" }),
 	});
 	emitUpdateToastState(
 		sendToRenderer,
@@ -485,9 +841,23 @@ export async function downloadAvailableUpdate(
 	try {
 		await autoUpdater.downloadUpdate();
 		writeUpdaterLog(`Update download requested for ${availableVersion}.`);
+		if (
+			pendingDownloadedVersion === downloadVersion &&
+			stageDuringDownload === downloadVersion
+		) {
+			return await requestUpdateRestart(sendToRenderer, true);
+		}
+		if (
+			pendingDownloadedVersion === downloadVersion &&
+			options?.installAfterDownload &&
+			options.canInstall?.()
+		) {
+			installDownloadedUpdateNow(sendToRenderer);
+		}
 		return { success: true };
 	} catch (error) {
 		downloadInProgress = false;
+		if (availableVersion !== downloadVersion) return { success: false };
 		setUpdateStatusSummary({
 			status: "error",
 			availableVersion,
@@ -499,6 +869,10 @@ export async function downloadAvailableUpdate(
 			createUpdateErrorToastPayload(availableVersion, error),
 		);
 		return { success: false, message: String(error) };
+	} finally {
+		if (stageDuringDownload === downloadVersion) stageDuringDownload = null;
+		downloadInProgress = false;
+		recheckChangedChannel();
 	}
 }
 
@@ -509,15 +883,23 @@ export function deferUpdateReminder(
 ) {
 	const payload = getReminderPayload();
 	if (!payload) {
-		return { success: false, message: "No update reminder is ready yet." };
+		return { success: false, message: nativeT("noReminderReady") };
 	}
+	deferWindowsRestart = true;
+	stopPreparedRestartTimer();
 
 	clearDeferredReminderTimer();
-	installAfterDownloadRequested = false;
 	clearVisibleUpdateToast(sendToRenderer);
+	reminderDueAt = Date.now() + delayMs;
 	deferredReminderTimer = setTimeout(() => {
+		deferredReminderTimer = null;
+		reminderDueAt = 0;
 		const nextPayload = getReminderPayload();
 		if (!nextPayload) {
+			return;
+		}
+		if (nextPayload.phase === "available" && getAutomaticUpdateDownloadsEnabled()) {
+			void downloadAvailableUpdate(sendToRenderer);
 			return;
 		}
 
@@ -539,11 +921,12 @@ export function deferUpdateReminder(
 export function skipAvailableUpdateVersion(sendToRenderer?: UpdateToastSender) {
 	const versionToSkip = pendingDownloadedVersion ?? availableVersion;
 	if (!versionToSkip) {
-		return { success: false, message: "No update is available to skip." };
+		return { success: false, message: nativeT("noSkipAvailable") };
 	}
 
 	skippedVersion = versionToSkip;
 	if (pendingDownloadedVersion === versionToSkip) {
+		cancelWindowsPreparation();
 		pendingDownloadedVersion = null;
 	}
 	if (availableVersion === versionToSkip) {
@@ -551,7 +934,6 @@ export function skipAvailableUpdateVersion(sendToRenderer?: UpdateToastSender) {
 	}
 	downloadInProgress = false;
 	downloadToastDismissed = false;
-	installAfterDownloadRequested = false;
 	clearDeferredReminderTimer();
 	clearVisibleUpdateToast(sendToRenderer);
 
@@ -565,17 +947,19 @@ export function previewUpdateToast(sendToRenderer: UpdateToastSender) {
 	pendingDownloadedVersion = null;
 	downloadInProgress = false;
 	downloadToastDismissed = false;
-	installAfterDownloadRequested = false;
-	return emitUpdateToastState(sendToRenderer, {
+	currentToastPayload = {
 		version: DEV_UPDATE_PREVIEW_VERSION,
 		phase: "available",
 		detail: DEV_UPDATE_PREVIEW_IS_EXPERIMENTAL
-			? EXPERIMENTAL_UPDATE_DESCRIPTION
-			: "This is a development preview of the in-app update toast.",
+			? nativeT("experimentalDescription")
+			: nativeT("previewToast"),
 		delayMs: UPDATE_REMINDER_DELAY_MS,
 		isPreview: true,
 		isExperimental: DEV_UPDATE_PREVIEW_IS_EXPERIMENTAL,
-	});
+	};
+	if (getAutomaticUpdateDownloadsEnabled()) simulateDevPreviewDownload(sendToRenderer);
+	else emitUpdateToastState(sendToRenderer, currentToastPayload);
+	return true;
 }
 
 async function showAvailableUpdateDialog(
@@ -585,17 +969,24 @@ async function showAvailableUpdateDialog(
 	options?: { isPreview?: boolean; isExperimental?: boolean },
 ) {
 	const isPreview = Boolean(options?.isPreview);
-	const isExperimental = options?.isExperimental ?? getExperimentalUpdatesEnabled();
+	const isExperimental = options?.isExperimental ?? isExperimentalVersion(version);
 	const result = await showMessageBox(getMainWindow, {
 		type: "info",
-		title: isExperimental ? "Experimental Update Available" : "Update Available",
-		message: `Recordly ${version} is available${isExperimental ? " on the experimental channel" : ""}.`,
+		title: isExperimental ? nativeT("experimentalAvailable") : nativeT("updateAvailable"),
+		message: nativeT(isExperimental ? "experimentalVersionAvailable" : "versionAvailable", {
+			version,
+		}),
 		detail: isPreview
-			? `${isExperimental ? EXPERIMENTAL_UPDATE_DESCRIPTION : "This is a development preview of the standard update flow."} No real update will be installed.`
+			? nativeT("previewDetail")
 			: isExperimental
-				? EXPERIMENTAL_UPDATE_DESCRIPTION
-				: "Install and restart now, or remind me later.",
-		buttons: ["Install & Restart", "Later"],
+				? nativeT("experimentalDescription")
+				: nativeT("installOrLater"),
+		buttons: [
+			nativeT(
+				!isPreview && process.platform === "win32" ? "updateAndRestart" : "downloadUpdate",
+			),
+			nativeT("later"),
+		],
 		defaultId: 0,
 		cancelId: 1,
 		noLink: true,
@@ -605,14 +996,17 @@ async function showAvailableUpdateDialog(
 		if (isPreview) {
 			await showMessageBox(getMainWindow, {
 				type: "info",
-				title: "Preview Only",
-				message: "No real update was installed.",
-				detail: "This was only a manual development preview of the update prompt.",
+				title: nativeT("previewOnly"),
+				message: nativeT("noUpdateInstalled"),
+				detail: nativeT("previewPrompt"),
 			});
 			return;
 		}
 
-		await downloadAvailableUpdate(sendToRenderer, { installAfterDownload: true });
+		const download = await downloadAvailableUpdate(sendToRenderer, { prepareWindows: true });
+		if (!download.success && download.message) {
+			void showUpdateErrorDialog(getMainWindow, version, download.message);
+		}
 		return;
 	}
 
@@ -631,14 +1025,12 @@ async function showDownloadedUpdateDialog(
 	const isPreview = Boolean(options?.isPreview);
 	const result = await showMessageBox(getMainWindow, {
 		type: "info",
-		title: "Update Ready",
+		title: nativeT("updateReady"),
 		message: isPreview
-			? `Recordly ${version} is ready to install.`
-			: `Recordly ${version} has been downloaded.`,
-		detail: isPreview
-			? "Development preview of the native update prompt. No real update will be installed."
-			: "Install and restart now, or remind me later.",
-		buttons: ["Install & Restart", "Later"],
+			? nativeT("versionReady", { version: version ?? "" })
+			: nativeT("versionDownloaded", { version: version ?? "" }),
+		detail: isPreview ? nativeT("previewDetail") : nativeT("updateReadyDetail"),
+		buttons: [nativeT("installRestart"), nativeT("later")],
 		defaultId: 0,
 		cancelId: 1,
 		noLink: true,
@@ -648,16 +1040,23 @@ async function showDownloadedUpdateDialog(
 		if (isPreview) {
 			await showMessageBox(getMainWindow, {
 				type: "info",
-				title: "Preview Only",
-				message: "No real update was installed.",
-				detail: "This was only a manual development preview of the update prompt.",
+				title: nativeT("previewOnly"),
+				message: nativeT("noUpdateInstalled"),
+				detail: nativeT("previewPrompt"),
 			});
 			return;
 		}
 
 		clearDeferredReminderTimer();
-		setImmediate(() => {
-			installDownloadedUpdateNow();
+		setImmediate(async () => {
+			const result = await requestUpdateRestart();
+			if (!result.success) {
+				void showMessageBox(getMainWindow, {
+					type: "info",
+					title: nativeT("updateReady"),
+					message: result.message ?? nativeT("restartBlocked"),
+				});
+			}
 		});
 		return;
 	}
@@ -667,7 +1066,7 @@ async function showDownloadedUpdateDialog(
 			return;
 		}
 
-		deferUpdateReminder(getMainWindow, undefined, UPDATE_REMINDER_DELAY_MS);
+		deferUpdateReminder(getMainWindow, updaterSender, UPDATE_REMINDER_DELAY_MS);
 	}
 }
 
@@ -685,8 +1084,8 @@ async function showUpdateErrorDialog(
 ) {
 	await showMessageBox(getMainWindow, {
 		type: "error",
-		title: "Update Failed",
-		message: `Recordly ${version} could not be downloaded.`,
+		title: nativeT("updateFailed"),
+		message: nativeT("versionFailed", { version: version ?? "" }),
 		detail: String(error),
 		buttons: ["OK"],
 		defaultId: 0,
@@ -694,10 +1093,41 @@ async function showUpdateErrorDialog(
 	});
 }
 
+// The tray and Help menu have no inline status, and a hidden renderer can
+// accept a toast without displaying it. Give these checks a native result.
+export async function checkForUpdatesFromMenu(getMainWindow: () => BrowserWindow | null) {
+	if (menuCheckInProgress) return;
+	menuCheckInProgress = true;
+	try {
+		await checkForAppUpdates(getMainWindow, { manual: true });
+		if (!canUseAutoUpdates()) return;
+		const { status, detail, availableVersion: version } = getUpdateStatusSummary();
+		if (status === "ready" && version) {
+			await showDownloadedUpdateDialog(getMainWindow, version);
+		} else if (status === "available" && version) {
+			await showAvailableUpdateDialog(getMainWindow, version, updaterSender);
+		} else if (status === "error") {
+			await showMessageBox(getMainWindow, {
+				type: "error",
+				message: nativeT("updateFailed"),
+				detail,
+			});
+		} else if (detail) {
+			await showMessageBox(getMainWindow, { type: "info", message: detail });
+		}
+	} finally {
+		menuCheckInProgress = false;
+	}
+}
+
 export async function checkForAppUpdates(
 	getMainWindow: () => BrowserWindow | null,
 	options?: { manual?: boolean },
 ) {
+	if (process.windowsStore) {
+		if (options?.manual) await shell.openExternal("ms-windows-store://downloadsandupdates");
+		return;
+	}
 	if (!canUseAutoUpdates()) {
 		writeUpdaterLog(
 			`Skipped update check because auto-updates are unavailable. packaged=${app.isPackaged} mas=${process.mas ? "yes" : "no"} disabled=${AUTO_UPDATES_DISABLED ? "yes" : "no"}`,
@@ -705,33 +1135,66 @@ export async function checkForAppUpdates(
 		if (options?.manual) {
 			await showMessageBox(getMainWindow, {
 				type: "info",
-				title: "Updates Not Enabled",
-				message: "Auto-updates are only available in packaged releases.",
-				detail: AUTO_UPDATES_DISABLED
-					? "This build disabled auto-updates through RECORDLY_DISABLE_AUTO_UPDATES=1."
-					: "Development builds do not ship the packaged update metadata required by electron-updater.",
+				title: nativeT("updatesDisabled"),
+				message: nativeT("packagedOnly"),
+				detail: app.isPackaged ? nativeT("disabledBuild") : nativeT("devMetadata"),
 			});
 		}
 		return;
 	}
 
-	if (updateCheckInProgress) {
+	if (options?.manual) skippedVersion = null;
+	if (updateCheckInProgress) return updateCheckInProgress;
+	if (downloadInProgress || pendingDownloadedVersion) {
 		writeUpdaterLog("Skipped update check because a previous check is still running.");
 		return;
 	}
 
-	manualCheckRequested = Boolean(options?.manual);
-	updateCheckInProgress = true;
-	applyExperimentalUpdatesPreference();
-	setUpdateStatusSummary({ status: "checking", detail: "Checking for updates..." });
-	writeUpdaterLog(`Starting ${manualCheckRequested ? "manual" : "automatic"} update check.`);
+	// Keep menu callers joined until the result belongs to the selected channel.
+	updateCheckInProgress = (async () => {
+		await runUpdateCheck(Boolean(options?.manual));
+		while (channelRecheckRequested && !downloadInProgress && !pendingDownloadedVersion) {
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			if (downloadInProgress || pendingDownloadedVersion) break;
+			channelRecheckRequested = false;
+			await runUpdateCheck(Boolean(options?.manual));
+		}
+	})();
+	try {
+		await updateCheckInProgress;
+	} finally {
+		updateCheckInProgress = undefined;
+		recheckChangedChannel();
+	}
+}
+
+async function runUpdateCheck(manual: boolean) {
+	const experimental = applyExperimentalUpdatesPreference();
+	setUpdateStatusSummary({ status: "checking", detail: nativeT("checkingUpdates") });
+	writeUpdaterLog(`Starting ${manual ? "manual" : "automatic"} update check.`);
 
 	try {
+		if (!UPDATE_FEED_URL_OVERRIDE || isOfficialRelease()) {
+			const { channel } = getUpdateChannelConfiguration(experimental, isOfficialRelease());
+			const feed = await findReleaseUpdateFeed(process.platform, process.arch, channel);
+			if (channelRecheckRequested) {
+				return;
+			}
+			if (!feed) {
+				markAppUpToDate(updaterSender);
+				return;
+			}
+			autoUpdater.channel = feed.channel;
+			autoUpdater.allowDowngrade = false;
+			autoUpdater.setFeedURL({
+				provider: "generic",
+				url: feed.url,
+				useMultipleRangeRequest: false,
+			});
+		}
 		await autoUpdater.checkForUpdates();
 		writeUpdaterLog("Update check request completed.");
 	} catch (error) {
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
 		setUpdateStatusSummary({
 			status: "error",
 			availableVersion,
@@ -742,9 +1205,25 @@ export async function checkForAppUpdates(
 	}
 }
 
+function markAppUpToDate(sendToRenderer?: UpdateToastSender) {
+	writeUpdaterLog("No update available.");
+	availableVersion = null;
+	cancelWindowsPreparation();
+	pendingDownloadedVersion = null;
+	downloadInProgress = false;
+	downloadToastDismissed = false;
+	setUpdateStatusSummary({
+		status: "up-to-date",
+		availableVersion: null,
+		detail: nativeT("upToDate", { version: app.getVersion() ?? "" }),
+	});
+	clearVisibleUpdateToast(sendToRenderer);
+}
+
 export function setupAutoUpdates(
 	getMainWindow: () => BrowserWindow | null,
 	sendToRenderer: UpdateToastSender,
+	canInstall: () => boolean = () => false,
 ) {
 	if (updaterInitialized) {
 		return;
@@ -756,6 +1235,9 @@ export function setupAutoUpdates(
 	}
 
 	updaterInitialized = true;
+	canInstallUpdate = canInstall;
+	updaterWindow = getMainWindow;
+	updaterSender = sendToRenderer;
 	configureUpdateFeed();
 	applyExperimentalUpdatesPreference();
 	autoUpdater.autoDownload = false;
@@ -766,54 +1248,45 @@ export function setupAutoUpdates(
 		setUpdateStatusSummary({
 			status: "checking",
 			availableVersion: null,
-			detail: "Checking for updates...",
+			detail: nativeT("checkingUpdates"),
 		});
 		writeUpdaterLog("electron-updater emitted checking-for-update.");
 	});
 
 	autoUpdater.on("update-available", (info) => {
 		writeUpdaterLog(`Update available: version=${info.version}`);
-		updateCheckInProgress = false;
+		if (isExperimentalVersion(info.version) && !getExperimentalUpdatesEnabled()) {
+			setUpdateStatusSummary({ status: "idle", availableVersion: null, detail: undefined });
+			return;
+		}
+		if (downloadInProgress || pendingDownloadedVersion) {
+			return;
+		}
 		availableVersion = info.version;
 		pendingDownloadedVersion = null;
 		downloadInProgress = false;
 		downloadToastDismissed = false;
-		installAfterDownloadRequested = false;
 		setUpdateStatusSummary({
 			status: "available",
 			availableVersion: info.version,
-			detail: `Recordly ${info.version} is available.`,
+			detail: nativeT("versionAvailable", { version: info.version ?? "" }),
 		});
 		if (skippedVersion === info.version) {
-			manualCheckRequested = false;
 			return;
 		}
 
-		const payload = createAvailableUpdateToastPayload(info.version);
-		if (emitUpdateToastState(sendToRenderer, payload)) {
-			manualCheckRequested = false;
-			return;
+		if (getAutomaticUpdateDownloadsEnabled()) {
+			void downloadAvailableUpdate(sendToRenderer);
+		} else if (
+			!menuCheckInProgress &&
+			!emitUpdateToastState(sendToRenderer, createAvailableUpdateToastPayload(info.version))
+		) {
+			void showAvailableUpdateDialog(getMainWindow, info.version, sendToRenderer);
 		}
-
-		void showAvailableUpdateDialog(getMainWindow, info.version, sendToRenderer);
-		manualCheckRequested = false;
 	});
 
 	autoUpdater.on("update-not-available", () => {
-		writeUpdaterLog("No update available.");
-		updateCheckInProgress = false;
-		availableVersion = null;
-		pendingDownloadedVersion = null;
-		downloadInProgress = false;
-		downloadToastDismissed = false;
-		installAfterDownloadRequested = false;
-		setUpdateStatusSummary({
-			status: "up-to-date",
-			availableVersion: null,
-			detail: `Recordly ${app.getVersion()} is up to date.`,
-		});
-		clearVisibleUpdateToast(sendToRenderer);
-		manualCheckRequested = false;
+		markAppUpToDate(sendToRenderer);
 	});
 
 	autoUpdater.on("download-progress", (progress) => {
@@ -825,7 +1298,8 @@ export function setupAutoUpdates(
 		setUpdateStatusSummary({
 			status: "downloading",
 			availableVersion,
-			detail: `Downloading Recordly ${availableVersion}`,
+			progressPercent: Math.max(0, Math.min(100, progress.percent)),
+			detail: nativeT("downloadingVersion", { version: availableVersion ?? "" }),
 		});
 		writeUpdaterLog(
 			`Download progress for ${availableVersion}: ${progress.percent.toFixed(1)}%`,
@@ -846,8 +1320,10 @@ export function setupAutoUpdates(
 	});
 
 	autoUpdater.on("error", (error) => {
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
+		if (channelRecheckRequested && !availableVersion) {
+			writeUpdaterLog("Ignored error from an update invalidated by a channel change.", error);
+			return;
+		}
 		setUpdateStatusSummary({
 			status: "error",
 			availableVersion,
@@ -858,7 +1334,6 @@ export function setupAutoUpdates(
 		if (downloadInProgress && availableVersion) {
 			downloadInProgress = false;
 			downloadToastDismissed = false;
-			installAfterDownloadRequested = false;
 			const shownInRenderer = emitUpdateToastState(
 				sendToRenderer,
 				createUpdateErrorToastPayload(availableVersion, error),
@@ -871,35 +1346,20 @@ export function setupAutoUpdates(
 
 	autoUpdater.on("update-downloaded", (info) => {
 		writeUpdaterLog(`Update downloaded: version=${info.version}`);
-		updateCheckInProgress = false;
-		manualCheckRequested = false;
 		downloadInProgress = false;
 		downloadToastDismissed = false;
+		if (isExperimentalVersion(info.version) && !getExperimentalUpdatesEnabled()) return;
 		if (skippedVersion === info.version) {
-			installAfterDownloadRequested = false;
 			return;
 		}
 		availableVersion = info.version;
 		pendingDownloadedVersion = info.version;
-		setUpdateStatusSummary({
-			status: "ready",
-			availableVersion: info.version,
-			detail: `Recordly ${info.version} is ready to install.`,
-		});
+		downloadedWindowsInstaller = process.platform === "win32" ? info.downloadedFile : undefined;
 		clearDeferredReminderTimer();
 
-		if (installAfterDownloadRequested && !currentToastPayload?.isPreview) {
-			installAfterDownloadRequested = false;
-			clearVisibleUpdateToast(sendToRenderer);
-			writeUpdaterLog(`Auto-installing downloaded update: version=${info.version}`);
-			setImmediate(() => {
-				installDownloadedUpdateNow(sendToRenderer);
-			});
-			return;
-		}
-
 		if (
-			emitUpdateToastState(sendToRenderer, createDownloadedUpdateToastPayload(info.version))
+			stageDuringDownload === info.version ||
+			publishDownloadedUpdate(info.version, sendToRenderer)
 		) {
 			return;
 		}
@@ -916,6 +1376,7 @@ export function setupAutoUpdates(
 	}, UPDATE_CHECK_INTERVAL_MS);
 
 	app.on("before-quit", () => {
+		cancelWindowsPreparation();
 		clearDeferredReminderTimer();
 		clearDevPreviewProgressTimer();
 		if (initialCheckTimer) {

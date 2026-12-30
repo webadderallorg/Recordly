@@ -6,11 +6,17 @@
 		"addAnnotation": "Aggiungi annotazione",
 		"addKeyframe": "Aggiungi keyframe",
 		"deleteSelected": "Elimina selezionato",
+		"duplicateSelected": "Duplica selezione",
+		"copySelected": "Copia selezione",
+		"paste": "Incolla",
 		"playPause": "Riproduci / Pausa",
 		"cycleForward": "Scorri annotazioni avanti",
 		"cycleBackward": "Scorri annotazioni indietro",
 		"deleteSelectedAlt": "Elimina selezionato (alt)",
 		"panTimeline": "Sposta timeline",
-		"zoomTimeline": "Zoom timeline"
+		"zoomTimeline": "Zoom timeline",
+		"openExportMenu": "Apri il menu di esportazione",
+		"trimStart": "Taglia l’inizio fino alla testina di riproduzione",
+		"trimEnd": "Taglia la fine fino alla testina di riproduzione"
 	}
 }

@@ -1,18 +1,44 @@
 import { useTimelineContext } from "dnd-timeline";
-import { useEffect, useState, type RefObject } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import {
+	type ClipPresentation,
+	getPlayheadDisplayTime,
+	getTimeAtClipSeam,
+} from "../../core/clipPresentation";
 import { formatPlayheadTime } from "../../core/time";
 
+const PLAYHEAD_HANDLE_WIDTH_PX = 16;
+const PLAYHEAD_PILL_WIDTH_PX = 68;
+
+function ghostHeadDrop(distance: number) {
+	// The heads' radii add up to one diameter. Round the two ends of the
+	// clearance arc with a small circle tangent to both the arc and the ruler.
+	const clearance = PLAYHEAD_HANDLE_WIDTH_PX + 3;
+	const radius = 8;
+	const centerDistance = clearance + radius;
+	const start = Math.sqrt(centerDistance ** 2 - radius ** 2);
+	if (distance >= start) return 0;
+	if (distance > (start * clearance) / centerDistance) {
+		return radius - Math.sqrt(radius ** 2 - (start - distance) ** 2);
+	}
+	return Math.sqrt(clearance ** 2 - distance ** 2);
+}
+
 interface PlaybackCursorProps {
+	ghostOffset?: number;
+	clips: ClipPresentation[];
 	currentTimeMs: number;
 	videoDurationMs: number;
 	onSeek?: (time: number) => void;
-	timelineRef: RefObject<HTMLDivElement>;
+	timelineRef: RefObject<HTMLDivElement | null>;
 	keyframes?: { id: string; time: number }[];
 	isLoading?: boolean;
 }
 
 export default function PlaybackCursor({
+	ghostOffset,
+	clips,
 	currentTimeMs,
 	videoDurationMs,
 	onSeek,
@@ -23,6 +49,8 @@ export default function PlaybackCursor({
 	const { sidebarWidth, direction, range, valueToPixels, pixelsToValue } = useTimelineContext();
 	const sideProperty = direction === "rtl" ? "right" : "left";
 	const [isDragging, setIsDragging] = useState(false);
+	const [isFocused, setIsFocused] = useState(false);
+	const [isHovered, setIsHovered] = useState(false);
 
 	useEffect(() => {
 		if (!isDragging) return;
@@ -30,9 +58,15 @@ export default function PlaybackCursor({
 		const handleMouseMove = (e: MouseEvent) => {
 			if (!timelineRef.current || !onSeek) return;
 			const rect = timelineRef.current.getBoundingClientRect();
-			const clickX = e.clientX - rect.left - sidebarWidth;
+			const clickX =
+				direction === "rtl"
+					? rect.right - sidebarWidth - e.clientX
+					: e.clientX - rect.left - sidebarWidth;
 			const relativeMs = pixelsToValue(clickX);
-			let absoluteMs = Math.max(0, Math.min(range.start + relativeMs, videoDurationMs));
+			let absoluteMs = getTimeAtClipSeam(
+				Math.max(0, Math.min(range.start + relativeMs, videoDurationMs)),
+				clips,
+			);
 
 			const snapThresholdMs = 150;
 			const nearbyKeyframe = keyframes.find(
@@ -62,6 +96,7 @@ export default function PlaybackCursor({
 		};
 	}, [
 		isDragging,
+		clips,
 		onSeek,
 		timelineRef,
 		sidebarWidth,
@@ -70,68 +105,100 @@ export default function PlaybackCursor({
 		videoDurationMs,
 		pixelsToValue,
 		keyframes,
+		direction,
 	]);
 
-	if (videoDurationMs <= 0 || currentTimeMs < 0) return null;
 	const clampedTime = Math.min(currentTimeMs, videoDurationMs);
-	if (clampedTime < range.start || clampedTime > range.end) return null;
+	const visible =
+		videoDurationMs > 0 &&
+		clampedTime >= 0 &&
+		clampedTime >= range.start &&
+		clampedTime <= range.end;
+	const offset = visible
+		? valueToPixels(getPlayheadDisplayTime(clampedTime, clips) - range.start)
+		: 0;
 
-	const offset = valueToPixels(clampedTime - range.start);
+	const expanded = isHovered || isFocused || isDragging || isLoading;
+	// Keep the original handle inside the pill at either edge. Apply the inset immediately
+	// during scrubbing so the pill stays inside the scroll viewport.
+	const edgeInset = (PLAYHEAD_PILL_WIDTH_PX - PLAYHEAD_HANDLE_WIDTH_PX) / 2;
+	const width = valueToPixels(range.end - range.start);
+	const capShift = Math.max(0, edgeInset - offset) - Math.max(0, edgeInset - (width - offset));
 
-	return (
-		<div
-			className="absolute top-0 bottom-0 z-50 group/cursor"
-			style={{
-				[sideProperty === "right" ? "marginRight" : "marginLeft"]: `${sidebarWidth - 1}px`,
-				pointerEvents: "none",
-			}}
-		>
+	let ghost = null;
+	if (ghostOffset !== undefined) {
+		// Measure from the nearest rounded end of the cap, including its inset at the edges.
+		const distance = Math.max(
+			0,
+			Math.abs(ghostOffset - offset - (expanded ? capShift : 0)) - (expanded ? edgeInset : 0),
+		);
+		const top = visible ? ghostHeadDrop(distance) : 0;
+		ghost = (
 			<div
-				className="absolute top-0 bottom-0 w-[2px] bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.5)] cursor-ew-resize pointer-events-auto hover:shadow-[0_0_15px_rgba(37,99,235,0.7)] transition-shadow"
-				style={{ [sideProperty]: `${offset}px` }}
-				onMouseDown={(e) => {
-					e.stopPropagation();
-					setIsDragging(true);
+				aria-hidden="true"
+				data-testid="timeline-ghost-playhead"
+				className="absolute bottom-0 z-[45] w-px pointer-events-none opacity-35 group-has-[[data-playhead-active]]/timeline:hidden"
+				style={{
+					[sideProperty]: sidebarWidth + ghostOffset,
+					top,
 				}}
 			>
+				<div className="absolute left-1/2 -translate-x-1/2 size-4 rounded-full bg-foreground" />
+				<div className="absolute top-2 bottom-0 w-px bg-foreground" />
+			</div>
+		);
+	}
+	if (!visible) return ghost;
+	return (
+		<>
+			{ghost}
+			<div
+				data-testid="timeline-playhead"
+				data-playhead-active={isHovered || isFocused || isDragging || undefined}
+				className="absolute inset-0 z-50 pointer-events-none"
+			>
 				<div
-					className="absolute -top-1 left-1/2 -translate-x-1/2 hover:scale-125 transition-transform"
-					style={{ width: "16px", height: "16px" }}
+					className="absolute top-2 bottom-0 w-px bg-red-500"
+					style={{ [sideProperty]: sidebarWidth + offset }}
 				>
-					<div className="w-3 h-3 mx-auto mt-[2px] bg-[#2563EB] rotate-45 rounded-sm shadow-lg border border-foreground/20" />
-				</div>
-				<div
-					className={cn(
-						"absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/80 text-[10px] text-white/90 font-medium tabular-nums whitespace-nowrap border border-foreground/10 shadow-lg pointer-events-none transition-opacity",
-						isDragging || isLoading ? "opacity-100" : "opacity-0",
-					)}
-				>
-					<div className="flex items-center">
-						{formatPlayheadTime(clampedTime)
-							.split("")
-							.map((char, i) => (
-								<span
-									key={i}
-									className={cn(
-										"leading-5 whitespace-pre",
-										isLoading &&
-											"bg-gradient-to-r from-white/40 via-white to-white/40 bg-clip-text text-transparent animate-text-shimmer",
-									)}
-									style={
-										isLoading
-											? {
-													animationDelay: `${i * 0.05}s`,
-													animationDuration: "2.5s",
-												}
-											: undefined
-									}
-								>
-									{char}
-								</span>
-							))}
-					</div>
+					<button
+						type="button"
+						aria-label={`Playhead ${formatPlayheadTime(clampedTime)}`}
+						data-testid="playhead-cap"
+						onMouseEnter={() => setIsHovered(true)}
+						onMouseLeave={() => setIsHovered(false)}
+						onFocus={() => setIsFocused(true)}
+						onBlur={() => setIsFocused(false)}
+						onClick={(event) => event.stopPropagation()}
+						onMouseDown={(event) => {
+							if (event.button !== 0) return;
+							event.preventDefault();
+							event.stopPropagation();
+							setIsDragging(true);
+						}}
+						className={cn(
+							"absolute -top-2 h-4 rounded-full bg-red-500 text-white cursor-ew-resize pointer-events-auto overflow-hidden",
+							!isFocused && !isDragging && "motion-width-transform",
+							"focus-visible:ring-2 focus-visible:ring-accent",
+						)}
+						style={{
+							width: expanded ? PLAYHEAD_PILL_WIDTH_PX : PLAYHEAD_HANDLE_WIDTH_PX,
+							left: "50%",
+							transform: `translateX(calc(-50% + ${expanded ? (direction === "rtl" ? -capShift : capShift) : 0}px))`,
+						}}
+					>
+						<span
+							className={cn(
+								"block whitespace-nowrap text-[10px] font-medium tabular-nums",
+								!isFocused && !isDragging && "motion-opacity",
+								expanded ? "opacity-100" : "opacity-0",
+							)}
+						>
+							{formatPlayheadTime(clampedTime)}
+						</span>
+					</button>
 				</div>
 			</div>
-		</div>
+		</>
 	);
 }

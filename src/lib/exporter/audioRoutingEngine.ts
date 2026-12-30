@@ -1,8 +1,9 @@
-import type { AudioRegion } from "@/components/video-editor/types";
 import { SOURCE_AUDIO_NORMALIZE_GAIN } from "@/components/video-editor/audio/audioTypes";
+import type { AudioRegion } from "@/components/video-editor/types";
+import { getSourceTrackIdFromPath, type SourceTrackId } from "./audioProcessorShared";
 import { resolveSourceAudioFallbackPaths } from "./sourceAudioFallback";
 
-export type SourceTrackId = "mic" | "system" | "mixed";
+export { getSourceTrackIdFromPath, type SourceTrackId };
 export type ResolvedAudioTrackKind = "user" | "system" | "mic" | "mixed" | "embedded";
 
 export interface ResolvedAudioTrack {
@@ -11,6 +12,7 @@ export interface ResolvedAudioTrack {
 	sourceRef: {
 		path: string;
 		startDelayMs: number;
+		sourceStartMs?: number;
 	};
 	gain: number;
 	timelineBinding: {
@@ -27,13 +29,6 @@ export interface ResolvedAudioPlan {
 	includeEmbeddedInExport: boolean;
 	tracks: ResolvedAudioTrack[];
 	masterGain: number;
-}
-
-export function getSourceTrackIdFromPath(audioPath: string): SourceTrackId {
-	const normalized = audioPath.toLowerCase();
-	if (normalized.includes(".mic.")) return "mic";
-	if (normalized.includes(".system.")) return "system";
-	return "mixed";
 }
 
 function clampGain(value: number, max: number) {
@@ -78,6 +73,7 @@ export function buildResolvedAudioPlan(input: {
 		sourceRef: {
 			path: region.audioPath,
 			startDelayMs: 0,
+			sourceStartMs: Math.max(0, region.sourceStartMs ?? 0),
 		},
 		gain: clampGain(region.volume * (region.normalize ? SOURCE_AUDIO_NORMALIZE_GAIN : 1), 1),
 		timelineBinding: {

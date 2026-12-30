@@ -1,4 +1,11 @@
-export interface ExportConfig {
+export interface ExportDiagnosticCallbacks {
+	onStage?: (stage: string, frame?: number) => void;
+	onDiagnostic?: (event: string, details: Record<string, unknown>) => void;
+}
+
+export interface ExportConfig extends ExportDiagnosticCallbacks {
+	/** Cloud delivery uses smaller encoding budgets; local exports omit this. */
+	deliveryProfile?: "cloud";
 	width: number;
 	height: number;
 	frameRate: number;
@@ -8,6 +15,7 @@ export interface ExportConfig {
 	backendPreference?: ExportBackendPreference;
 	preferredRenderBackend?: ExportRenderBackend;
 	experimentalNativeExport?: boolean;
+	nativeMetalExport?: boolean;
 	experimentalNvidiaCudaExport?: boolean;
 	maxEncodeQueue?: number;
 	maxDecodeQueue?: number;
@@ -30,6 +38,7 @@ export interface ExportProgress {
 	renderBackend?: ExportRenderBackend;
 	encodeBackend?: ExportEncodeBackend;
 	encoderName?: string;
+	nvidiaCudaFailed?: boolean;
 	nativeStaticLayoutSkipReason?: string;
 	nativeStaticLayoutSkipReasons?: string[];
 	phase?: "preparing" | "extracting" | "finalizing" | "saving"; // Phase of export
@@ -113,7 +122,68 @@ export interface ExportFfmpegAudioMuxBreakdown {
 	}>;
 }
 
+/**
+ * A slower route that replaced a failed fast path inside one export. A successful
+ * export that needed one tells the runner to start on it next time on this device.
+ */
+export type ExportFallback =
+	| "webgl-renderer"
+	| "rawvideo-native"
+	| "webcodecs-encoder"
+	| "software-video-decode"
+	| "cpu-frame-capture";
+
+export interface ExportBackendAttempt {
+	route: "native-stream" | "native-static-layout" | "webcodecs" | "media-source" | "renderer";
+	status: "attempted" | "selected" | "unavailable" | "failed" | "retry" | "skipped";
+	elapsedMs: number;
+	codec?: string;
+	hardwareAcceleration?: "prefer-hardware" | "prefer-software" | "no-preference";
+	latencyMode?: "quality" | "realtime";
+	reason?: string;
+}
+
+export interface ExportDiagnosticSnapshot {
+	elapsedMs: number;
+	requestedBackend: ExportBackendPreference;
+	encoder?:
+		| {
+				api: "webcodecs";
+				codec: string;
+				hardwareAcceleration?: "prefer-hardware" | "prefer-software" | "no-preference";
+				latencyMode?: "quality" | "realtime";
+				// WebCodecs exposes a preference, not the selected GPU/vendor encoder.
+				hardwareEncoder: "not-exposed-by-webcodecs";
+		  }
+		| {
+				api: "ffmpeg";
+				codec: string;
+				hardwareEncoder: string;
+				hardwareAcceleration?: undefined;
+				latencyMode?: undefined;
+		  };
+	muxer?: "ffmpeg-stream-copy" | "ffmpeg-rawvideo" | "mediabunny" | "native-static-layout";
+	attempts: ExportBackendAttempt[];
+	environment: {
+		runtimeInfoStatus?: "available" | "unavailable" | "timed-out";
+		runtime?: RendererExportRuntimeInfo;
+		platform: string;
+		hardwareInfoStatus: "available" | "unavailable" | "timed-out";
+		appVersion?: string;
+		arch?: string;
+		gpus?: Array<{ name: string; vendor: string | null; active: boolean | null }>;
+		gpuFeatures?: {
+			videoDecode: string | null;
+			videoEncode: string | null;
+			webgl: string | null;
+			webgpu: string | null;
+		};
+	};
+}
+
 export interface ExportMetrics {
+	diagnostics?: ExportDiagnosticSnapshot;
+	/** Elapsed time of the current backend attempt; diagnostics.elapsedMs includes retries. */
 	totalElapsedMs: number;
 	metadataLoadMs?: number;
 	rendererInitMs?: number;
@@ -121,11 +191,13 @@ export interface ExportMetrics {
 	decodeLoopMs?: number;
 	frameCallbackMs?: number;
 	renderFrameMs?: number;
+	/** Time blocked by encoder capacity or native-write backpressure. */
 	encodeWaitMs?: number;
 	encodeWaitEvents?: number;
 	peakEncodeQueueSize?: number;
 	peakNativeWriteInFlight?: number;
 	nativeCaptureMs?: number;
+	/** Sum of native-write IPC latencies; overlapping writes can overlap wall-clock time. */
 	nativeWriteMs?: number;
 	finalizationMs?: number;
 	frameCount?: number;
@@ -142,10 +214,13 @@ export interface ExportMetrics {
 	averageNativeWriteMs?: number;
 	effectiveDurationSec?: number;
 	finalizationStageMs?: ExportFinalizationStageMetrics;
+	/** Fallbacks this export needed, in the order they were taken. */
+	fallbacks?: ExportFallback[];
 }
 
 export interface ExportResult {
 	success: boolean;
+	failureStage?: "renderer" | "encoder" | "pipeline";
 	/**
 	 * Absolute path to a main-process temp file containing the finished export.
 	 * Preferred for MP4 output because it avoids loading multi-gigabyte files
@@ -172,7 +247,7 @@ export interface VideoFrameData {
 
 export type ExportEncodingMode = "fast" | "balanced" | "quality";
 
-export type ExportQuality = "medium" | "good" | "high" | "source";
+export type ExportQuality = "hd" | "medium" | "good" | "high" | "source" | "custom";
 
 export type ExportMp4FrameRate = 24 | 30 | 60;
 
@@ -184,6 +259,7 @@ export type GifFrameRate = 15 | 20 | 25 | 30;
 export type GifSizePreset = "medium" | "large" | "original";
 
 export interface GifExportConfig {
+	optimizeSize?: boolean;
 	frameRate: GifFrameRate;
 	loop: boolean;
 	sizePreset: GifSizePreset;

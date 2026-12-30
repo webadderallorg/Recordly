@@ -1,0 +1,162 @@
+.dialog {
+	width: 100%;
+	max-width: 410px;
+	max-height: min(90dvh, 760px);
+	overflow-y: auto;
+	gap: 20px;
+	padding: 28px 24px 16px;
+}
+
+.header {
+	padding-inline-end: 32px;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.sentiments {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 4px;
+	padding: 5px;
+	border-radius: var(--radius-2xl);
+	background: var(--surface-secondary);
+}
+
+.sentiment {
+	width: 100%;
+	height: auto;
+	min-width: 0;
+	min-height: 76px;
+	flex-direction: column;
+	gap: 5px;
+	padding: 10px 4px;
+	border: 1px solid transparent;
+	border-radius: var(--radius-xl);
+	white-space: normal;
+}
+
+.sentiment[aria-pressed="true"] {
+	border-color: var(--accent);
+}
+
+.emoji {
+	font-size: 28px;
+	line-height: 32px;
+}
+
+.sentimentLabel {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	font-size: var(--text-xs);
+	line-height: 1.4;
+}
+
+.message {
+	width: 100%;
+	min-height: 144px;
+	max-height: 260px;
+	resize: vertical;
+}
+
+.message::placeholder {
+	opacity: 1;
+}
+
+.attach {
+	align-self: flex-start;
+	height: auto;
+	min-height: 32px;
+	font-size: var(--text-xs);
+	white-space: normal;
+}
+
+.attachment {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px 4px 12px;
+	border: 1px solid var(--separator);
+	border-radius: var(--radius-xl);
+	background: var(--surface-secondary);
+	font-size: var(--text-xs);
+}
+
+.diagnostics {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-size: 11px;
+	line-height: 1.5;
+	white-space: normal;
+}
+
+:global(.checkbox):not([data-selected="true"]) .replyControl {
+	border: 1px solid var(--muted);
+}
+
+.submit {
+	width: 100%;
+	height: auto;
+	min-height: 36px;
+	font-size: 13px;
+	white-space: normal;
+}
+
+.confirmation {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding-block: 6px 20px;
+	text-align: center;
+}
+
+.check {
+	width: 26px;
+	height: 26px;
+	margin-bottom: 10px;
+	color: var(--success);
+}
+
+.sentTitle {
+	font-size: 22px;
+	line-height: 1.25;
+}
+
+.sentDescription {
+	overflow-wrap: anywhere;
+	font-size: var(--text-sm);
+	line-height: 1.5;
+}
+
+.discord {
+	min-height: 36px;
+	margin-top: 8px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+}
+
+@media (max-height: 680px) {
+	.dialog {
+		gap: 16px;
+		padding-top: 24px;
+		padding-bottom: 12px;
+	}
+
+	.form {
+		gap: 12px;
+	}
+
+	.sentiment {
+		min-height: 64px;
+		padding-block: 8px;
+	}
+
+	.message {
+		height: 120px;
+		min-height: 120px;
+	}
+}

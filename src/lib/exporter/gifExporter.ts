@@ -1,212 +1,49 @@
-import GIF from "gif.js";
-import type {
-	AnnotationRegion,
-	AutoCaptionSettings,
-	CaptionCue,
-	CropRegion,
-	CursorClickEffectStyle,
-	CursorStyle,
-	CursorTelemetryPoint,
-	Padding,
-	SpeedRegion,
-	TrimRegion,
-	WebcamOverlaySettings,
-	ZoomMotionBlurTuning,
-	ZoomRegion,
-	ZoomTransitionEasing,
-} from "@/components/video-editor/types";
-import type {
-	KeystrokeOverlaySettings,
-	KeystrokeTelemetryPoint,
-} from "@/components/video-editor/videoPlayback/keystrokeOverlay/keystrokeTypes";
+import {
+	buildGifFrameRendererConfig,
+	type GifExporterConfig,
+	type GifSizeEstimate,
+	getGifRepeat,
+} from "./gifExporterConfig";
+
+export {
+	buildGifFrameRendererConfig,
+	calculateOutputDimensions,
+	type GifExporterConfig,
+	type GifSizeEstimate,
+	getGifRepeat,
+} from "./gifExporterConfig";
+
 import { FrameRenderer } from "./frameRenderer";
+
+import { optimizeGif } from "./gifOptimization";
+
 import { StreamingVideoDecoder } from "./streamingDecoder";
-import type {
-	ExportProgress,
-	ExportResult,
-	GIF_SIZE_PRESETS,
-	GifFrameRate,
-	GifSizePreset,
-} from "./types";
+
+import { StreamingGifEncoder } from "./streamingGifEncoder";
+
+import type { ExportResult } from "./types";
 
 const GIF_WORKER_URL = new URL("gif.js/dist/gif.worker.js", import.meta.url).toString();
 
 const PROGRESS_SAMPLE_WINDOW_MS = 1_000;
 
-interface GifExporterConfig {
-	clipRegions?: import("@/components/video-editor/types").ClipRegion[];
-	videoUrl: string;
-	width: number;
-	height: number;
-	frameRate: GifFrameRate;
-	loop: boolean;
-	sizePreset: GifSizePreset;
-	wallpaper: string;
-	zoomRegions: ZoomRegion[];
-	trimRegions?: TrimRegion[];
-	speedRegions?: SpeedRegion[];
-	showShadow: boolean;
-	shadowIntensity: number;
-	backgroundBlur: number;
-	zoomMotionBlur?: number;
-	zoomMotionBlurTuning?: ZoomMotionBlurTuning;
-	connectZooms?: boolean;
-	zoomInDurationMs?: number;
-	zoomInOverlapMs?: number;
-	zoomOutDurationMs?: number;
-	connectedZoomGapMs?: number;
-	connectedZoomDurationMs?: number;
-	zoomInEasing?: ZoomTransitionEasing;
-	zoomOutEasing?: ZoomTransitionEasing;
-	connectedZoomEasing?: ZoomTransitionEasing;
-	borderRadius?: number;
-	padding?: Padding | number;
-	videoPadding?: Padding | number;
-	cropRegion: CropRegion;
-	webcam?: WebcamOverlaySettings;
-	webcamUrl?: string | null;
-	annotationRegions?: AnnotationRegion[];
-	autoCaptions?: CaptionCue[];
-	autoCaptionSettings?: AutoCaptionSettings;
-	keystrokeTelemetry?: KeystrokeTelemetryPoint[];
-	keystrokeOverlay?: KeystrokeOverlaySettings;
-	cursorTelemetry?: CursorTelemetryPoint[];
-	showCursor?: boolean;
-	cursorStyle?: CursorStyle;
-	cursorSize?: number;
-	cursorSmoothing?: number;
-	cursorSpringStiffnessMultiplier?: number;
-	cursorSpringDampingMultiplier?: number;
-	cursorSpringMassMultiplier?: number;
-	cameraSpringStiffnessMultiplier?: number;
-	cameraSpringDampingMultiplier?: number;
-	cameraSpringMassMultiplier?: number;
-	zoomSmoothness?: number;
-	zoomClassicMode?: boolean;
-	cursorMotionBlur?: number;
-	cursorClickEffect?: CursorClickEffectStyle;
-	cursorClickEffectColor?: string;
-	cursorClickEffectScale?: number;
-	cursorClickEffectOpacity?: number;
-	cursorClickEffectDurationMs?: number;
-	cursorClickBounce?: number;
-	cursorClickBounceDuration?: number;
-	cursorSway?: number;
-	previewWidth?: number;
-	previewHeight?: number;
-	maxDecodeQueue?: number;
-	maxPendingFrames?: number;
-	onProgress?: (progress: ExportProgress) => void;
-}
-
-/**
- * Calculate output dimensions based on size preset and source dimensions while preserving aspect ratio.
- * @param sourceWidth - Original video width
- * @param sourceHeight - Original video height
- * @param sizePreset - The size preset to use
- * @param sizePresets - The size presets configuration
- * @returns The calculated output dimensions
- */
-export function calculateOutputDimensions(
-	sourceWidth: number,
-	sourceHeight: number,
-	sizePreset: GifSizePreset,
-	sizePresets: typeof GIF_SIZE_PRESETS,
-): { width: number; height: number } {
-	const preset = sizePresets[sizePreset];
-	const maxHeight = preset.maxHeight;
-
-	// If original is smaller than max height or preset is 'original', use source dimensions
-	if (sourceHeight <= maxHeight || sizePreset === "original") {
-		return { width: sourceWidth, height: sourceHeight };
-	}
-
-	// Calculate scaled dimensions preserving aspect ratio
-	const aspectRatio = sourceWidth / sourceHeight;
-	const newHeight = maxHeight;
-	const newWidth = Math.round(newHeight * aspectRatio);
-
-	// Ensure dimensions are even (required for some encoders)
-	return {
-		width: newWidth % 2 === 0 ? newWidth : newWidth + 1,
-		height: newHeight % 2 === 0 ? newHeight : newHeight + 1,
-	};
-}
-
-export function getGifRepeat(loop: boolean): 0 | 1 {
-	return loop ? 0 : 1;
-}
-
-export function buildGifFrameRendererConfig(
-	config: GifExporterConfig,
-	videoInfo: { width: number; height: number },
-) {
-	return {
+function createGifEncoder(config: GifExporterConfig): StreamingGifEncoder {
+	return new StreamingGifEncoder({
 		width: config.width,
-		timelineEffects: config.clipRegions !== undefined,
 		height: config.height,
-		wallpaper: config.wallpaper,
-		zoomRegions: config.zoomRegions,
-		showShadow: config.showShadow,
-		shadowIntensity: config.shadowIntensity,
-		backgroundBlur: config.backgroundBlur,
-		zoomMotionBlur: config.zoomMotionBlur,
-		zoomMotionBlurTuning: config.zoomMotionBlurTuning,
-		connectZooms: config.connectZooms,
-		zoomInDurationMs: config.zoomInDurationMs,
-		zoomInOverlapMs: config.zoomInOverlapMs,
-		zoomOutDurationMs: config.zoomOutDurationMs,
-		connectedZoomGapMs: config.connectedZoomGapMs,
-		connectedZoomDurationMs: config.connectedZoomDurationMs,
-		zoomInEasing: config.zoomInEasing,
-		zoomOutEasing: config.zoomOutEasing,
-		connectedZoomEasing: config.connectedZoomEasing,
-		borderRadius: config.borderRadius,
-		padding: config.padding,
-		cropRegion: config.cropRegion,
-		webcam: config.webcam,
-		webcamUrl: config.webcamUrl,
-		videoWidth: videoInfo.width,
-		videoHeight: videoInfo.height,
-		annotationRegions: config.annotationRegions,
-		autoCaptions: config.autoCaptions,
-		autoCaptionSettings: config.autoCaptionSettings,
-		keystrokeTelemetry: config.keystrokeTelemetry,
-		keystrokeOverlay: config.keystrokeOverlay,
-		speedRegions: config.speedRegions,
-		previewWidth: config.previewWidth,
-		previewHeight: config.previewHeight,
-		cursorTelemetry: config.cursorTelemetry,
-		showCursor: config.showCursor,
-		cursorStyle: config.cursorStyle,
-		cursorSize: config.cursorSize,
-		cursorSmoothing: config.cursorSmoothing,
-		cursorSpringStiffnessMultiplier: config.cursorSpringStiffnessMultiplier,
-		cursorSpringDampingMultiplier: config.cursorSpringDampingMultiplier,
-		cursorSpringMassMultiplier: config.cursorSpringMassMultiplier,
-		cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
-		cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
-		cameraSpringMassMultiplier: config.cameraSpringMassMultiplier,
-		zoomSmoothness: config.zoomSmoothness,
-		zoomClassicMode: config.zoomClassicMode,
-		cursorMotionBlur: config.cursorMotionBlur,
-		cursorClickEffect: config.cursorClickEffect,
-		cursorClickEffectColor: config.cursorClickEffectColor,
-		cursorClickEffectScale: config.cursorClickEffectScale,
-		cursorClickEffectOpacity: config.cursorClickEffectOpacity,
-		cursorClickEffectDurationMs: config.cursorClickEffectDurationMs,
-		cursorClickBounce: config.cursorClickBounce,
-		cursorClickBounceDuration: config.cursorClickBounceDuration,
-		cursorSway: config.cursorSway,
-	};
+		workerScript: GIF_WORKER_URL,
+		repeat: getGifRepeat(config.loop),
+	});
 }
 
 export class GifExporter {
 	private config: GifExporterConfig;
 	private streamingDecoder: StreamingVideoDecoder | null = null;
 	private renderer: FrameRenderer | null = null;
-	private gif: GIF | null = null;
+	private encoder: StreamingGifEncoder | null = null;
 	private cancelled = false;
+	private cancelEstimate: (() => void) | undefined;
+	private estimateCleanup: Promise<void> = Promise.resolve();
 	private exportStartTimeMs = 0;
 	private progressSampleStartTimeMs = 0;
 	private progressSampleStartFrame = 0;
@@ -214,6 +51,129 @@ export class GifExporter {
 
 	constructor(config: GifExporterConfig) {
 		this.config = config;
+	}
+
+	/** Wait for cancelled preflight rendering to release its resources before exporting. */
+	waitForEstimateCleanup(): Promise<void> {
+		return this.estimateCleanup;
+	}
+
+	/** Encode and optimize a centered 60-frame sample, then extrapolate to the edited duration. */
+	async estimateSize(signal?: AbortSignal): Promise<GifSizeEstimate> {
+		this.cancelEstimate?.();
+		const controller = new AbortController();
+		const decoder = new StreamingVideoDecoder({
+			maxDecodeQueue: this.config.maxDecodeQueue ?? 4,
+			maxPendingFrames: this.config.maxPendingFrames ?? 4,
+		});
+		let renderer: FrameRenderer | undefined;
+		let gif: StreamingGifEncoder | undefined;
+		const abortError = () => new DOMException("GIF size estimate cancelled", "AbortError");
+		const checkAbort = () => {
+			if (controller.signal.aborted) throw abortError();
+		};
+		const cancel = () => {
+			controller.abort();
+			decoder.cancel();
+			renderer?.cancelPendingMedia();
+			gif?.abort();
+		};
+		this.cancelEstimate = cancel;
+		const abort = () => cancel();
+		const timeout = setTimeout(cancel, 45_000);
+		signal?.addEventListener("abort", abort, { once: true });
+		if (signal?.aborted) cancel();
+
+		const work = async (): Promise<GifSizeEstimate> => {
+			try {
+				checkAbort();
+				const videoInfo = await decoder.loadMetadata(this.config.videoUrl);
+				checkAbort();
+				const totalFrames = Math.ceil(
+					decoder.getEffectiveDuration(
+						this.config.trimRegions,
+						this.config.speedRegions,
+						this.config.clipRegions,
+					) * this.config.frameRate,
+				);
+				if (totalFrames <= 0) throw new Error("No frames available to estimate");
+				const sampleLimit = Math.min(totalFrames, 60);
+				const sampleStart = Math.floor((totalFrames - sampleLimit) / 2);
+				renderer = new FrameRenderer({
+					...buildGifFrameRendererConfig(this.config, videoInfo),
+					preferMediaElementSampling: true,
+				});
+				await renderer.initialize();
+				checkAbort();
+				gif = createGifEncoder(this.config);
+				let sampleFrames = 0;
+				const frameDurationUs = 1_000_000 / this.config.frameRate;
+				await decoder.decodeSampleWindow(
+					this.config.frameRate,
+					this.config.trimRegions,
+					this.config.speedRegions,
+					async (frame, timestamp, sourceMs, cursorMs) => {
+						checkAbort();
+						if (sampleFrames >= sampleLimit) return;
+						await renderer!.renderFrame(
+							frame,
+							sourceMs * 1000,
+							cursorMs * 1000,
+							frameDurationUs,
+							timestamp,
+						);
+						checkAbort();
+						await gif!.addFrame(
+							renderer!.getCanvas(),
+							Math.round(1000 / this.config.frameRate),
+						);
+						sampleFrames++;
+					},
+					this.config.clipRegions,
+					sampleStart,
+					sampleLimit,
+				);
+				checkAbort();
+				if (sampleFrames !== sampleLimit) throw new Error("Incomplete GIF size sample");
+				const blob = await gif.finish();
+				checkAbort();
+				const optimized = await optimizeGif(blob, controller.signal);
+				checkAbort();
+				if (optimized.status === "failed") throw new Error("GIF size estimation failed");
+				const scale = totalFrames / sampleFrames;
+				return {
+					originalBytes: Math.round(blob.size * scale),
+					optimizedBytes: Math.round(optimized.blob.size * scale),
+					reductionPercent: optimized.reductionPercent,
+					sampleFrames,
+					totalFrames,
+				};
+			} finally {
+				// Await in-flight rendering before destroying its resources.
+				gif?.abort();
+				renderer?.destroy();
+				decoder.destroy();
+			}
+		};
+		let onAbort: (() => void) | undefined;
+		const interrupted = new Promise<never>((_resolve, reject) => {
+			onAbort = () => reject(abortError());
+			controller.signal.addEventListener("abort", onAbort, { once: true });
+			if (controller.signal.aborted) onAbort();
+		});
+		try {
+			const estimation = work();
+			this.estimateCleanup = estimation.then(
+				() => undefined,
+				() => undefined,
+			);
+			return await Promise.race([estimation, interrupted]);
+		} finally {
+			clearTimeout(timeout);
+			signal?.removeEventListener("abort", abort);
+			if (onAbort) controller.signal.removeEventListener("abort", onAbort);
+			if (this.cancelEstimate === cancel) this.cancelEstimate = undefined;
+		}
 	}
 
 	async export(): Promise<ExportResult> {
@@ -227,32 +187,19 @@ export class GifExporter {
 
 			// Initialize streaming decoder and load video metadata
 			this.streamingDecoder = new StreamingVideoDecoder({
-				maxDecodeQueue: this.config.maxDecodeQueue,
-				maxPendingFrames: this.config.maxPendingFrames,
+				onDiagnostic: this.config.onDiagnostic,
+				maxDecodeQueue: this.config.maxDecodeQueue ?? 4,
+				maxPendingFrames: this.config.maxPendingFrames ?? 4,
 			});
+			this.config.onStage?.("read-source-metadata");
 			const videoInfo = await this.streamingDecoder.loadMetadata(this.config.videoUrl);
+			if (this.cancelled) throw new Error("Export cancelled");
 
 			// Initialize frame renderer
 			this.renderer = new FrameRenderer(buildGifFrameRendererConfig(this.config, videoInfo));
+			this.config.onStage?.("initialize-renderer");
 			await this.renderer.initialize();
-
-			// Initialize GIF encoder
-			// Loop: 0 = infinite loop, 1 = play once (no loop)
-			const repeat = getGifRepeat(this.config.loop);
-			const cores = navigator.hardwareConcurrency || 4;
-			const WORKER_COUNT = Math.max(1, Math.min(8, cores - 1));
-
-			this.gif = new GIF({
-				workers: WORKER_COUNT,
-				quality: 10,
-				width: this.config.width,
-				height: this.config.height,
-				workerScript: GIF_WORKER_URL,
-				repeat,
-				background: "#000000",
-				transparent: null,
-				dither: "FloydSteinberg",
-			});
+			if (this.cancelled) throw new Error("Export cancelled");
 
 			// Calculate effective duration and frame count (excluding trim regions)
 			const effectiveDuration = this.streamingDecoder.getEffectiveDuration(
@@ -264,6 +211,17 @@ export class GifExporter {
 
 			// Calculate frame delay in milliseconds (gif.js uses ms)
 			const frameDelay = Math.round(1000 / this.config.frameRate);
+			let draining = false;
+			this.config.onStage?.("create-gif-encoder");
+			this.encoder = new StreamingGifEncoder({
+				width: this.config.width,
+				height: this.config.height,
+				repeat: getGifRepeat(this.config.loop),
+				workerScript: GIF_WORKER_URL,
+				onFrameEncoded: (completed) => {
+					if (!draining && !this.cancelled) this.reportProgress(completed, totalFrames);
+				},
+			});
 
 			console.log("[GifExporter] Original duration:", videoInfo.duration, "s");
 			console.log("[GifExporter] Effective duration:", effectiveDuration, "s");
@@ -277,6 +235,7 @@ export class GifExporter {
 			const frameDurationUs = 1_000_000 / this.config.frameRate;
 
 			// Stream decode and process frames — no seeking!
+			this.config.onStage?.("decode-frame", 0);
 			await this.streamingDecoder.decodeAll(
 				this.config.frameRate,
 				this.config.trimRegions,
@@ -288,6 +247,7 @@ export class GifExporter {
 
 					const sourceTimestampUs = sourceTimestampMs * 1000;
 					const cursorTimestampUs = cursorTimestampMs * 1000;
+					this.config.onStage?.("render-frame", frameIndex);
 					await this.renderer!.renderFrame(
 						videoFrame,
 						sourceTimestampUs,
@@ -296,9 +256,11 @@ export class GifExporter {
 						frameIndex * frameDurationUs,
 					);
 
-					this.addRenderedGifFrame(frameDelay);
+					if (this.cancelled) throw new Error("Export cancelled");
+					this.config.onStage?.("encode-gif-frame", frameIndex);
+					await this.encoder!.addFrame(this.renderer!.getCanvas(), frameDelay);
 					frameIndex++;
-					this.reportProgress(frameIndex, totalFrames);
+					this.config.onStage?.("decode-frame", frameIndex);
 				},
 				this.config.clipRegions,
 			);
@@ -307,42 +269,19 @@ export class GifExporter {
 				return { success: false, error: "Export cancelled" };
 			}
 
-			// Update progress to show we're now in the finalizing phase
-			if (this.config.onProgress) {
-				this.config.onProgress({
-					currentFrame: totalFrames,
-					totalFrames,
-					percentage: 100,
-					estimatedTimeRemaining: 0,
-					phase: "finalizing",
-					renderFps: this.lastRenderFps,
-				});
-			}
-
-			// Render the GIF
-			const blob = await new Promise<Blob>((resolve, _reject) => {
-				this.gif!.on("finished", (blob: Blob) => {
-					resolve(blob);
-				});
-
-				// Track rendering progress
-				this.gif!.on("progress", (progress: number) => {
-					if (this.config.onProgress) {
-						this.config.onProgress({
-							currentFrame: totalFrames,
-							totalFrames,
-							percentage: 100,
-							estimatedTimeRemaining: 0,
-							phase: "finalizing",
-							renderFps: this.lastRenderFps,
-							renderProgress: Math.round(progress * 100),
-						});
-					}
-				});
-
-				// gif.js doesn't have a typed 'error' event, but we can catch errors in the try/catch
-				this.gif!.render();
+			// Raw frames have already been encoded alongside rendering. Only the
+			// bounded tail of worker jobs remains; duration is unknown until it drains.
+			draining = true;
+			this.config.onProgress?.({
+				currentFrame: frameIndex,
+				totalFrames: frameIndex,
+				percentage: 95,
+				estimatedTimeRemaining: Number.POSITIVE_INFINITY,
+				phase: "finalizing",
+				renderFps: this.lastRenderFps,
 			});
+			this.config.onStage?.("finish-gif-container");
+			const blob = await this.encoder.finish();
 
 			return { success: true, blob };
 		} catch (error) {
@@ -356,11 +295,6 @@ export class GifExporter {
 		}
 	}
 
-	private addRenderedGifFrame(frameDelay: number) {
-		const canvas = this.renderer!.getCanvas();
-		this.gif!.addFrame(canvas, { delay: frameDelay, copy: true });
-	}
-
 	private reportProgress(currentFrame: number, totalFrames: number) {
 		const nowMs = this.getNowMs();
 		const elapsedSeconds = Math.max((nowMs - this.exportStartTimeMs) / 1000, 0.001);
@@ -370,7 +304,9 @@ export class GifExporter {
 		const renderFps = (sampleFrameDelta * 1000) / sampleElapsedMs;
 		const remainingFrames = Math.max(totalFrames - currentFrame, 0);
 		const estimatedTimeRemaining =
-			averageRenderFps > 0 ? remainingFrames / averageRenderFps : 0;
+			averageRenderFps > 0 && remainingFrames > 0
+				? remainingFrames / averageRenderFps
+				: Number.POSITIVE_INFINITY;
 		this.lastRenderFps = renderFps;
 
 		if (sampleElapsedMs >= PROGRESS_SAMPLE_WINDOW_MS) {
@@ -382,7 +318,7 @@ export class GifExporter {
 			this.config.onProgress({
 				currentFrame,
 				totalFrames,
-				percentage: totalFrames > 0 ? (currentFrame / totalFrames) * 100 : 100,
+				percentage: totalFrames > 0 ? Math.min(95, (currentFrame / totalFrames) * 95) : 0,
 				estimatedTimeRemaining,
 				renderFps,
 			});
@@ -394,14 +330,14 @@ export class GifExporter {
 	}
 
 	cancel(): void {
+		this.cancelEstimate?.();
 		this.cancelled = true;
 		if (this.streamingDecoder) {
 			this.streamingDecoder.cancel();
 		}
-		if (this.gif) {
-			this.gif.abort();
-		}
-		this.cleanup();
+		this.renderer?.cancelPendingMedia();
+		this.encoder?.abort();
+		// Cleanup belongs to export() finally, after any in-flight render settles.
 	}
 
 	private cleanup(): void {
@@ -423,6 +359,7 @@ export class GifExporter {
 			this.renderer = null;
 		}
 
-		this.gif = null;
+		this.encoder?.abort();
+		this.encoder = null;
 	}
 }

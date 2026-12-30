@@ -3,7 +3,6 @@ import type {
 	CursorInteractionType,
 	CursorTelemetryPoint,
 	CursorVisualType,
-	KeystrokeTelemetryPoint,
 	NativeCaptureDiagnostics,
 	RecordingSessionData,
 	SelectedSource,
@@ -15,6 +14,9 @@ import type {
 export let selectedSource: SelectedSource | null = null;
 
 // ── Project / video state ─────────────────────────────────────────────────────
+// Changes whenever a different editor project/recording context becomes active.
+// Async saves use this to avoid adopting results into a newer session.
+export let currentProjectContextVersion = 0;
 export let currentProjectPath: string | null = null;
 export let currentVideoPath: string | null = null;
 export let currentRecordingSession: RecordingSessionData | null = null;
@@ -40,7 +42,15 @@ export let nativeCursorMonitorOutputBuffer = "";
 export let windowsCaptureProcess: ChildProcessWithoutNullStreams | null = null;
 export let windowsCaptureOutputBuffer = "";
 export let windowsCaptureTargetPath: string | null = null;
+/** Actual helper output, retained independently of its final stdout marker. */
+export let windowsCaptureTempPath: string | null = null;
 export let windowsNativeCaptureActive = false;
+export let windowsWindowCaptureSize: {
+	sourceId: string;
+	width: number;
+	height: number;
+	physicalOrigin?: { x: number; y: number };
+} | null = null;
 export let windowsCaptureStopRequested = false;
 export let windowsCapturePaused = false;
 export let windowsSystemAudioPath: string | null = null;
@@ -82,14 +92,22 @@ export let cursorCapturePauseStartedAtMs: number | null = null;
 export let activeCursorSamples: CursorTelemetryPoint[] = [];
 export let pendingCursorSamples: CursorTelemetryPoint[] = [];
 export let isCursorCaptureActive = false;
-export let activeKeystrokeSamples: KeystrokeTelemetryPoint[] = [];
-export let pendingKeystrokeSamples: KeystrokeTelemetryPoint[] = [];
-export let isKeystrokeCaptureActive = false;
 export let interactionCaptureCleanup: (() => void) | null = null;
 export let hasLoggedInteractionHookFailure = false;
 export let lastLeftClick: { timeMs: number; cx: number; cy: number } | null = null;
-export let linuxCursorScreenPoint: { x: number; y: number; updatedAt: number } | null = null;
-export let selectedWindowBounds: WindowBounds | null = null;
+/**
+ * The latest Linux pointer position from the interaction capture: uiohook
+ * reports the X root window in physical pixels, Hyprland reports DIP.
+ */
+export type LinuxCursorScreenPoint = {
+	x: number;
+	y: number;
+	space: "x11-root" | "dip";
+	updatedAt: number;
+};
+export let linuxCursorScreenPoint: LinuxCursorScreenPoint | null = null;
+export type TrackedWindowBounds = WindowBounds & { physicalOrigin?: Pick<WindowBounds, "x" | "y"> };
+export let selectedWindowBounds: TrackedWindowBounds | null = null;
 export let windowBoundsCaptureInterval: NodeJS.Timeout | null = null;
 
 // ── Native macOS window source cache ─────────────────────────────────────────
@@ -101,6 +119,8 @@ export let cachedNativeVideoEncoder: {
 	ffmpegPath: string;
 	encodingMode: string;
 	encoderName: string;
+	width: number;
+	height: number;
 } | null = null;
 
 // ── Native helper migration ───────────────────────────────────────────────────
@@ -113,16 +133,84 @@ export type { CursorInteractionType, CursorTelemetryPoint };
 // TypeScript exported `let` can be reassigned by the owning module but importers
 // cannot assign to them directly. Provide simple setters for cross-module writes.
 
+// Bind the HUD picker result to one recording startup. The next picker
+// request cannot redirect an active reader.
+let pendingPortal: { owner: number; display: string | null; ready: boolean } | null = null;
+export let portalMonitorActive = false;
+export function reservePortalPicker(owner: number) {
+	pendingPortal = { owner, display: null, ready: false };
+}
+export function beginPortalPicker(owner: number) {
+	if (pendingPortal?.owner !== owner) return;
+	// Two successful requests in one reservation cannot be distinguished
+	// at recorder startup. Never redirect telemetry to the later request.
+	if (pendingPortal.ready) {
+		pendingPortal = null;
+		return;
+	}
+	const request = { owner, display: null as string | null, ready: false };
+	pendingPortal = request;
+	return (display: string | null) => {
+		if (pendingPortal === request) {
+			request.display = display;
+			request.ready = true;
+		}
+	};
+}
+/** `display` is the monitor the shared frame matches, or null for a window. */
+export function consumePortalPicker(owner: number, display: string | null) {
+	const request = pendingPortal;
+	pendingPortal = null;
+	portalMonitorActive = Boolean(
+		display &&
+			request?.ready &&
+			request.owner === owner &&
+			// The picker (or the user, when asked) names the monitor; the frame
+			// must agree, or the share was a window.
+			request.display === display,
+	);
+	portalDisplayId = portalMonitorActive ? display : null;
+}
+export function clearPortalPicker() {
+	pendingPortal = null;
+	portalMonitorActive = false;
+	portalDisplayId = null;
+}
+export let portalDisplayId: string | null = null;
 export function setSelectedSource(v: SelectedSource | null) {
+	portalMonitorActive = false;
+	portalDisplayId = null;
 	selectedSource = v;
 }
+// A blocked recording handoff leaves the previous editor alive. Only that
+// frame may save back to its old file, never the incoming recording.
+let retainedEditor: { frame: Electron.WebFrameMain; path: string } | undefined;
+export function retainEditorSavePath(frame: Electron.WebFrameMain, path: string) {
+	retainedEditor = { frame, path };
+}
+export function anotherEditorRetainedProject(frame: Electron.WebFrameMain | null) {
+	return Boolean(
+		retainedEditor && !retainedEditor.frame.detached && retainedEditor.frame !== frame,
+	);
+}
+export function canSaveRetainedProject(frame: Electron.WebFrameMain | null, path: string) {
+	return Boolean(frame && retainedEditor?.frame === frame && retainedEditor.path === path);
+}
 export function setCurrentProjectPath(v: string | null) {
+	if (v && v !== retainedEditor?.path) retainedEditor = undefined;
+	if (currentProjectPath !== v) currentProjectContextVersion++;
 	currentProjectPath = v;
 }
 export function setCurrentVideoPath(v: string | null) {
+	// Setting a source starts a load even when another project uses the same video.
+	// Invalidate pending saves before that load performs any asynchronous work.
+	currentProjectContextVersion++;
 	currentVideoPath = v;
 }
-export function setCurrentRecordingSession(v: RecordingSessionData | null) {
+export function setCurrentRecordingSession(v: RecordingSessionData | null, supplemental = false) {
+	// Updating a sidecar for the current video does not start a project load.
+	if (currentRecordingSession !== v && !(supplemental && v && v.videoPath === currentVideoPath))
+		currentProjectContextVersion++;
 	currentRecordingSession = v;
 }
 
@@ -167,8 +255,15 @@ export function setWindowsCaptureOutputBuffer(v: string) {
 export function setWindowsCaptureTargetPath(v: string | null) {
 	windowsCaptureTargetPath = v;
 }
+export function setWindowsCaptureTempPath(v: string | null) {
+	windowsCaptureTempPath = v;
+}
 export function setWindowsNativeCaptureActive(v: boolean) {
 	windowsNativeCaptureActive = v;
+	if (!v) windowsWindowCaptureSize = null;
+}
+export function setWindowsWindowCaptureSize(size: typeof windowsWindowCaptureSize) {
+	windowsWindowCaptureSize = size;
 }
 export function setWindowsCaptureStopRequested(v: boolean) {
 	windowsCaptureStopRequested = v;
@@ -258,15 +353,6 @@ export function setPendingCursorSamples(v: CursorTelemetryPoint[]) {
 export function setIsCursorCaptureActive(v: boolean) {
 	isCursorCaptureActive = v;
 }
-export function setActiveKeystrokeSamples(v: KeystrokeTelemetryPoint[]) {
-	activeKeystrokeSamples = v;
-}
-export function setPendingKeystrokeSamples(v: KeystrokeTelemetryPoint[]) {
-	pendingKeystrokeSamples = v;
-}
-export function setIsKeystrokeCaptureActive(v: boolean) {
-	isKeystrokeCaptureActive = v;
-}
 export function setInteractionCaptureCleanup(v: (() => void) | null) {
 	interactionCaptureCleanup = v;
 }
@@ -276,10 +362,10 @@ export function setHasLoggedInteractionHookFailure(v: boolean) {
 export function setLastLeftClick(v: { timeMs: number; cx: number; cy: number } | null) {
 	lastLeftClick = v;
 }
-export function setLinuxCursorScreenPoint(v: { x: number; y: number; updatedAt: number } | null) {
+export function setLinuxCursorScreenPoint(v: LinuxCursorScreenPoint | null) {
 	linuxCursorScreenPoint = v;
 }
-export function setSelectedWindowBounds(v: WindowBounds | null) {
+export function setSelectedWindowBounds(v: TrackedWindowBounds | null) {
 	selectedWindowBounds = v;
 }
 export function setWindowBoundsCaptureInterval(v: NodeJS.Timeout | null) {
@@ -295,9 +381,7 @@ export function setCachedNativeMacWindowSourcesAtMs(v: number) {
 	cachedNativeMacWindowSourcesAtMs = v;
 }
 
-export function setCachedNativeVideoEncoder(
-	v: { ffmpegPath: string; encodingMode: string; encoderName: string } | null,
-) {
+export function setCachedNativeVideoEncoder(v: typeof cachedNativeVideoEncoder) {
 	cachedNativeVideoEncoder = v;
 }
 

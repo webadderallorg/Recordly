@@ -11,103 +11,117 @@ vi.mock("electron", () => ({
 	},
 }));
 
+vi.mock("../../windows", () => ({
+	getHudOverlayInteractiveBounds: vi.fn(),
+	getHudOverlayWindow: vi.fn(() => ({
+		isVisible: () => true,
+		isMinimized: () => false,
+	})),
+}));
+
+vi.mock("../utils", () => ({
+	getScreen: vi.fn(),
+}));
+
+vi.mock("./telemetry", () => ({
+	getCursorCaptureElapsedMs: (ms?: number) => ms ?? 42,
+	getCursorScreenPoint: vi.fn(),
+	getNormalizedCursorPoint: () => ({ cx: 0.2, cy: 0.3 }),
+	isCursorCapturePaused: () => false,
+	pushCursorSample: vi.fn(),
+	captureShortcut: vi.fn(),
+}));
+
+import { getHudOverlayInteractiveBounds } from "../../windows";
+import { setIsCursorCaptureActive, setLastLeftClick } from "../state";
 import {
-	activeKeystrokeSamples,
-	setActiveKeystrokeSamples,
-	setCursorCaptureStartTimeMs,
-	setIsKeystrokeCaptureActive,
-} from "../state";
-import {
+	createCommandListener,
+	recordCursorMouseDown,
 	repairBundledUiohookBinaryForCurrentArch,
-	resolveUiohookKeyToken,
 	shouldStartGlobalInteractionHook,
 } from "./interaction";
-import { recordKeystroke, resetKeystrokeRepeatState } from "./keystrokeTelemetry";
-import { resetCursorCaptureClock } from "./telemetry";
+import { captureShortcut, getCursorScreenPoint, pushCursorSample } from "./telemetry";
+
+describe("recordCursorMouseDown with recording overlays", () => {
+	afterEach(() => {
+		setIsCursorCaptureActive(false);
+		setLastLeftClick(null);
+		vi.clearAllMocks();
+	});
+
+	it("does not rewind the double-click interval when a touch arrives late", () => {
+		setIsCursorCaptureActive(true);
+		recordCursorMouseDown(1, 1100);
+		recordCursorMouseDown(1, 1000);
+		recordCursorMouseDown(1, 1400);
+		expect(pushCursorSample).toHaveBeenLastCalledWith(
+			0.2,
+			0.3,
+			1400,
+			"double-click",
+			undefined,
+			1,
+		);
+	});
+	it("keeps delayed clicks 400 ms apart distinct", () => {
+		setIsCursorCaptureActive(true);
+		recordCursorMouseDown(1, 1000);
+		recordCursorMouseDown(1, 1400);
+		expect(pushCursorSample).toHaveBeenLastCalledWith(0.2, 0.3, 1400, "click", undefined, 1);
+	});
+	it("skips clicks on the HUD and webcam preview and records clicks outside both", () => {
+		setIsCursorCaptureActive(true);
+		setLastLeftClick(null);
+		vi.mocked(getHudOverlayInteractiveBounds).mockReturnValue([
+			{ left: 100, top: 100, right: 400, bottom: 150 },
+			{ left: 450, top: 200, right: 550, bottom: 300 },
+		]);
+		vi.mocked(getCursorScreenPoint)
+			.mockReturnValueOnce({ x: 200, y: 125 })
+			.mockReturnValueOnce({ x: 500, y: 250 })
+			.mockReturnValueOnce({ x: 425, y: 180 });
+
+		recordCursorMouseDown(1);
+		recordCursorMouseDown(1);
+		expect(pushCursorSample).not.toHaveBeenCalled();
+
+		recordCursorMouseDown(1);
+		expect(pushCursorSample).toHaveBeenCalledExactlyOnceWith(
+			0.2,
+			0.3,
+			42,
+			"click",
+			undefined,
+			1,
+		);
+	});
+});
 
 describe("shouldStartGlobalInteractionHook", () => {
 	it("does not start the synchronous uiohook event tap on macOS", () => {
 		expect(shouldStartGlobalInteractionHook("darwin")).toBe(false);
 	});
 
-	it("keeps global interaction capture enabled on Windows and Linux", () => {
-		expect(shouldStartGlobalInteractionHook("win32")).toBe(true);
-		expect(shouldStartGlobalInteractionHook("linux")).toBe(true);
-	});
-});
-
-describe("resolveUiohookKeyToken", () => {
-	const keyTable = {
-		Enter: 28,
-		Escape: 1,
-		ArrowLeft: 57419,
-		ArrowRight: 57421,
-		Left: 100,
-		PageUp: 3657,
-		A: 30,
-		C: 46,
-		Comma: 51,
-		Ctrl: 29,
-		CtrlRight: 3613,
-		Alt: 56,
-		AltRight: 3640,
-		ShiftRight: 54,
-		Meta: 3675,
-		MetaRight: 3676,
-	};
-
-	it("aliases uiohook names onto the overlay token vocabulary", () => {
-		expect(resolveUiohookKeyToken(28, keyTable)).toBe("enter");
-		expect(resolveUiohookKeyToken(1, keyTable)).toBe("esc");
-		expect(resolveUiohookKeyToken(57419, keyTable)).toBe("arrowleft");
-		expect(resolveUiohookKeyToken(100, keyTable)).toBe("arrowleft");
-		expect(resolveUiohookKeyToken(3657, keyTable)).toBe("pageup");
-		expect(resolveUiohookKeyToken(30, keyTable)).toBe("a");
-		expect(resolveUiohookKeyToken(46, keyTable)).toBe("c");
-		expect(resolveUiohookKeyToken(51, keyTable)).toBe("comma");
-		expect(resolveUiohookKeyToken(99999, keyTable)).toBeNull();
+	it("keeps global interaction capture enabled on Windows and on an X11 display", () => {
+		expect(shouldStartGlobalInteractionHook("win32", {})).toBe(true);
+		expect(shouldStartGlobalInteractionHook("linux", { DISPLAY: ":0" })).toBe(true);
+		expect(
+			shouldStartGlobalInteractionHook("linux", {
+				XDG_SESSION_TYPE: "x11",
+				DISPLAY: ":0",
+				WAYLAND_DISPLAY: "wayland-0",
+			}),
+		).toBe(true);
 	});
 
-	it("folds right-hand modifiers onto the same tokens as the left-hand keys", () => {
-		expect(resolveUiohookKeyToken(29, keyTable)).toBe("ctrl");
-		expect(resolveUiohookKeyToken(3613, keyTable)).toBe("ctrl");
-		expect(resolveUiohookKeyToken(56, keyTable)).toBe("alt");
-		expect(resolveUiohookKeyToken(3640, keyTable)).toBe("alt");
-		expect(resolveUiohookKeyToken(54, keyTable)).toBe("shift");
-		expect(resolveUiohookKeyToken(3675, keyTable)).toBe("meta");
-		expect(resolveUiohookKeyToken(3676, keyTable)).toBe("meta");
-		expect(resolveUiohookKeyToken(57421, keyTable)).toBe("arrowright");
-	});
-});
-
-describe("keystroke repeat collapse", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-		setIsKeystrokeCaptureActive(false);
-		setActiveKeystrokeSamples([]);
-		resetKeystrokeRepeatState();
-		resetCursorCaptureClock();
-	});
-
-	it("bumps last-seen time and emits once for a held key", () => {
-		setIsKeystrokeCaptureActive(true);
-		setCursorCaptureStartTimeMs(1_000);
-		setActiveKeystrokeSamples([]);
-		resetKeystrokeRepeatState();
-		resetCursorCaptureClock();
-
-		const now = vi.spyOn(Date, "now");
-		now.mockReturnValue(1_100);
-		recordKeystroke("c", ["meta"]);
-		now.mockReturnValue(1_120);
-		recordKeystroke("c", ["meta"]);
-
-		expect(activeKeystrokeSamples).toHaveLength(1);
-		expect(activeKeystrokeSamples[0]).toMatchObject({ key: "c", modifiers: ["meta"] });
-
-		now.mockReturnValue(1_200);
-		recordKeystroke("c", ["meta"]);
-		expect(activeKeystrokeSamples).toHaveLength(2);
+	it.each([
+		{ XDG_SESSION_TYPE: "wayland" },
+		{ XDG_SESSION_TYPE: "wayland", DISPLAY: ":0" },
+		{ WAYLAND_DISPLAY: "wayland-0", DISPLAY: ":0" },
+		{ XDG_SESSION_TYPE: "x11" },
+		{},
+	])("skips the global X11 hook without an X11 session and display: %j", (env) => {
+		expect(shouldStartGlobalInteractionHook("linux", env)).toBe(false);
 	});
 });
 
@@ -173,4 +187,29 @@ describe("repairBundledUiohookBinaryForCurrentArch", () => {
 		expect(repaired).toBe(false);
 		expect(await fs.readFile(buildPath, "utf8")).toBe("existing-build");
 	});
+});
+
+it("excludes ordinary typing, Shift, AltGr, single keys and unlisted chords", () => {
+	const handler = createCommandListener({ C: 1, P: 2 });
+	setIsCursorCaptureActive(true);
+	try {
+		for (const event of [
+			{ keycode: 1 },
+			{ keycode: 1, shiftKey: true },
+			{ keycode: 1, altKey: true, ctrlKey: true },
+			{ keycode: 1, ctrlKey: true, shiftKey: true },
+			{ keycode: 99, ctrlKey: true },
+		]) {
+			handler(event);
+		}
+		expect(captureShortcut).not.toHaveBeenCalled();
+		handler({ keycode: 1, ctrlKey: true });
+		handler({ keycode: 2, ctrlKey: true, shiftKey: true });
+		expect(vi.mocked(captureShortcut).mock.calls).toEqual([
+			["copy", "Ctrl"],
+			["palette", "Ctrl"],
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+	}
 });

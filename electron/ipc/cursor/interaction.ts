@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { commands, type RecordedCommand } from "../../../src/shared/recordingShortcuts";
+import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
+import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import {
 	hasLoggedInteractionHookFailure,
 	interactionCaptureCleanup,
 	isCursorCaptureActive,
-	isKeystrokeCaptureActive,
 	lastLeftClick,
+	portalMonitorActive,
 	setHasLoggedInteractionHookFailure,
 	setInteractionCaptureCleanup,
 	setLastLeftClick,
@@ -14,19 +17,25 @@ import {
 } from "../state";
 import type {
 	CursorInteractionType,
-	HookKeyboardEvent,
 	HookMouseEvent,
-	KeystrokeModifier,
 	UiohookLike,
 	UiohookModuleNamespace,
 } from "../types";
-import { recordKeystroke } from "./keystrokeTelemetry";
 import {
+	isLinuxWaylandPointerCaptureAvailable,
+	startLinuxWaylandPointerCapture,
+} from "./linuxWaylandPointer";
+import {
+	captureShortcut,
 	getCursorCaptureElapsedMs,
+	getCursorScreenPoint,
 	getHookCursorScreenPoint,
 	getNormalizedCursorPoint,
+	isCurrentWaylandEvent,
 	isCursorCapturePaused,
+	isWaylandPressInCapture,
 	pushCursorSample,
+	releaseWaylandButton,
 } from "./telemetry";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -181,7 +190,14 @@ function loadUiohookModule() {
 	}
 }
 
-export function shouldStartGlobalInteractionHook(platform: NodeJS.Platform = process.platform) {
+export function shouldStartGlobalInteractionHook(
+	platform: NodeJS.Platform = process.platform,
+	env: NodeJS.ProcessEnv = process.env,
+) {
+	if (platform === "linux") {
+		return !isLikelyLinuxWaylandSession(env) && Boolean(env.DISPLAY?.trim());
+	}
+
 	// On macOS, uiohook can block forever while its native event tap starts
 	// (notably when Accessibility permission is unavailable or stale). Because
 	// start() executes synchronously, that freezes Electron's main thread and
@@ -191,86 +207,38 @@ export function shouldStartGlobalInteractionHook(platform: NodeJS.Platform = pro
 	return platform !== "darwin";
 }
 
-const KEY_TOKEN_ALIASES: Record<string, string> = {
-	return: "enter",
-	enter: "enter",
-	escape: "esc",
-	arrow_left: "arrowleft",
-	left: "arrowleft",
-	arrow_right: "arrowright",
-	right: "arrowright",
-	arrow_up: "arrowup",
-	up: "arrowup",
-	arrow_down: "arrowdown",
-	down: "arrowdown",
-	page_up: "pageup",
-	page_down: "pagedown",
-	ctrlright: "ctrl",
-	altright: "alt",
-	altgr: "alt",
-	shiftright: "shift",
-	metaright: "meta",
-};
-
-export function resolveUiohookKeyToken(
-	keycode: number,
-	keyTable: Record<string, number>,
-): string | null {
-	if (!Number.isFinite(keycode)) {
-		return null;
-	}
-
-	let name: string | null = null;
-	for (const [key, code] of Object.entries(keyTable)) {
-		if (code === keycode) {
-			name = key;
-			break;
+function overInteractiveHud() {
+	const hudBounds = getHudOverlayInteractiveBounds();
+	const hud = getHudOverlayWindow();
+	if (hud?.isVisible() && !hud.isMinimized() && hudBounds) {
+		const cursor = getCursorScreenPoint();
+		const isInsideHudInteractiveElement = hudBounds.some(
+			(bounds) =>
+				cursor.x >= bounds.left &&
+				cursor.x <= bounds.right &&
+				cursor.y >= bounds.top &&
+				cursor.y <= bounds.bottom,
+		);
+		if (isInsideHudInteractiveElement) {
+			return true;
 		}
 	}
-	if (!name) {
-		return null;
-	}
 
-	const token = name.toLowerCase();
-	return KEY_TOKEN_ALIASES[token] ?? token;
+	return false;
 }
 
-function loadUiohookKeyTable(moduleExports: UiohookModuleNamespace): Record<string, number> {
-	const table = moduleExports.UiohookKey;
-	if (!table || typeof table !== "object") {
-		return {};
-	}
-	return table;
-}
-
-function modifiersFromHookEvent(event: HookKeyboardEvent): KeystrokeModifier[] {
-	const modifiers: KeystrokeModifier[] = [];
-	if (event.metaKey) {
-		modifiers.push("meta");
-	}
-	if (event.ctrlKey) {
-		modifiers.push("ctrl");
-	}
-	if (event.altKey) {
-		modifiers.push("alt");
-	}
-	if (event.shiftKey) {
-		modifiers.push("shift");
-	}
-	return modifiers;
-}
-
-export function recordCursorMouseDown(button: 1 | 2 | 3) {
+export function recordCursorMouseDown(button: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
 
+	if (overInteractiveHud()) return;
 	const point = getNormalizedCursorPoint();
 	if (!point) {
 		return;
 	}
 
-	const timeMs = getCursorCaptureElapsedMs();
+	const timeMs = getCursorCaptureElapsedMs(eventMs);
 	let interactionType: CursorInteractionType = "click";
 
 	if (button === 2) {
@@ -283,17 +251,24 @@ export function recordCursorMouseDown(button: 1 | 2 | 3) {
 			? Math.hypot(point.cx - lastLeftClick.cx, point.cy - lastLeftClick.cy)
 			: Number.POSITIVE_INFINITY;
 
-		if (lastLeftClick && timeMs - lastLeftClick.timeMs <= thresholdMs && distance <= 0.04) {
+		if (
+			lastLeftClick &&
+			timeMs >= lastLeftClick.timeMs &&
+			timeMs - lastLeftClick.timeMs <= thresholdMs &&
+			distance <= 0.04
+		) {
 			interactionType = "double-click";
 		}
 
-		setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
+		if (!lastLeftClick || timeMs >= lastLeftClick.timeMs)
+			setLastLeftClick({ timeMs, cx: point.cx, cy: point.cy });
 	}
 
-	pushCursorSample(point.cx, point.cy, timeMs, interactionType);
+	pushCursorSample(point.cx, point.cy, timeMs, interactionType, undefined, button);
+	return true;
 }
 
-export function recordCursorMouseUp() {
+export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) {
 		return;
 	}
@@ -303,10 +278,45 @@ export function recordCursorMouseUp() {
 		return;
 	}
 
-	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "mouseup");
+	pushCursorSample(
+		point.cx,
+		point.cy,
+		getCursorCaptureElapsedMs(eventMs),
+		"mouseup",
+		undefined,
+		button,
+	);
 }
 
-export async function startInteractionCapture() {
+// Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
+// represent AltGr text entry on international keyboards.
+export function createCommandListener(
+	keys: Record<string, number>,
+): import("../types").HookEventListener {
+	const plain = new Map<number, RecordedCommand>();
+	const shifted = new Map<number, RecordedCommand>();
+	for (const name of Object.keys(commands) as RecordedCommand[]) {
+		const chord = commands[name];
+		const code = keys?.[chord.slice(-1)];
+		if (typeof code === "number")
+			(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
+	}
+	return (event) => {
+		if (
+			event.ctrlKey !== true ||
+			event.altKey ||
+			event.metaKey ||
+			!event.keycode ||
+			!isCursorCaptureActive ||
+			isCursorCapturePaused()
+		)
+			return;
+		const command = (event.shiftKey ? shifted : plain).get(event.keycode);
+		if (command) captureShortcut(command, "Ctrl");
+	};
+}
+
+export async function startInteractionCapture(shortcuts = false) {
 	if (!isCursorCaptureActive) {
 		return;
 	}
@@ -315,8 +325,44 @@ export async function startInteractionCapture() {
 		return;
 	}
 
+	if (process.platform === "linux" && isLikelyLinuxWaylandSession(process.env)) {
+		if (portalMonitorActive && isLinuxWaylandPointerCaptureAvailable()) {
+			stopInteractionCapture();
+			setInteractionCaptureCleanup(
+				startLinuxWaylandPointerCapture({
+					isCurrentPress: isCurrentWaylandEvent,
+					canJoinPress: () => isWaylandPressInCapture() && !overInteractiveHud(),
+					onUnavailable: () => setLinuxCursorScreenPoint(null),
+					onPoint: (point) => {
+						if (!isCursorCaptureActive || isCursorCapturePaused()) return;
+						setLinuxCursorScreenPoint({
+							...point,
+							space: "dip",
+							updatedAt: Date.now(),
+						});
+					},
+					onButton: (button, pressed, eventMs, downMs) => {
+						if (!isCurrentWaylandEvent(downMs)) return false;
+						if (pressed)
+							return (
+								isWaylandPressInCapture() &&
+								recordCursorMouseDown(button, eventMs) === true
+							);
+						releaseWaylandButton(button, eventMs);
+						return true;
+					},
+				}),
+			);
+			return;
+		}
+	}
+
 	if (!shouldStartGlobalInteractionHook()) {
-		console.warn("[CursorTelemetry] Skipping the blocking global interaction hook on macOS.");
+		console.warn(
+			process.platform === "linux"
+				? "[CursorTelemetry] No pointer source for this session: needs X11 or Hyprland."
+				: "[CursorTelemetry] Skipping the blocking global interaction hook on macOS.",
+		);
 		return;
 	}
 
@@ -337,7 +383,7 @@ export async function startInteractionCapture() {
 		}
 
 		if (!hook || typeof hook.on !== "function" || typeof hook.start !== "function") {
-			console.log("[CursorTelemetry] hook unusable — aborting interaction capture");
+			console.log("[CursorTelemetry] hook unusable â€” aborting interaction capture");
 			return;
 		}
 
@@ -345,8 +391,8 @@ export async function startInteractionCapture() {
 			recordCursorMouseDown(getHookMouseButton(event));
 		};
 
-		const onMouseUp = () => {
-			recordCursorMouseUp();
+		const onMouseUp = (event: HookMouseEvent) => {
+			recordCursorMouseUp(getHookMouseButton(event));
 		};
 
 		const onMouseMove = (event: HookMouseEvent) => {
@@ -359,52 +405,39 @@ export async function startInteractionCapture() {
 				return;
 			}
 
-			setLinuxCursorScreenPoint({ x: point.x, y: point.y, updatedAt: Date.now() });
+			setLinuxCursorScreenPoint({
+				x: point.x,
+				y: point.y,
+				space: "x11-root",
+				updatedAt: Date.now(),
+			});
 		};
 
-		const keyTable = isKeystrokeCaptureActive
-			? loadUiohookKeyTable(nodeRequire("uiohook-napi") as UiohookModuleNamespace)
-			: {};
-		const captureKeys = isKeystrokeCaptureActive;
-		const onKeyDown = (event: HookKeyboardEvent) => {
-			if (typeof event.keycode !== "number") {
-				return;
-			}
-			const token = resolveUiohookKeyToken(event.keycode, keyTable);
-			if (!token) {
-				return;
-			}
-			recordKeystroke(token, modifiersFromHookEvent(event));
-		};
-
+		const onCommand = shortcuts
+			? createCommandListener(nodeRequire("uiohook-napi").UiohookKey)
+			: undefined;
+		if (onCommand) hook.on("keydown", onCommand);
 		hook.on("mousedown", onMouseDown);
 		hook.on("mouseup", onMouseUp);
 		if (process.platform === "linux") {
 			hook.on("mousemove", onMouseMove);
 		}
-		if (captureKeys) {
-			hook.on("keydown", onKeyDown);
-		}
 
 		setInteractionCaptureCleanup(() => {
 			try {
 				if (typeof hook.off === "function") {
+					if (onCommand) hook.off("keydown", onCommand);
 					hook.off("mousedown", onMouseDown);
 					hook.off("mouseup", onMouseUp);
 					if (process.platform === "linux") {
 						hook.off("mousemove", onMouseMove);
 					}
-					if (captureKeys) {
-						hook.off("keydown", onKeyDown);
-					}
 				} else if (typeof hook.removeListener === "function") {
+					if (onCommand) hook.removeListener("keydown", onCommand);
 					hook.removeListener("mousedown", onMouseDown);
 					hook.removeListener("mouseup", onMouseUp);
 					if (process.platform === "linux") {
 						hook.removeListener("mousemove", onMouseMove);
-					}
-					if (captureKeys) {
-						hook.removeListener("keydown", onKeyDown);
 					}
 				}
 			} catch {
