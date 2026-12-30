@@ -131,7 +131,9 @@ vi.mock("../state", () => ({
 		mocks.selectedSource = source;
 	},
 	currentProjectPath: "/existing.recordly",
-	currentVideoPath: "/existing.mov",
+	get currentVideoPath() {
+		return mocks.session.videoPath;
+	},
 	get currentRecordingSession() {
 		return mocks.session;
 	},
@@ -726,4 +728,45 @@ it("approves both tracks before delivering a recovered phone take with its webca
 	await invoke("ios-capture:recover", event(h.main), { sessionId, mode: "video-only" });
 	expect(h.createEditor).toHaveBeenCalledOnce();
 	expect(mocks.session).toEqual(result);
+});
+
+it.each([
+	false,
+	true,
+])("publishes a late webcam only to the matching active editor (switched=%s)", async (switched) => {
+	const h = await register();
+	const { beginIOSWebcam, settleIOSWebcam } = await import("../recording/ios/webcam");
+	const sessionId = "12345678-1234-4123-8123-123456789abc";
+	const result = recording(sessionId);
+	const directory = path.join(await fs.realpath(mocks.root), `ios-${sessionId}`);
+	await fs.mkdir(directory);
+	const storage = {
+		directory,
+		sessionId,
+		journalPath: path.join(directory, "capture-journal.json"),
+	};
+	const source = await beginIOSWebcam(storage, 125);
+	await fs.writeFile(source, "video");
+	mocks.session = result;
+	const late = await import("../recording/ios/lateWebcam");
+	vi.spyOn(late, "linkCommittedIOSWebcam").mockResolvedValue(result.videoPath);
+	if (switched)
+		mocks.approveRead.mockImplementationOnce(async () => {
+			mocks.session = { videoPath: "/new.mov" };
+		});
+	await settleIOSWebcam(source, source);
+	if (switched) {
+		expect(mocks.session).toEqual({ videoPath: "/new.mov" });
+		expect(h.editor.webContents.send).not.toHaveBeenCalledWith(
+			"recording-session-changed",
+			expect.anything(),
+		);
+	} else {
+		const updated = { ...result, webcamPath: source, timeOffsetMs: 125 };
+		expect(mocks.session).toEqual(updated);
+		expect(h.editor.webContents.send).toHaveBeenCalledWith(
+			"recording-session-changed",
+			updated,
+		);
+	}
 });

@@ -24,7 +24,7 @@ import {
 	updateIOSJournal,
 	type IOSSessionStorage,
 } from "./storage";
-import { pendingIOSWebcam, readIOSWebcam, trackIOSWebcamWrite, waitForIOSWebcams } from "./webcam";
+import { pendingIOSWebcam, readIOSWebcam, waitForIOSWebcams } from "./webcam";
 export type { IOSMediaInspection } from "../../../../src/shared/iosCapture";
 export interface IOSFinalizeDependencies {
 	inspectMedia: (filePath: string) => Promise<IOSMediaInspection>;
@@ -431,7 +431,7 @@ async function commitIOSResult(
 		),
 	});
 	const webcam = pendingIOSWebcam(storage);
-	const timedOut = webcam && !(await waitForIOSWebcams([webcam]));
+	if (webcam) await waitForIOSWebcams([webcam]);
 	const committed: CommittedIOSRecording = {
 		...(await readIOSWebcam(storage)),
 		sessionId: storage.sessionId,
@@ -443,15 +443,6 @@ async function commitIOSResult(
 		await deps.checkpoint?.("before-manifest");
 		const persist = deps.persistManifest ?? persistRecordingSessionManifest;
 		await persist({ webcamPath: null, ...committed });
-		if (webcam && timedOut && !committed.webcamPath) {
-			// A slow remux must not block the phone movie. Preserve the association for reopen.
-			trackIOSWebcamWrite(
-				webcam.then(async () => {
-					const saved = await readIOSWebcam(storage);
-					if (saved) await persist({ ...committed, ...saved });
-				}),
-			);
-		}
 		await updateIOSJournal(storage, {
 			state: "committed",
 			committedFile: finalName,
@@ -465,6 +456,15 @@ async function commitIOSResult(
 					}
 				: {}),
 		});
+		// A save racing the manifest write sees a noncommitted journal. Recheck once
+		// after publishing it. Subsequent saves link via linkCommittedIOSWebcam.
+		if (!committed.webcamPath) {
+			const saved = await readIOSWebcam(storage);
+			if (saved) {
+				Object.assign(committed, saved);
+				await persist(committed);
+			}
+		}
 	}
 	return committed;
 }

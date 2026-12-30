@@ -1,8 +1,10 @@
-import { normalizeCaptureMetadata } from "../../../src/shared/iosCapture";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { normalizeCaptureMetadata } from "../../../src/shared/iosCapture";
 import { RECORDING_SESSION_MANIFEST_SUFFIX } from "../constants";
+import { IOS_SESSION_UUID, resolveIOSArtifact } from "../recording/ios/storage";
+import { readIOSWebcam } from "../recording/ios/webcam";
 import type { RecordingSessionData, RecordingSessionManifest } from "../types";
 import { normalizeVideoSourcePath, parseJsonWithByteOrderMark } from "../utils";
 
@@ -94,6 +96,23 @@ async function writeRecordingSessionManifest(session: RecordingSessionData): Pro
 	}
 }
 
+// Quit can finish after the device manifest is committed but before the webcam is attached.
+async function restoreIOSWebcam(videoPath: string) {
+	const name = path.basename(videoPath);
+	if (name !== "source-video.mov" && name !== "recording.mov") return;
+	const directory = path.dirname(videoPath);
+	const folder = path.basename(directory);
+	const sessionId = folder.slice(4);
+	if (!folder.startsWith("ios-") || !IOS_SESSION_UUID.test(sessionId)) return;
+	const storage = {
+		directory,
+		sessionId,
+		journalPath: path.join(directory, "capture-journal.json"),
+	};
+	if ((await resolveIOSArtifact(storage, name).catch(() => null)) !== videoPath) return;
+	return readIOSWebcam(storage);
+}
+
 export async function resolveRecordingSessionManifest(
 	videoPath?: string | null,
 ): Promise<RecordingSessionData | null> {
@@ -130,11 +149,16 @@ export async function resolveRecordingSessionManifest(
 		const captureSourceKind = normalizeCaptureSourceKind(parsed.captureSourceKind);
 		const kind = captureSourceKind ? { captureSourceKind } : {};
 		if (!webcamFileName) {
+			const restored =
+				parsed.version === 3 && provenance.captureMetadata?.sourceKind === "ios-device"
+					? await restoreIOSWebcam(normalizedVideoPath)
+					: undefined;
 			return {
 				videoPath: normalizedVideoPath,
 				...provenance,
-				webcamPath: null,
-				timeOffsetMs: normalizeRecordingTimeOffsetMs(parsed.timeOffsetMs),
+				webcamPath: restored?.webcamPath ?? null,
+				timeOffsetMs:
+					restored?.timeOffsetMs ?? normalizeRecordingTimeOffsetMs(parsed.timeOffsetMs),
 				...kind,
 			};
 		}

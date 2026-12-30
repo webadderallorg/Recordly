@@ -6,6 +6,7 @@ vi.mock("react", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react")>()),
 	useEffect: (callback: () => unknown) => effects.push(callback),
 	useRef: (current: unknown) => ({ current }),
+	useLayoutEffect: (callback: () => unknown) => callback(),
 }));
 afterEach(() => {
 	effects.length = 0;

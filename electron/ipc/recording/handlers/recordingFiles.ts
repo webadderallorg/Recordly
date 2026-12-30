@@ -8,7 +8,6 @@ import { rememberApprovedLocalReadPath } from "../../project/manager";
 import type { CursorTelemetryPoint } from "../../types";
 import { getRecordingsDir } from "../../utils";
 import { validateRecordedVideo } from "../diagnostics";
-import { validateIOSStorage } from "../ios/storage";
 import { beginIOSWebcam, settleIOSWebcam } from "../ios/webcam";
 import { finalizeStoredVideo } from "../mac";
 import {
@@ -114,8 +113,7 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 							sender.id,
 						);
 						if (!storage) throw new Error("Invalid iOS webcam session");
-						webcam = beginIOSWebcam(storage, timeOffsetMs);
-						await validateIOSStorage(storage);
+						webcam = await beginIOSWebcam(storage, timeOffsetMs);
 						filePath = webcam;
 					} else {
 						const recordingsDir = await fs.realpath(await getRecordingsDir());
