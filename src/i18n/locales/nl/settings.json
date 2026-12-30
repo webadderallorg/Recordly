@@ -315,8 +315,6 @@
 		}
 	},
 	"crop": {
-		"portraitMouseFollow": "Cursor volgen in staande video’s",
-		"portraitMouseFollowHint": "Bij staande video’s volgt de uitsnede de cursor en worden zoomgebieden genegeerd.",
 		"title": "Video bijsnijden",
 		"instruction": "Sleep aan elke zijde om het bijsnijgebied aan te passen",
 		"top": "Boven",

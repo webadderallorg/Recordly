@@ -256,7 +256,8 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		};
 		const updatePreviewTexture = () => {
 			const { annotationRegions, privacyKey } = sourceRedactionRef.current;
-			const crop = baseMaskRef.current.sourceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
+			const crop = baseMaskRef.current.portraitSource ??
+				baseMaskRef.current.sourceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
 			if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
 				// Keep the already-uploaded, privacy-composed image while decoding.
 				// An output edit invalidates that image until its masks can be rebuilt.

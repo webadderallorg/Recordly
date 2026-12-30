@@ -131,7 +131,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 	sourceTimes?: Float64Array,
 ): NativeStaticLayoutZoomSample[] | undefined {
 	const zoomRegions = config.zoomRegions ?? [];
-	if ((zoomRegions.length === 0 && !config.portraitMouseFollow) || totalFrames <= 0) {
+	if (zoomRegions.length === 0 || totalFrames <= 0) {
 		return undefined;
 	}
 
@@ -144,12 +144,9 @@ export function getNativeStaticLayoutZoomTelemetry(
 		sourceCrop: config.cropRegion,
 	};
 	if (
-		// The fixed-step sampler uses timeline time. Retimed frames need the
-		// per-frame source time below, even when following a portrait crop.
-		(config.portraitMouseFollow ||
-			(config.nativeMetalExport &&
-				!config.zoomClassicMode &&
-				zoomRegions.some((region) => region.mode !== "manual"))) &&
+		config.nativeMetalExport &&
+		!config.zoomClassicMode &&
+		zoomRegions.some((region) => region.mode !== "manual") &&
 		// Tail trims can supply a time map without changing any retained frame.
 		(!sourceTimes ||
 			sourceTimes.every((time, i) => Math.abs(time - i / config.frameRate) < 1e-9))
@@ -166,9 +163,6 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomGapMs: config.connectedZoomGapMs,
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			cursorTelemetry: config.cursorTelemetry,
-			clipRegions: config.clipRegions,
-			portraitMouseFollow: config.portraitMouseFollow,
-			zoomClassicMode: config.zoomClassicMode,
 			zoomSmoothness: config.zoomSmoothness,
 			cameraSpringStiffnessMultiplier: config.cameraSpringStiffnessMultiplier,
 			cameraSpringDampingMultiplier: config.cameraSpringDampingMultiplier,
@@ -202,12 +196,9 @@ export function getNativeStaticLayoutZoomTelemetry(
 			connectedZoomGapMs: config.connectedZoomGapMs,
 			connectedZoomDurationMs: config.connectedZoomDurationMs,
 			zoomClassicMode: config.zoomClassicMode,
-			portraitMouseFollow: config.portraitMouseFollow,
 			cursorTelemetry: config.cursorTelemetry ?? [],
 			cursorFollowCamera,
 			sourceCrop: config.cropRegion,
-			stageSize,
-			baseMask,
 		});
 
 		const deltaMs = lastContentTimeMs !== null ? timeMs - lastContentTimeMs : frameDurationMs;
@@ -220,7 +211,7 @@ export function getNativeStaticLayoutZoomTelemetry(
 			springX,
 			springY,
 			deltaMs,
-			snap: config.zoomClassicMode && !config.portraitMouseFollow,
+			snap: config.zoomClassicMode,
 			zoomSmoothness: config.zoomSmoothness,
 			tuning: {
 				stiffnessMultiplier: config.cameraSpringStiffnessMultiplier,

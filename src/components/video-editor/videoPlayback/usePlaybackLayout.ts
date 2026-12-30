@@ -44,6 +44,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "cropRegion"
 	| "borderRadius"
 	| "padding"
+	| "portraitMouseFollow"
 	| "volume"
 	| "previewResolutionScale"
 	| "layoutVideoContentRef"
@@ -84,6 +85,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		cropRegion,
 		borderRadius,
 		padding,
+		portraitMouseFollow,
 		volume,
 		previewResolutionScale,
 		layoutVideoContentRef,
@@ -202,6 +204,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 			borderRadius,
 			padding,
 			frameInsets: null,
+			portraitMouseFollow,
 			resolution: (window.devicePixelRatio || 1) * previewResolutionScaleRef.current,
 		});
 
@@ -283,6 +286,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		cropRegion,
 		borderRadius,
 		padding,
+		portraitMouseFollow,
 		applyWebcamBubbleLayout,
 		syncPreviewMotionBlurQuality,
 		containerRef,

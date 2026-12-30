@@ -315,8 +315,6 @@
 		}
 	},
 	"crop": {
-		"portraitMouseFollow": "세로 동영상에서 커서 따라가기",
-		"portraitMouseFollowHint": "세로 화면에서는 자르기 영역이 커서를 따라가며 확대 영역은 적용되지 않습니다.",
 		"title": "비디오 자르기",
 		"instruction": "각 가장자리를 드래그해 자르기 영역을 조정하세요",
 		"top": "상단",

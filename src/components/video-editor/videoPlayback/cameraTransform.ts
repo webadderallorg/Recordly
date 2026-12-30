@@ -72,13 +72,7 @@ export function computeCameraTransform({
 	tuning?: CursorSpringTuning;
 }) {
 	let scale = target.scale;
-	if (target.portraitFollow && baseMask.width > 0 && baseMask.height > 0) {
-		// Fill the portrait stage exactly (no letterbox bars, no black voids)
-		// whatever the padding/crop geometry is; the horizontal overflow is
-		// what the cursor-follow pan moves through.
-		scale = Math.max(stageSize.width / baseMask.width, stageSize.height / baseMask.height);
-	}
-	const goal = resolveCameraTargetFocus({ ...target, scale }, stageSize, baseMask);
+	const goal = resolveCameraTargetFocus(target, stageSize, baseMask);
 	let focusX = goal.cx;
 	let focusY = goal.cy;
 	if (snap || deltaMs <= 0 || target.progress <= 0) {

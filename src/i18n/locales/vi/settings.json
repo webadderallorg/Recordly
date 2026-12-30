@@ -333,8 +333,6 @@
 		"editSaved": "Đã cập nhật phụ đề"
 	},
 	"crop": {
-		"portraitMouseFollow": "Theo dõi con trỏ trong video dọc",
-		"portraitMouseFollowHint": "Ở định dạng dọc, khung cắt di chuyển theo con trỏ và bỏ qua các vùng thu phóng.",
 		"title": "Cắt video",
 		"instruction": "Kéo từng cạnh để điều chỉnh vùng cắt",
 		"top": "Trên",

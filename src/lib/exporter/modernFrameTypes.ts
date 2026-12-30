@@ -107,6 +107,7 @@ export interface LayoutCache {
 		width: number;
 		height: number;
 		sourceCrop: CropRegion;
+		portraitSource?: CropRegion;
 	};
 }
 

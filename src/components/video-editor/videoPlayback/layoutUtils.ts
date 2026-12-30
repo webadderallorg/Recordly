@@ -45,6 +45,8 @@ export function isZeroPadding(padding: Padding | number): boolean {
 }
 
 export interface PaddedLayoutResult {
+	visibleCrop: CropRegion;
+	portraitSource?: CropRegion;
 	scale: number;
 	centerOffsetX: number;
 	centerOffsetY: number;
@@ -61,6 +63,7 @@ export interface PaddedLayoutResult {
 }
 
 export function computePaddedLayout(params: {
+	portraitMouseFollow?: boolean;
 	width: number;
 	height: number;
 	padding: Padding | number;
@@ -99,14 +102,28 @@ export function computePaddedLayout(params: {
 	const maxDisplayWidth = width * availableFracW;
 	const maxDisplayHeight = height * availableFracH;
 
-	const crop = cropRegion;
-	const croppedVideoWidth = videoWidth * crop.width;
-	const croppedVideoHeight = videoHeight * crop.height;
+	const croppedVideoHeight = videoHeight * cropRegion.height;
 
 	const insets = frameInsets;
 	const screenFracW = insets ? 1 - insets.left - insets.right : 1;
 	const screenFracH = insets ? 1 - insets.top - insets.bottom : 1;
 
+	// Only trim horizontal overflow inside the usable rectangle. Never
+	// enlarge beyond the selected source crop or scale away padding.
+	const visibleWidth =
+		maxDisplayHeight > 0 && videoWidth > 0
+			? (croppedVideoHeight * maxDisplayWidth * screenFracW) /
+				(videoWidth * maxDisplayHeight * screenFracH)
+			: 0;
+	const pan = params.portraitMouseFollow && visibleWidth > 0 && visibleWidth < cropRegion.width;
+	const crop = pan
+		? {
+				...cropRegion,
+				width: visibleWidth,
+				x: cropRegion.x + (cropRegion.width - visibleWidth) / 2,
+			}
+		: cropRegion;
+	const croppedVideoWidth = videoWidth * crop.width;
 	const fullFrameVideoW = croppedVideoWidth / screenFracW;
 	const fullFrameVideoH = croppedVideoHeight / screenFracH;
 
@@ -147,6 +164,8 @@ export function computePaddedLayout(params: {
 	const spriteY = centerOffsetY - crop.y * fullVideoDisplayHeight;
 
 	return {
+		visibleCrop: crop,
+		portraitSource: pan ? cropRegion : undefined,
 		scale,
 		centerOffsetX,
 		centerOffsetY,
@@ -171,6 +190,7 @@ interface LayoutParams {
 	maskGraphics: Graphics;
 	videoElement: HTMLVideoElement;
 	cropRegion?: CropRegion;
+	portraitMouseFollow?: boolean;
 	lockedVideoDimensions?: { width: number; height: number } | null;
 	borderRadius?: number;
 	padding?: Padding | number;
@@ -189,6 +209,7 @@ interface LayoutResult {
 		width: number;
 		height: number;
 		sourceCrop?: CropRegion;
+		portraitSource?: CropRegion;
 	};
 	cropBounds: { startX: number; endX: number; startY: number; endY: number };
 }
@@ -233,6 +254,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		padding,
 		frameInsets,
 		cropRegion: crop,
+		portraitMouseFollow: params.portraitMouseFollow,
 		videoWidth,
 		videoHeight,
 	});
@@ -257,7 +279,10 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 
 	return {
 		stageSize: { width, height },
-		videoSize: { width: videoWidth * crop.width, height: videoHeight * crop.height },
+		videoSize: {
+			width: videoWidth * layout.visibleCrop.width,
+			height: videoHeight * crop.height,
+		},
 		baseScale: layout.scale,
 		baseOffset: { x: layout.spriteX, y: layout.spriteY },
 		maskRect: {
@@ -265,11 +290,12 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 			y: layout.centerOffsetY,
 			width: layout.croppedDisplayWidth,
 			height: layout.croppedDisplayHeight,
-			sourceCrop: crop,
+			sourceCrop: layout.visibleCrop,
+			portraitSource: layout.portraitSource,
 		},
 		cropBounds: {
 			startX: layout.cropStartX,
-			endX: layout.cropStartX + videoWidth * crop.width,
+			endX: layout.cropStartX + videoWidth * layout.visibleCrop.width,
 			startY: layout.cropStartY,
 			endY: layout.cropStartY + videoHeight * crop.height,
 		},

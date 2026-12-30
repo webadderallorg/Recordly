@@ -46,7 +46,6 @@ const defaults = {
 	cameraSpringDampingMultiplier: () => 1.13,
 	cameraSpringMassMultiplier: () => 1.12,
 	zoomClassicMode: () => false,
-	portraitMouseFollow: () => false,
 	cursorClickEffect: () => DEFAULT_CURSOR_CLICK_EFFECT,
 	cursorClickEffectColor: () => DEFAULT_CURSOR_CLICK_EFFECT_COLOR,
 	cursorPerButtonClickEffects: () => DEFAULT_CURSOR_PER_BUTTON_CLICK_EFFECTS,

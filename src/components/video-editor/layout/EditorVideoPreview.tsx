@@ -6,6 +6,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, ZoomRegion } from "../types";
 import VideoPlayback, { type VideoPlaybackRef } from "../VideoPlayback";
+import { shouldFollowPortrait } from "../videoPlayback/portraitPan";
 
 type PlaybackProps = ComponentProps<typeof VideoPlayback>;
 type Handlers = Pick<
@@ -140,7 +141,11 @@ export function EditorVideoPreview({
 			cameraSpringMassMultiplier={appearance.cameraSpringMassMultiplier}
 			zoomSmoothness={appearance.zoomSmoothness}
 			zoomClassicMode={appearance.zoomClassicMode}
-			portraitMouseFollow={appearance.portraitMouseFollow && previewAspectRatioValue < 1}
+			portraitMouseFollow={shouldFollowPortrait(
+				previewAspectRatioValue,
+				effectiveCursorTelemetry,
+				timeline.annotationRegions,
+			)}
 			zoomMotionBlur={appearance.zoomMotionBlur}
 			zoomMotionBlurTuning={appearance.zoomMotionBlurTuning}
 			cursorMotionBlur={appearance.cursorMotionBlur}

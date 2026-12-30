@@ -7,6 +7,7 @@ import { type CursorFollowCameraState, createCursorFollowCameraState } from "./c
 import { getFrameMotionSample } from "./frameMotionSample";
 import { createCameraSampler, MOTION_STEP_MS } from "./mediaMotion";
 import type { PlaybackProps } from "./playbackProps";
+import { createPortraitPan } from "./portraitPan";
 import { createPreviewRenderLoop } from "./previewRenderLoop";
 import {
 	resolvePreviewMotionMode,
@@ -49,7 +50,6 @@ export type usePlaybackTickerInput = Pick<
 	| "shouldSnapPausedFrameRef"
 	| "shouldRegenerateFrameRef"
 	| "zoomClassicModeRef"
-	| "portraitMouseFollowRef"
 	| "videoRef"
 	| "cursorFollowCameraNeedsResetRef"
 	| "cursorFollowCameraRef"
@@ -101,7 +101,6 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
-		portraitMouseFollowRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,
@@ -186,6 +185,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		};
 
 		const sampleCamera = createCameraSampler();
+		const pan = createPortraitPan();
 		const ticker = () => {
 			if (suspendRenderingRef.current) {
 				return;
@@ -244,14 +244,24 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const clips = clipRegionsRef.current;
 			// A cut or a rate change needs separate source and timeline clocks.
 			const direct = !requiresClipTimelineRendering(clips);
-			// Portrait follow always uses the fixed-step sampler, edited
-			// timelines included: it maps grid steps through the clips, so
-			// seek/frozen framing keeps the same camera history as playback.
+			const mask = baseMaskRef.current;
+			if (mask.portraitSource)
+				pan(
+					mask,
+					videoSprite,
+					{
+						cursorTelemetry: cursorTelemetryRef.current,
+						clipRegions: clips,
+						zoomRegions: zoomRegionsRef.current,
+						zoomSmoothness: zoomSmoothnessRef.current,
+					},
+					contentTimeMs,
+				);
 			const fixedCamera =
-				portraitMouseFollowRef.current ||
-				(direct &&
-					!zoomClassicModeRef.current &&
-					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
+				!mask.portraitSource &&
+				direct &&
+				!zoomClassicModeRef.current &&
+				zoomRegionsRef.current.some((region) => region.mode !== "manual");
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -260,12 +270,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				connectedZoomGapMs: connectedZoomGapMsRef.current,
 				connectedZoomDurationMs: connectedZoomDurationMsRef.current,
 				zoomClassicMode: zoomClassicModeRef.current,
-				portraitMouseFollow: portraitMouseFollowRef.current,
 				cursorTelemetry: cursorTelemetryRef.current,
-				clipRegions: portraitMouseFollowRef.current ? clips : undefined,
 				sourceCrop: baseMaskRef.current.sourceCrop,
-				stageSize: stageSizeRef.current,
-				baseMask: baseMaskRef.current,
 			};
 			const pose = fixedCamera
 				? sampleCamera(
@@ -360,15 +366,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 					springX: springXRef.current,
 					springY: springYRef.current,
 					deltaMs,
-					// Classic playback snaps zoom regions, but portrait follow
-					// eases; paused/seek compositions still snap to the exact frame.
-					snap:
-						motionMode === "snap" &&
-						!(
-							portraitMouseFollowRef.current &&
-							isPlayingRef.current &&
-							!sampleFrozenFrame
-						),
+					snap: motionMode === "snap",
 					zoomSmoothness: zoomSmoothnessRef.current,
 					tuning: {
 						stiffnessMultiplier: cameraSpringStiffnessMultiplierRef.current,
@@ -469,7 +467,6 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		zoomClassicModeRef,
-		portraitMouseFollowRef,
 		videoRef,
 		cursorFollowCameraNeedsResetRef,
 		cursorFollowCameraRef,

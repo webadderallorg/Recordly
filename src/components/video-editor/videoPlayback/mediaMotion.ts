@@ -1,16 +1,8 @@
-import {
-	type ClipRegion,
-	type CursorTelemetryPoint,
-	DEFAULT_CONNECTED_ZOOM_GAP_MS,
-	findClipAtTimelineTime,
-	getClipSourceEndMs,
-	getClipSourceStartMs,
-	mapTimelineTimeToSourceTime,
-} from "../types";
+import { DEFAULT_CONNECTED_ZOOM_GAP_MS } from "../types";
 import { computeCameraTransform } from "./cameraTransform";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { createSpringState } from "./motionSmoothing";
-import { resolveSceneZoomTarget, type SceneZoomTarget } from "./sceneMotion";
+import { resolveSceneZoomTarget } from "./sceneMotion";
 import { getConnectedRegionPairs, getConnectedZoomEndMs } from "./zoomRegionUtils";
 
 export const MOTION_STEP_MS = 1000 / 60;
@@ -99,35 +91,7 @@ type Options = Omit<
 	cameraSpringStiffnessMultiplier?: number;
 	cameraSpringDampingMultiplier?: number;
 	cameraSpringMassMultiplier?: number;
-	/**
-	 * Edited timeline: grid steps are timeline times; the cursor is read at
-	 * the mapped source time, so removed footage never steers the camera
-	 * and speed changes keep the same history in preview and export. Steps
-	 * falling in a gap between clips preserve the previous portrait target
-	 * instead of reading boundary telemetry from removed footage.
-	 */
-	clipRegions?: ClipRegion[];
-	/** Explicit timeline→source mapping (random-access previews). */
-	cursorTimeMsForTimelineMs?: (timelineMs: number) => number;
 };
-
-// Keep both interpolation endpoints inside the retained source interval.
-// A clip can start or end between samples, or contain no samples at all.
-function retainedCursorRange(clip: ClipRegion, samples: CursorTelemetryPoint[]) {
-	const lowerBound = (timeMs: number) => {
-		let low = 0;
-		let high = samples.length;
-		while (low < high) {
-			const mid = (low + high) >>> 1;
-			if (samples[mid].timeMs < timeMs) low = mid + 1;
-			else high = mid;
-		}
-		return low;
-	};
-	const first = lowerBound(getClipSourceStartMs(clip));
-	const end = lowerBound(getClipSourceEndMs(clip));
-	return first < end ? { first: samples[first].timeMs, last: samples[end - 1].timeMs } : null;
-}
 
 export function createCameraSampler() {
 	let last: unknown[] = [];
@@ -138,55 +102,8 @@ export function createCameraSampler() {
 			const springScale = createSpringState(1),
 				springX = createSpringState(0),
 				springY = createSpringState(0);
-			const followClips =
-				options.portraitMouseFollow && options.clipRegions?.length
-					? options.clipRegions
-					: undefined;
-			let lastTarget: SceneZoomTarget | undefined;
-			let previousClip: ClipRegion | null = null;
-			let retained: ReturnType<typeof retainedCursorRange> = null;
-			const step = (timeMs: number) => {
-				const activeClip = followClips ? findClipAtTimelineTime(timeMs, followClips) : null;
-				if (activeClip !== previousClip) {
-					previousClip = activeClip;
-					retained =
-						activeClip && options.cursorTelemetry
-							? retainedCursorRange(activeClip, options.cursorTelemetry)
-							: null;
-				}
-				let target: SceneZoomTarget;
-				// Hold the last target across gaps and clips with no retained samples.
-				// Before the first such target, use the centered full-bleed crop.
-				if (followClips && !retained) {
-					target =
-						lastTarget ??
-						resolveSceneZoomTarget({
-							...options,
-							timeMs,
-							cursorTimeMs: timeMs,
-							cursorTelemetry: undefined,
-							cursorFollowCamera,
-						});
-				} else {
-					let cursorTimeMs = options.cursorTimeMsForTimelineMs
-						? options.cursorTimeMsForTimelineMs(timeMs)
-						: followClips
-							? mapTimelineTimeToSourceTime(timeMs, followClips)
-							: timeMs;
-					if (retained) {
-						cursorTimeMs = Math.max(
-							retained.first,
-							Math.min(cursorTimeMs, retained.last),
-						);
-					}
-					target = resolveSceneZoomTarget({
-						...options,
-						timeMs,
-						cursorTimeMs,
-						cursorFollowCamera,
-					});
-				}
-				lastTarget = target;
+			return (timeMs) => {
+				const target = resolveSceneZoomTarget({ ...options, timeMs, cursorFollowCamera });
 				const transform = computeCameraTransform({
 					...options,
 					target,
@@ -194,8 +111,7 @@ export function createCameraSampler() {
 					springX,
 					springY,
 					deltaMs: MOTION_STEP_MS,
-					// Classic mode snaps zoom regions; portrait follow always eases.
-					snap: options.zoomClassicMode && !options.portraitMouseFollow,
+					snap: options.zoomClassicMode,
 					tuning: {
 						stiffnessMultiplier: options.cameraSpringStiffnessMultiplier,
 						dampingMultiplier: options.cameraSpringDampingMultiplier,
@@ -204,49 +120,6 @@ export function createCameraSampler() {
 				});
 				return { target, transform };
 			};
-			// Portrait follow replays the whole timeline after a seek;
-			// checkpoints keep that history-correct without the O(prefix)
-			// stall. Other modes keep their existing fresh-start replay
-			// (connected-zoom state lives outside this snapshot).
-			if (!options.portraitMouseFollow) return step;
-			return Object.assign(step, {
-				snapshot: () => ({
-					camera: {
-						...cursorFollowCamera,
-						sourceCrop: cursorFollowCamera.sourceCrop
-							? { ...cursorFollowCamera.sourceCrop }
-							: undefined,
-					},
-					springScale: { ...springScale },
-					springX: { ...springX },
-					springY: { ...springY },
-					lastTarget: lastTarget
-						? { ...lastTarget, focus: { ...lastTarget.focus } }
-						: undefined,
-				}),
-				restore: (snapshot: unknown) => {
-					const state = snapshot as ReturnType<
-						NonNullable<MotionStep<unknown>["snapshot"]>
-					> & {
-						camera: typeof cursorFollowCamera;
-						springScale: typeof springScale;
-						springX: typeof springX;
-						springY: typeof springY;
-						lastTarget: SceneZoomTarget | undefined;
-					};
-					Object.assign(cursorFollowCamera, state.camera, {
-						sourceCrop: state.camera.sourceCrop
-							? { ...state.camera.sourceCrop }
-							: undefined,
-					});
-					Object.assign(springScale, state.springScale);
-					Object.assign(springX, state.springX);
-					Object.assign(springY, state.springY);
-					lastTarget = state.lastTarget
-						? { ...state.lastTarget, focus: { ...state.lastTarget.focus } }
-						: undefined;
-				},
-			});
 		});
 	}
 	return (options: Options, timeMs: number) => {
@@ -260,13 +133,10 @@ export function createCameraSampler() {
 			options.connectedZoomGapMs,
 			options.connectedZoomDurationMs,
 			options.zoomClassicMode,
-			options.portraitMouseFollow,
 			options.zoomSmoothness,
 			options.cameraSpringStiffnessMultiplier,
 			options.cameraSpringDampingMultiplier,
 			options.cameraSpringMassMultiplier,
-			options.clipRegions,
-			options.cursorTimeMsForTimelineMs,
 			stageSize.width,
 			stageSize.height,
 			baseMask.x,
@@ -283,10 +153,6 @@ export function createCameraSampler() {
 			clock = buildClock(options);
 		}
 		const start = (t: number) => {
-			// Portrait follow has camera memory for the whole timeline (the
-			// safe-zone focus depends on where the cursor has been), so a seek
-			// must replay from the start to match continuous playback/export.
-			if (options.portraitMouseFollow) return 0;
 			// Replay only the current chain of connected zooms after a seek.
 			let from = t;
 			if (options.connectZooms) {

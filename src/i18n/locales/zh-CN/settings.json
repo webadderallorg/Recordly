@@ -315,8 +315,6 @@
 		}
 	},
 	"crop": {
-		"portraitMouseFollow": "竖屏视频跟随光标",
-		"portraitMouseFollowHint": "在竖屏模式下，裁剪区域会跟随光标移动，并忽略缩放区域。",
 		"title": "裁剪视频",
 		"instruction": "拖动各边以调整裁剪区域",
 		"top": "上",

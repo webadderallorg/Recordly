@@ -333,8 +333,6 @@
 		}
 	},
 	"crop": {
-		"portraitMouseFollow": "縦長の動画でカーソルを追跡",
-		"portraitMouseFollowHint": "縦長の動画では、切り抜き範囲がカーソルに追従し、ズーム領域は適用されません。",
 		"title": "動画を切り抜き",
 		"instruction": "各辺をドラッグして切り抜く範囲を調整してください",
 		"top": "上",

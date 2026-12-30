@@ -333,8 +333,6 @@
 		"editSaved": "Altyazı güncellendi"
 	},
 	"crop": {
-		"portraitMouseFollow": "Dikey videolarda imleci takip et",
-		"portraitMouseFollowHint": "Dikey biçimde kırpma alanı imleci takip eder ve yakınlaştırma bölgeleri yok sayılır.",
 		"title": "Videoyu Kırp",
 		"instruction": "Kırpma alanını ayarlamak için her bir kenarı sürükleyin",
 		"top": "Üst",

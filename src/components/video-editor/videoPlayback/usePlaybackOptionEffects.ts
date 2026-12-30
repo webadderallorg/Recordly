@@ -57,8 +57,6 @@ export type usePlaybackOptionEffectsInput = Pick<
 	| "zoomMotionBlurTuning"
 	| "zoomClassicModeRef"
 	| "zoomClassicMode"
-	| "portraitMouseFollowRef"
-	| "portraitMouseFollow"
 	| "cursorMotionBlurRef"
 	| "cursorMotionBlur"
 	| "cursorClickEffectRef"
@@ -137,8 +135,6 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		zoomMotionBlurTuning,
 		zoomClassicModeRef,
 		zoomClassicMode,
-		portraitMouseFollowRef,
-		portraitMouseFollow,
 		cursorMotionBlurRef,
 		cursorMotionBlur,
 		cursorClickEffectRef,
@@ -318,11 +314,6 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		zoomClassicModeRef.current = zoomClassicMode;
 		requestPausedFrameRefresh();
 	}, [zoomClassicMode, requestPausedFrameRefresh, zoomClassicModeRef]);
-
-	useEffect(() => {
-		portraitMouseFollowRef.current = portraitMouseFollow;
-		requestPausedFrameRefresh();
-	}, [portraitMouseFollow, requestPausedFrameRefresh, portraitMouseFollowRef]);
 
 	useEffect(() => {
 		cursorMotionBlurRef.current = cursorMotionBlur;

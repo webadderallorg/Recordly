@@ -74,6 +74,7 @@ export function usePreviewSceneState() {
 		height: number;
 		renderWidth?: number;
 		renderHeight?: number;
+		portraitSource?: import("../types").CropRegion;
 		sourceCrop?: {
 			x: number;
 			y: number;
