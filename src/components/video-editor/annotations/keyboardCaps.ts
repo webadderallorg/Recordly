@@ -73,7 +73,7 @@ export function drawKeyboard(
 	});
 	const groupWidth = caps.reduce((w, cap) => w + cap.width + gap, gap);
 	const scale = Math.min(width / groupWidth, height / groupHeight);
-	ctx.translate(x, y + height - groupHeight * scale);
+	ctx.translate(x + (width - groupWidth * scale) / 2, y + (height - groupHeight * scale) / 2);
 	ctx.scale(scale, scale);
 	const gradient = (top: string, bottom: string, length = faceHeight) => {
 		const g = ctx.createLinearGradient(0, 0, 0, length);

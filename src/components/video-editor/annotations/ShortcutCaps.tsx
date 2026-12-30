@@ -44,8 +44,8 @@ export async function drawShortcut(
 		const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
 		ctx.drawImage(
 			image,
-			x,
-			y + height - image.naturalHeight * scale,
+			x + (width - image.naturalWidth * scale) / 2,
+			y + (height - image.naturalHeight * scale) / 2,
 			image.naturalWidth * scale,
 			image.naturalHeight * scale,
 		);
@@ -63,7 +63,7 @@ export async function drawShortcut(
 	const widths = keys.map((key) => Math.max(h, ctx.measureText(key).width + 2 * pad.x));
 	const total = widths.reduce((a, b) => a + b, 0) + gap * (keys.length - 1);
 	const scale = Math.min(width / total, height / h);
-	ctx.translate(x, y + height - h * scale);
+	ctx.translate(x + (width - total * scale) / 2, y + (height - h * scale) / 2);
 	ctx.scale(scale, scale);
 	for (const [i, key] of keys.entries()) {
 		const w = widths[i];

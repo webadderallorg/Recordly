@@ -1,4 +1,5 @@
 import { Sprite, Texture } from "pixi.js";
+import { shortcutScale } from "@/components/video-editor/annotations/geometry";
 import {
 	activeMask,
 	annotationPose,
@@ -142,7 +143,9 @@ export class FrameAnnotations {
 
 		const annotations = [...(this.context.config.annotationRegions ?? [])].sort(byLayer);
 		for (const annotation of annotations) {
-			const bounds = this.context.geometry.layoutCache?.maskRect ?? {
+			const bounds = (annotation.type === "shortcut"
+				? undefined
+				: this.context.geometry.layoutCache?.maskRect) ?? {
 				x: 0,
 				y: 0,
 				width: this.context.config.width,
@@ -186,6 +189,24 @@ export class FrameAnnotations {
 			sprite.visible = isAnnotationActiveAtTime(annotation, currentTimeMs);
 			if (!sprite.visible || !mask) continue;
 			const pose = annotationPose(annotation, frame);
+			if (annotation.type === "shortcut") {
+				// The parent Pixi container already applies the camera transform.
+				const { width, height } = this.context.config;
+				const rect = annotationRect(annotation, { x: 0, y: 0, width, height }, pose);
+				const camera = this.context.motion.animationState;
+				const zoom = camera.appliedScale || 1;
+				const px = rect.width / 2,
+					py = rect.height / 2;
+				sprite.pivot.set(px, py);
+				sprite.position.set(
+					(rect.x + px - camera.x) / zoom,
+					(rect.y + py - camera.y) / zoom,
+				);
+				sprite.scale.set((shortcutScale(zoom) * (pose?.scale ?? 1)) / zoom);
+				sprite.alpha = pose?.opacity ?? 1;
+				sprite.angle = pose?.rotation ?? 0;
+				continue;
+			}
 			if (!pose) continue;
 			sprite.alpha = pose.opacity;
 			sprite.angle = pose.rotation;

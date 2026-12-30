@@ -173,7 +173,7 @@ export function BluetoothKeys({ labels }: { labels: string[] }) {
 			width={width}
 			height={200}
 			viewBox={`0 0 ${width} 200`}
-			preserveAspectRatio="xMinYMax meet"
+			preserveAspectRatio="xMidYMid meet"
 		>
 			{labels.map((label, i) => (
 				<foreignObject

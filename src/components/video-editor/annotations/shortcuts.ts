@@ -6,7 +6,7 @@ import {
 	getClipSourceStartMs,
 } from "../types";
 
-export const shortcutBounds = { position: { x: 2, y: 88 }, size: { width: 26, height: 9 } };
+export const shortcutBounds = { position: { x: 26, y: 68 }, size: { width: 48, height: 20 } };
 const symbols: Record<string, string> = {
 	capslock: "⇪",
 	"caps lock": "⇪",

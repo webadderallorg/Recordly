@@ -9,6 +9,7 @@ import {
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_FIGURE_DATA,
 } from "../types";
+import { shortcutBounds } from "./shortcuts";
 import { advanceMaskClock, readMaskGroup, readMaskTrack } from "./tracking";
 
 type Input = Partial<AnnotationRegion> & Pick<AnnotationRegion, "id">;
@@ -32,6 +33,10 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		input.type === "blur"
 			? input.type
 			: "text";
+	const defaults =
+		type === "shortcut"
+			? shortcutBounds
+			: { position: DEFAULT_ANNOTATION_POSITION, size: DEFAULT_ANNOTATION_SIZE };
 	const start = Math.round(finite(input.startMs, 0));
 	const end = Math.round(finite(input.endMs, start + 1000));
 	const startMs = Math.max(0, Math.min(start, end));
@@ -72,12 +77,12 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		...(type !== "text" && text !== undefined ? { textContent: text } : {}),
 		...(type !== "image" && image !== undefined ? { imageContent: image } : {}),
 		position: {
-			x: finite(input.position?.x, DEFAULT_ANNOTATION_POSITION.x),
-			y: finite(input.position?.y, DEFAULT_ANNOTATION_POSITION.y),
+			x: finite(input.position?.x, defaults.position.x),
+			y: finite(input.position?.y, defaults.position.y),
 		},
 		size: {
-			width: dimension(input.size?.width, DEFAULT_ANNOTATION_SIZE.width),
-			height: dimension(input.size?.height, DEFAULT_ANNOTATION_SIZE.height),
+			width: dimension(input.size?.width, defaults.size.width),
+			height: dimension(input.size?.height, defaults.size.height),
 		},
 		style,
 		trackIndex: track(input.trackIndex),
