@@ -1669,6 +1669,47 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if let activeStream { try await activeStream.updateContentFilter(filter) }
 	}
 
+	/// A restore animation can end before the hold expires. Request fresh pixels
+	/// after the animation instead of trusting the last (possibly hidden) sample.
+	private func refreshRestoredWindow(_ id: UInt32) async {
+		let request = await onCaptureQueue { () -> (SCContentFilter, SCStreamConfiguration, CMTime)? in
+			guard self.isRecording, !self.isFinalizing, !self.isPaused, self.isTrackedWindowHidden,
+				  self.recoveryTask == nil, let filter = self.captureFilter,
+				  let config = self.captureConfiguration, Self.isWindowOnScreen(id) else { return nil }
+			let now = CMClockGetTime(CMClockGetHostTimeClock())
+			if !self.trackedWindowReturnTime.isValid {
+				self.trackedWindowReturnTime = now
+				self.trackedWindowShownTime = now
+				return nil
+			}
+			// Allow the same two-second settling window as the live frame path.
+			guard CMTimeGetSeconds(now - self.trackedWindowReturnTime) >= 2 else { return nil }
+			let snapshot = SCStreamConfiguration()
+			snapshot.width = config.width
+			snapshot.height = config.height
+			snapshot.pixelFormat = config.pixelFormat
+			snapshot.colorSpaceName = config.colorSpaceName
+			snapshot.showsCursor = false
+			return (filter, snapshot, self.trackedWindowReturnTime)
+		}
+		guard let (filter, snapshot, returnedAt) = request,
+			  let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: snapshot),
+			  !Task.isCancelled else { return }
+		await onCaptureQueue {
+			guard self.isRecording, !self.isFinalizing, !self.isPaused, self.recoveryTask == nil,
+				  self.captureFilter === filter, self.isTrackedWindowHidden,
+				  self.trackedWindowReturnTime == returnedAt,
+				  !self.windowLeftScreen.withLock({ $0 }), Self.isWindowOnScreen(id),
+				  self.videoInput?.isReadyForMoreMediaData == true,
+				  let time = self.timelineTime(atHostTime: CMClockGetTime(CMClockGetHostTimeClock())),
+				  time > self.lastVideoPresentationTime else { return }
+			// Keep the normal visibility check, crop delay and hide-animation protection.
+			if self.appendCroppedVideoFrame(sample, at: time) {
+				self.lastVideoPresentationTime = time
+			}
+		}
+	}
+
 	private func startWindowValidationIfNeeded() {
 		guard let trackedWindowId else {
 			windowValidationTask?.cancel()
@@ -1758,6 +1799,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 						continuation.resume()
 					}
 				}
+				await self.refreshRestoredWindow(trackedWindowId)
 			}
 		}
 	}

@@ -153,6 +153,17 @@ describe("ScreenCaptureKitRecorder window capture", () => {
 		);
 	});
 
+	it("refreshes a restored window without waiting for another stream frame", () => {
+		const refresh = recorderSource.slice(
+			recorderSource.indexOf("private func refreshRestoredWindow"),
+			recorderSource.indexOf("private func startWindowValidationIfNeeded"),
+		);
+		expect(refresh).toMatch(
+			/trackedWindowReturnTime\) >= 2.*SCScreenshotManager.captureSampleBuffer.*captureFilter === filter.*trackedWindowReturnTime == returnedAt.*windowLeftScreen.*isWindowOnScreen.*appendCroppedVideoFrame/s,
+		);
+		expect(recorderSource).toContain("await self.refreshRestoredWindow(trackedWindowId)");
+	});
+
 	it("watches the window on its own queue while frames are not arriving", () => {
 		expect(recorderSource).toContain(
 			"DispatchSource.makeTimerSource(queue: windowVisibilityQueue)",
