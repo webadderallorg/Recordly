@@ -1,3 +1,4 @@
+import { DeviceFrameOverlay } from "@/components/video-editor/deviceFrameOverlay";
 import { Application, Container, Graphics, Rectangle } from "pixi.js";
 import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import {
@@ -150,6 +151,11 @@ export async function initialize(
 	context.cursorContainer = new Container();
 	context.app.stage.addChild(context.cameraContainer);
 	context.cameraContainer.addChild(context.videoEffectsContainer);
+	if (context.config.deviceFrame && context.config.deviceFrame !== "none") {
+		const overlay = new DeviceFrameOverlay();
+		context.cameraContainer.addChild(overlay);
+		await overlay.load(context.config.deviceFrame);
+	}
 	context.cameraContainer.addChild(context.cursorContainer);
 	context.videoEffectsContainer.addChild(context.videoContainer);
 

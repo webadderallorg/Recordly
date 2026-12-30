@@ -33,6 +33,14 @@ describe("translation lookup", () => {
 			}),
 		).toContain("demo.mov");
 	});
+	it.each(SUPPORTED_LOCALES)("formats iOS capture details in %s", (locale) => {
+		expect(
+			translateForLocale(locale, "launch.ios.observedRate", undefined, { rate: "29.9" }),
+		).toContain("29.9");
+		expect(
+			translateForLocale(locale, "launch.ios.recovery.take", undefined, { number: 42 }),
+		).toContain("42");
+	});
 	it.each([
 		[1, "1 проект"],
 		[2, "2 проекта"],

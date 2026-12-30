@@ -256,6 +256,7 @@ interface Window {
 		authStorageGetItem: (key: string, forSignIn?: boolean) => Promise<string | null>;
 		authStorageSetItem: (key: string, value: string) => Promise<void | false>;
 		authStorageRemoveItem: (key: string) => Promise<void>;
+		iosCapture: import("../src/shared/iosCaptureAPI").IOSCaptureAPI;
 		hudOverlaySetIgnoreMouse: (ignore: boolean) => void;
 		hudOverlaySetPopoverOpen: (open: boolean) => void;
 		hudOverlaySetSourceSelectionActive: (active: boolean) => void;
@@ -974,24 +975,34 @@ interface Window {
 			error?: string;
 		}>;
 		prepareCheckpointMedia: (media: {
+			captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
 			videoPath: string;
 			webcamPath?: string | null;
 			timeOffsetMs?: number;
 		}) => Promise<
 			| { success: false }
-			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+			| {
+					success: true;
+					token: string;
+					session: {
+						captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
+						hideOverlayCursorByDefault?: boolean;
+					};
+			  }
 		>;
 		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {
 				preserveProjectPath?: boolean;
+				captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
 			},
 		) => Promise<{ success: boolean; webcamPath: string | null }>;
 		setCurrentRecordingSession: (
 			session: {
+				captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
 				videoPath: string;
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
@@ -1000,9 +1011,14 @@ interface Window {
 			},
 			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
+		getRecordingCaptureMetadata: (filePath: string) => Promise<{
+			success: boolean;
+			captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
+		}>;
 		getCurrentRecordingSession: () => Promise<{
 			success: boolean;
 			session?: {
+				captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
 				videoPath: string;
 				webcamPath?: string | null;
 				timeOffsetMs?: number;

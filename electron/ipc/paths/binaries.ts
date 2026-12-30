@@ -93,6 +93,41 @@ export function getNativeCaptureHelperBinaryPath(): string {
 	return path.join(app.getPath("userData"), "native-tools", "recordly-screencapturekit-helper");
 }
 
+export function getIOSDeviceCaptureHelperBinaryPath(): string {
+	return getPrebundledNativeHelperPath("recordly-ios-device-helper");
+}
+
+let iosHelperBuild: Promise<void> | undefined;
+
+export async function ensureIOSDeviceCaptureHelperBinary(): Promise<string> {
+	if (process.platform !== "darwin") throw new Error("UNSUPPORTED_PLATFORM");
+	const binary = getIOSDeviceCaptureHelperBinaryPath();
+	if (iosHelperBuild || !existsSync(binary)) {
+		if (app.isPackaged) throw new Error("HELPER_UNAVAILABLE");
+		const root = app.getAppPath();
+		iosHelperBuild ??= execFileAsync(
+			process.execPath,
+			[path.join(root, "scripts", "build-ios-device-helper.mjs"), "--host-only"],
+			{
+				cwd: root,
+				env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+				maxBuffer: 1024 * 1024,
+			},
+		)
+			.then(() => undefined)
+			.finally(() => {
+				iosHelperBuild = undefined;
+			});
+		await iosHelperBuild;
+	}
+	try {
+		await fs.access(binary, fsConstants.X_OK);
+	} catch {
+		throw new Error("HELPER_UNAVAILABLE");
+	}
+	return binary;
+}
+
 export function getSystemCursorHelperSourcePath(): string {
 	return resolveUnpackedAppPath("electron", "native", "SystemCursorAssets.swift");
 }

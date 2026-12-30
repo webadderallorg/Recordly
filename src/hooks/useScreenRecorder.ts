@@ -1,3 +1,4 @@
+import { isIOSDeviceSource } from "@/shared/iosCapture";
 import { useAgentCapture } from "./agentCapture";
 import { useRecorderCaptureSetup } from "./useRecorderCaptureSetup";
 import { useRecorderClock } from "./useRecorderClock";
@@ -132,4 +133,22 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		countdownDelay,
 		setCountdownDelay,
 	};
+}
+
+export async function routeRecorderStart(
+	source: unknown,
+	ios: () => Promise<void>,
+	desktop: () => Promise<void>,
+) {
+	if (
+		isIOSDeviceSource(source) ||
+		(source &&
+			typeof source === "object" &&
+			"sourceType" in source &&
+			source.sourceType === "ios-device")
+	) {
+		await ios();
+		return;
+	}
+	await desktop();
 }

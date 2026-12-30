@@ -1,16 +1,23 @@
+import { DeviceFrameOverlay } from "@/components/video-editor/deviceFrameOverlay";
 import { computeCameraTransform } from "@/components/video-editor/videoPlayback/cameraTransform";
 import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
-import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
+import { drawVideoScreenMask } from "@/components/video-editor/deviceFrame";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
 
 export function updateLayout(
 	context: Pick<
 		LegacyFrameRendererContext,
-		"app" | "videoSprite" | "maskGraphics" | "videoContainer" | "config" | "layoutCache"
+		| "app"
+		| "videoSprite"
+		| "maskGraphics"
+		| "videoContainer"
+		| "config"
+		| "layoutCache"
+		| "cameraContainer"
 	>,
 ): void {
 	if (!context.app || !context.videoSprite || !context.maskGraphics || !context.videoContainer)
@@ -31,6 +38,7 @@ export function updateLayout(
 		height,
 		padding,
 		frameInsets: null,
+		deviceFrame: context.config.deviceFrame,
 		cropRegion,
 		videoWidth,
 		videoHeight,
@@ -48,15 +56,19 @@ export function updateLayout(
 		{ width, height },
 	);
 
-	context.maskGraphics.clear();
-	drawSquircleOnGraphics(context.maskGraphics, {
+	const rect = {
 		x: layout.centerOffsetX,
 		y: layout.centerOffsetY,
 		width: layout.croppedDisplayWidth,
 		height: layout.croppedDisplayHeight,
-		radius: scaledBorderRadius,
-	});
-	context.maskGraphics.fill({ color: 0xffffff });
+	};
+	const orientation = videoWidth <= videoHeight ? "portrait" : "landscape";
+	const deviceFrame = context.config.deviceFrame;
+	drawVideoScreenMask(context.maskGraphics, deviceFrame, rect, scaledBorderRadius, orientation);
+	if (deviceFrame && deviceFrame !== "none")
+		context.cameraContainer?.children
+			.find((child): child is DeviceFrameOverlay => child instanceof DeviceFrameOverlay)
+			?.layout(deviceFrame, rect, orientation);
 
 	// Cache layout info
 	context.layoutCache = {

@@ -101,6 +101,7 @@ export function HudPopover({
 	trigger,
 	children,
 	align = "center",
+	sideOffset = 8,
 	label,
 	tooltip,
 	description,
@@ -110,6 +111,7 @@ export function HudPopover({
 	trigger: ReactElement;
 	children: ReactNode;
 	align?: "start" | "center" | "end";
+	sideOffset?: number;
 	label?: string;
 	tooltip?: string;
 	description?: string;
@@ -145,7 +147,7 @@ export function HudPopover({
 				unstyled
 				side="top"
 				align={align}
-				sideOffset={8}
+				sideOffset={sideOffset}
 				avoidCollisions
 				collisionPadding={10}
 				usePortal={false}

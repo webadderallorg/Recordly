@@ -55,6 +55,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	videoPadding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	deviceFrame?: import("@/components/video-editor/deviceFrame").DeviceFrame;
 	webcamUrl?: string | null;
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
@@ -158,6 +159,7 @@ export function buildGifFrameRendererConfig(
 		padding: config.padding,
 		cropRegion: config.cropRegion,
 		webcam: config.webcam,
+		deviceFrame: config.deviceFrame,
 		webcamUrl: config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,

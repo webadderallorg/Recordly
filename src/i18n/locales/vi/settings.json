@@ -667,5 +667,21 @@
 	},
 	"annotation": {
 		"delete": "Xóa chú thích"
+	},
+	"deviceFrame": {
+		"loadError": "Không thể tải khung iPhone. Chọn Không có hoặc thử lại.",
+		"title": "Khung thiết bị",
+		"none": {
+			"name": "Không có",
+			"label": "Không dùng khung thiết bị"
+		},
+		"iphone-black": {
+			"name": "Đen",
+			"label": "Khung iPhone màu đen"
+		},
+		"iphone-silver": {
+			"name": "Trắng",
+			"label": "Khung iPhone màu trắng"
+		}
 	}
 }

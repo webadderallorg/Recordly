@@ -243,6 +243,22 @@
 		"webcamFrameSoftBlur": "Sfocatura morbida",
 		"webcamFrameHide": "Nascondi"
 	},
+	"deviceFrame": {
+		"loadError": "Impossibile caricare la cornice dell’iPhone. Scegli «Nessuna» o riprova.",
+		"title": "Cornice del dispositivo",
+		"none": {
+			"name": "Nessuna",
+			"label": "Nessuna cornice del dispositivo"
+		},
+		"iphone-black": {
+			"name": "Nero",
+			"label": "Cornice dell’iPhone nera"
+		},
+		"iphone-silver": {
+			"name": "Bianco",
+			"label": "Cornice dell’iPhone bianca"
+		}
+	},
 	"sections": {
 		"scene": "Scena",
 		"captions": "Sottotitoli",

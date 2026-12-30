@@ -196,6 +196,8 @@ export function useProjectSaveActions({
 									currentSourcePath,
 									currentPersistedEditorState,
 									lastSavedSnapshot?.projectId ?? null,
+									undefined,
+									project.captureMetadata,
 								);
 					const fileNameBase =
 						currentSourcePath
@@ -270,6 +272,7 @@ export function useProjectSaveActions({
 								projectData.editor,
 								result.projectId ?? projectData.projectId ?? null,
 								projectData.history,
+								projectData.captureMetadata,
 							),
 						),
 					);
@@ -304,6 +307,7 @@ export function useProjectSaveActions({
 			currentProjectSnapshot,
 			currentPersistedEditorState,
 			lastSavedSnapshot,
+			project.captureMetadata,
 			setCurrentProjectPath,
 			setLastSavedSnapshot,
 			openProjectSaveDialog,
@@ -380,6 +384,8 @@ export function useProjectSaveActions({
 									currentSourcePath,
 									currentPersistedEditorState,
 									lastSavedSnapshot?.projectId ?? null,
+									undefined,
+									project.captureMetadata,
 								);
 					const previousPath = activePathRef.current;
 					const thumbnail = await captureProjectThumbnail();
@@ -447,6 +453,7 @@ export function useProjectSaveActions({
 								projectData.editor,
 								result.projectId ?? projectData.projectId ?? null,
 								projectData.history,
+								projectData.captureMetadata,
 							),
 						),
 					);
@@ -465,6 +472,7 @@ export function useProjectSaveActions({
 			currentProjectSnapshot,
 			currentPersistedEditorState,
 			lastSavedSnapshot,
+			project.captureMetadata,
 			setCurrentProjectPath,
 			setLastSavedSnapshot,
 			captureProjectThumbnail,

@@ -359,3 +359,23 @@
 	background-color: var(--surface);
 	color: var(--foreground);
 }
+
+.devicePrompt {
+	position: absolute;
+	bottom: calc(100% + 19px);
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: max-content;
+	max-width: min(100%, calc(100vw - 32px));
+	padding: 7px 8px 7px 14px;
+	background: var(--launch-bar-bg);
+	border: 1px solid var(--separator);
+	border-radius: var(--radius-xl);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
+	cursor: default;
+	pointer-events: auto;
+	-webkit-app-region: no-drag;
+}

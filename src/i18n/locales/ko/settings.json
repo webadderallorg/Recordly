@@ -243,6 +243,22 @@
 		"webcamFrameSoftBlur": "부드러운 흐림",
 		"webcamFrameHide": "숨기기"
 	},
+	"deviceFrame": {
+		"loadError": "iPhone 프레임을 불러오지 못했습니다. ‘없음’을 선택하거나 다시 시도하세요.",
+		"title": "기기 프레임",
+		"none": {
+			"name": "없음",
+			"label": "기기 프레임 없음"
+		},
+		"iphone-black": {
+			"name": "블랙",
+			"label": "검은색 iPhone 프레임"
+		},
+		"iphone-silver": {
+			"name": "화이트",
+			"label": "흰색 iPhone 프레임"
+		}
+	},
 	"sections": {
 		"scene": "장면",
 		"captions": "자막",

@@ -81,3 +81,37 @@ describe("Windows native helper path resolution", () => {
 		expect(getWindowsCaptureExePath()).toBe(buildOutputPath);
 	});
 });
+
+it.runIf(process.platform === "darwin")(
+	"shares one development helper build rooted at the app",
+	async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "ios-build-"));
+		vi.resetModules();
+		vi.doMock("electron", () => ({ app: { isPackaged: false, getAppPath: () => root } }));
+		try {
+			const { getIOSDeviceCaptureHelperBinaryPath, ensureIOSDeviceCaptureHelperBinary } =
+				await import("./binaries");
+			const binary = getIOSDeviceCaptureHelperBinaryPath();
+			await fs.mkdir(path.dirname(binary), { recursive: true });
+			await fs.mkdir(path.join(root, "scripts"));
+			await fs.writeFile(
+				path.join(root, "scripts", "build-ios-device-helper.mjs"),
+				`
+			import fs from "node:fs";
+			if (fs.realpathSync(".") !== fs.realpathSync(${JSON.stringify(root)})) process.exit(1);
+			fs.writeFileSync(${JSON.stringify(binary)}, "fixture", { mode: 0o700, flag: "wx" });
+		`,
+			);
+			expect(
+				await Promise.all([
+					ensureIOSDeviceCaptureHelperBinary(),
+					ensureIOSDeviceCaptureHelperBinary(),
+				]),
+			).toEqual([binary, binary]);
+		} finally {
+			vi.doUnmock("electron");
+			vi.resetModules();
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	},
+);

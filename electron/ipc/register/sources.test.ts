@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 	getHudOverlayWindow: vi.fn(),
 	fromWebContents: vi.fn(),
 }));
+vi.mock("./iosCapture", () => ({ getIOSCaptureController: () => undefined }));
 vi.mock("electron", () => ({
 	shell: { showItemInFolder: mocks.reveal },
 	dialog: { showErrorBox: mocks.showError },

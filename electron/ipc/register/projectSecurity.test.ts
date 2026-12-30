@@ -44,6 +44,7 @@ vi.mock("../project/session", () => ({
 	persistRecordingSessionManifest: mocks.persistSession,
 }));
 
+import { iosCaptureMetadata } from "../../../src/shared/__fixtures__/iosCaptureMetadata";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { registerProjectHandlers } from "./project";
 
@@ -180,11 +181,30 @@ it("keeps abandoned restores inert and accepts a prepared session only in its or
 	await open(trusted, "/newer.mp4");
 	expect(commit(first.token)).toBe(false);
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
-	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	const second = await prepare(trusted, {
+		videoPath: "/approved/video.mp4",
+		captureMetadata: iosCaptureMetadata,
+	});
 	expect(commit(second.token)).toBe(true);
-	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(await session(trusted)).toMatchObject({
+		session: { videoPath: "/approved/video.mp4", captureMetadata: iosCaptureMetadata },
+	});
 	expect(commit(second.token)).toBe(false);
 	expect(mocks.persistSession).not.toHaveBeenCalled();
+});
+
+it("prefers validated checkpoint metadata over a stale sidecar and rejects malformed overrides", async () => {
+	const videoPath = "/approved/video.mp4";
+	const sidecar = { ...iosCaptureMetadata, deviceAudioRecorded: true };
+	mocks.resolveSession.mockResolvedValue({ videoPath, captureMetadata: sidecar });
+	const prepare = handlers.get("prepare-checkpoint-media")!;
+	const valid = await prepare(trusted, { videoPath, captureMetadata: iosCaptureMetadata });
+	expect(valid.session.captureMetadata).toEqual(iosCaptureMetadata);
+	const malformed = await prepare(trusted, {
+		videoPath,
+		captureMetadata: { ...iosCaptureMetadata, extra: "unsupported" },
+	});
+	expect(malformed.session.captureMetadata).toEqual(sidecar);
 });
 
 it("preserves external media approvals and binds the reveal to the blocked owner", async () => {
@@ -261,4 +281,50 @@ it("does not restore a removed webcam after delayed approval", async () => {
 	expect(mocks.persistSession).toHaveBeenLastCalledWith(
 		expect.objectContaining({ videoPath, webcamPath: null }),
 	);
+});
+
+it("opens identical device metadata on read-only media but persists changed metadata", async () => {
+	const videoPath = "/approved/phone.mov";
+	const open = handlers.get("set-current-video-path")!;
+	const { format, ...rest } = iosCaptureMetadata;
+	mocks.resolveSession.mockResolvedValue({ videoPath, captureMetadata: { format, ...rest } });
+	mocks.persistSession.mockRejectedValue(new Error("EROFS"));
+	await expect(
+		open(trusted, videoPath, { captureMetadata: iosCaptureMetadata }),
+	).resolves.toMatchObject({ success: true });
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+	const changed = { ...iosCaptureMetadata, narrationRecorded: true };
+	await expect(open(trusted, videoPath, { captureMetadata: changed })).rejects.toThrow("EROFS");
+	expect(mocks.persistSession).toHaveBeenCalledWith(
+		expect.objectContaining({ captureMetadata: changed }),
+	);
+});
+
+it("limits device metadata lookup to approved media", async () => {
+	const read = handlers.get("get-recording-capture-metadata")!;
+	mocks.resolve.mockResolvedValueOnce(null);
+	expect(await read(trusted, "/not-approved.mov")).toEqual({ success: false });
+	expect(mocks.resolveSession).not.toHaveBeenCalled();
+	mocks.resolveSession.mockResolvedValue({ captureMetadata: iosCaptureMetadata });
+	expect(await read(trusted, "/approved/alias.mov")).toEqual({
+		success: true,
+		captureMetadata: iosCaptureMetadata,
+	});
+	expect(mocks.resolveSession).toHaveBeenCalledWith("/approved/video.mp4");
+});
+
+it("retains capture metadata across webcam updates only on the same recording", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	const videoPath = "/approved/phone.mov";
+	await update(trusted, { videoPath, captureMetadata: iosCaptureMetadata });
+	await update(trusted, {
+		videoPath,
+		webcamPath: "/approved/camera.mov",
+		captureMetadata: { invalid: true },
+	});
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ captureMetadata: iosCaptureMetadata }),
+	);
+	await update(trusted, { videoPath: "/desktop.mp4" });
+	expect(mocks.persistSession.mock.lastCall?.[0].captureMetadata).toBeUndefined();
 });

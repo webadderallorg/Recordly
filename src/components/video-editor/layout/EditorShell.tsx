@@ -1,3 +1,4 @@
+import { IOSRecordingNotice } from "./IOSRecordingNotice";
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorAnnouncementBanner } from "@/components/announcements/EditorAnnouncementBanner";
 import { OnboardingController } from "@/components/auth/OnboardingController";
@@ -550,6 +551,7 @@ export function EditorShell(props: Props) {
 						revealExportedFile={dialogActions.revealExportedFile}
 					/>
 					<EditorAnnouncementBanner />
+					<IOSRecordingNotice metadata={project.captureMetadata} />
 					<div
 						className="relative flex min-h-0 flex-1 flex-col"
 						onPointerDownCapture={(event) => {

@@ -1,4 +1,5 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
+import { applyFreshDeviceDefaults, matchingRecordingSession } from "./recordingCapture";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
@@ -116,6 +117,7 @@ export function useInitialEditorSource({
 					}
 					const sourceUrl = await resolveVideoUrl(sourcePath);
 					project.setVideoSourcePath(sourcePath);
+					project.setCaptureMetadata(undefined);
 					project.setVideoPath(sourceUrl);
 					project.setCurrentProjectPath(null);
 					project.setLastSavedSnapshot(null);
@@ -156,6 +158,7 @@ export function useInitialEditorSource({
 					}
 					const sourceUrl = await resolveVideoUrl(sourcePath);
 					project.setVideoSourcePath(sourcePath);
+					project.setCaptureMetadata(undefined);
 					project.setVideoPath(sourceUrl);
 					project.setCurrentProjectPath(null);
 					project.setLastSavedSnapshot(null);
@@ -224,6 +227,7 @@ export function useInitialEditorSource({
 					const sourcePath = fromFileUrl(sessionResult.session.videoPath);
 					const sourceUrl = await resolveVideoUrl(sourcePath);
 					project.setVideoSourcePath(sourcePath);
+					project.setCaptureMetadata(undefined);
 					project.setVideoPath(sourceUrl);
 					project.setCurrentProjectPath(null);
 					project.setLastSavedSnapshot(null);
@@ -236,6 +240,12 @@ export function useInitialEditorSource({
 						restoringPreferencesRef.current = true;
 						appearance.setBorderRadius(preferences.windowBorderRadius);
 					}
+					applyFreshDeviceDefaults(sessionResult.session.captureMetadata, {
+						project,
+						appearance,
+						timeline,
+						restoringPreferencesRef,
+					});
 					appearance.setWebcam((previous) => ({
 						...previous,
 						hideAfterMs: undefined,
@@ -270,12 +280,22 @@ export function useInitialEditorSource({
 					return;
 				}
 				const sourcePath = fromFileUrl(currentVideo.path);
+				const importedSession = importedMediaPath
+					? await matchingRecordingSession(sourcePath)
+					: null;
 				project.setVideoSourcePath(sourcePath);
+				project.setCaptureMetadata(undefined);
 				project.setVideoPath(await resolveVideoUrl(sourcePath));
 				project.setCurrentProjectPath(null);
 				project.setLastSavedSnapshot(null);
 				resetSourceScopedEditorState();
-				applySessionPresentation(null);
+				applyFreshDeviceDefaults(importedSession?.captureMetadata, {
+					project,
+					appearance,
+					timeline,
+					restoringPreferencesRef,
+				});
+				applySessionPresentation(importedSession?.captureMetadata ? importedSession : null);
 				appearance.setWebcam((previous) => ({
 					...previous,
 					hideAfterMs: undefined,

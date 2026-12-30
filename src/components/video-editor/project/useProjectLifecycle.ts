@@ -17,6 +17,7 @@ import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
+	normalizeProjectCaptureMetadata,
 	normalizeSavedProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
@@ -29,6 +30,7 @@ import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { cloneStructured } from "../videoEditorUtils";
 import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
+import { matchingRecordingSession } from "./recordingCapture";
 import { migrateLegacyTrimOnlyProject } from "./legacyTrimMigration";
 
 type Input = {
@@ -98,6 +100,7 @@ export function useProjectLifecycle(input: Input) {
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
 			const loadedProject = candidate;
+			let captureMetadata = normalizeProjectCaptureMetadata(loadedProject.captureMetadata);
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
 			const normalizedEditor = normalizeSavedProjectEditor(
@@ -127,6 +130,7 @@ export function useProjectLifecycle(input: Input) {
 			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
 			if (restoringCheckpoint) {
 				const restored = await window.electronAPI.prepareCheckpointMedia({
+					captureMetadata,
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
@@ -134,23 +138,38 @@ export function useProjectLifecycle(input: Input) {
 				if (!restored.success) return false;
 				checkpointToken = restored.token;
 				presentation = restored.session;
+				captureMetadata ??= normalizeProjectCaptureMetadata(
+					restored.session.captureMetadata,
+				);
 			} else if (editor.webcam.sourcePath) {
+				if (!captureMetadata) {
+					const source = await window.electronAPI.getRecordingCaptureMetadata(sourcePath);
+					if (!isCurrent()) return false;
+					if (!source.success) throw new Error("Could not load project media");
+					captureMetadata = normalizeProjectCaptureMetadata(source.captureMetadata);
+				}
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
 						webcamPath: editor.webcam.sourcePath,
+						captureMetadata,
 						timeOffsetMs: editor.webcam.timeOffsetMs,
 					},
 					{ preserveProjectPath: Boolean(path) },
 				);
 				if (result && !result.success) throw new Error("Could not load project media");
-				const session = await window.electronAPI.getCurrentRecordingSession?.();
-				presentation = session?.success ? session.session : null;
+				presentation = await matchingRecordingSession(sourcePath);
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
+					captureMetadata,
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
+				if (!captureMetadata) {
+					const session = await matchingRecordingSession(sourcePath);
+					captureMetadata = normalizeProjectCaptureMetadata(session?.captureMetadata);
+					if (captureMetadata) presentation = session;
+				}
 			}
 			if (!isCurrent()) return false;
 			if (restoringCheckpoint) {
@@ -173,6 +192,7 @@ export function useProjectLifecycle(input: Input) {
 			project.setError(null);
 			project.setVideoSourcePath(sourcePath);
 			project.setCurrentProjectPath(path ?? null);
+			project.setCaptureMetadata(captureMetadata);
 			project.setVideoPath(videoUrl);
 			project.setOpenedSavedProject(true);
 
@@ -216,6 +236,7 @@ export function useProjectLifecycle(input: Input) {
 			appearance.setCursorClickBounce(editor.cursorClickBounce);
 			appearance.setCursorClickBounceDuration(editor.cursorClickBounceDuration);
 			appearance.setCursorSway(editor.cursorSway);
+			appearance.setDeviceFrame(editor.deviceFrame);
 			appearance.setCursorZoomScaling(editor.cursorZoomScaling);
 			appearance.setCursorIdleHide(editor.cursorIdleHide);
 			appearance.setBorderRadius(editor.borderRadius);
@@ -285,6 +306,7 @@ export function useProjectLifecycle(input: Input) {
 							current.buildPersistedEditorState(appliedEditor),
 							loadedProject.projectId,
 							persistEditorHistory(restoredHistory),
+							captureMetadata,
 						),
 					),
 				);
@@ -303,6 +325,7 @@ export function useProjectLifecycle(input: Input) {
 						input.currentPersistedEditorState,
 						project.lastSavedSnapshot?.projectId ?? null,
 						input.persistedHistory,
+						project.captureMetadata,
 					)
 				: null,
 		[
@@ -310,6 +333,7 @@ export function useProjectLifecycle(input: Input) {
 			input.currentPersistedEditorState,
 			project.lastSavedSnapshot?.projectId,
 			input.persistedHistory,
+			project.captureMetadata,
 		],
 	);
 	const resolveProjectSaveDialog = useCallback(
@@ -365,6 +389,7 @@ export function useProjectLifecycle(input: Input) {
 			await window.electronAPI.setCurrentRecordingSession(
 				{
 					videoPath: input.currentSourcePath,
+					captureMetadata: project.captureMetadata,
 					webcamPath,
 					timeOffsetMs:
 						webcamPath && Number.isFinite(offset)
@@ -376,7 +401,12 @@ export function useProjectLifecycle(input: Input) {
 				{ preserveProjectPath: Boolean(project.currentProjectPath) },
 			);
 		},
-		[input.currentSourcePath, project.currentProjectPath, appearance.webcam.timeOffsetMs],
+		[
+			input.currentSourcePath,
+			project.currentProjectPath,
+			project.captureMetadata,
+			appearance.webcam.timeOffsetMs,
+		],
 	);
 	const syncActiveVideoSource = useCallback(
 		async (sourcePath: string, webcamPath?: string | null) => {
@@ -386,6 +416,7 @@ export function useProjectLifecycle(input: Input) {
 						videoPath: sourcePath,
 						webcamPath,
 						timeOffsetMs: appearance.webcam.timeOffsetMs,
+						captureMetadata: project.captureMetadata,
 					},
 					{ preserveProjectPath: Boolean(project.currentProjectPath) },
 				);
@@ -394,12 +425,13 @@ export function useProjectLifecycle(input: Input) {
 					preserveProjectPath: Boolean(project.currentProjectPath),
 				});
 		},
-		[appearance.webcam.timeOffsetMs, project.currentProjectPath],
+		[appearance.webcam.timeOffsetMs, project.currentProjectPath, project.captureMetadata],
 	);
 	const resetSourceScopedEditorState = useCallback(() => {
 		const current = inputRef.current;
 		const { timeline, refs } = current;
 		current.project.setOpenedSavedProject(false);
+		current.project.setCaptureMetadata(undefined);
 		timeline.setZoomRegions([]);
 		timeline.setTrimRegions([]);
 		timeline.setClipRegions([]);

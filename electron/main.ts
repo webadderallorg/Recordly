@@ -1,3 +1,9 @@
+import {
+	getIOSCaptureController,
+	interruptIOSCapture,
+	shutdownIOSCapture,
+} from "./ipc/register/iosCapture";
+import { getRecordingLease } from "./ipc/recording/recordingLease";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -313,6 +319,7 @@ const exportingRenderers = new Set<number>();
 const observedExportRenderers = new WeakSet<Electron.WebContents>();
 let isForceClosing = false;
 let isAppQuitting = false;
+let iosQuitState: "idle" | "waiting" | "ready" = "idle";
 let isCreatingMainWindow = false;
 let isCreatingEditorWindow = false;
 // Multiple app instances are supported. Recording handlers acquire the OS
@@ -1308,6 +1315,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 		cancel: () => {
 			cancelUpdateRestart();
 			isAppQuitting = false;
+			iosQuitState = "idle";
 		},
 	});
 	editorWindow.once("closed", closeSave.dispose);
@@ -1342,7 +1350,18 @@ function createSourceSelectorWindowWrapper() {
 
 // On macOS, applications and their menu bar stay active until the user quits
 // explicitly with Cmd + Q.
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+	if (iosQuitState !== "ready" && getIOSCaptureController()?.getSnapshot().sessionId) {
+		event.preventDefault();
+		if (iosQuitState === "idle") {
+			iosQuitState = "waiting";
+			void shutdownIOSCapture().finally(() => {
+				iosQuitState = "ready";
+				app.quit();
+			});
+		}
+		return;
+	}
 	recordingFocus.stop();
 	isAppQuitting = true;
 	void clearRecordingTrashUndo().catch((error) =>
@@ -1659,9 +1678,13 @@ app.whenReady().then(async () => {
 	// via an unsafe cast breaks Electron's internal cursor-constraint
 	// propagation and causes cursor: 'never' from the renderer to be silently
 	// ignored by the native capture pipeline.
+	powerMonitor.on("suspend", () => {
+		void interruptIOSCapture();
+	});
 	session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
 		// Electron accepts null for denial, but its generated Streams type omits it.
 		const respond = callback as (streams: Electron.Streams | null) => void;
+		if (getRecordingLease()?.owner === "ios-device") return respond(null);
 		let video: Awaited<ReturnType<typeof resolveDisplayMediaSource>>;
 		try {
 			const frame = request.frame;

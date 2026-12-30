@@ -14,7 +14,11 @@ export class RecordingSessionLock {
 		active: boolean;
 		unwatch: Release;
 	} | null = null;
-	constructor(private onOwnerLost: () => void) {}
+	private releaseLease?: Release;
+	constructor(
+		private onOwnerLost: () => void,
+		private acquireLease?: () => Release | null,
+	) {}
 	isOwnedByAnother(ownerId: number) {
 		return this.ownerId !== null && this.ownerId !== ownerId;
 	}
@@ -24,6 +28,11 @@ export class RecordingSessionLock {
 
 	acquire(ownerId: number): Release | null {
 		if (this.ownerId !== null && this.ownerId !== ownerId) return null;
+		if (this.holds === 0 && this.acquireLease) {
+			const release = this.acquireLease();
+			if (!release) return null;
+			this.releaseLease = release;
+		}
 		this.ownerId = ownerId;
 		this.holds++;
 		let released = false;
@@ -32,6 +41,8 @@ export class RecordingSessionLock {
 			released = true;
 			if (--this.holds === 0) {
 				this.ownerId = null;
+				this.releaseLease?.();
+				this.releaseLease = undefined;
 			}
 		};
 	}

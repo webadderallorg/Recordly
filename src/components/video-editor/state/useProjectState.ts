@@ -1,3 +1,4 @@
+import type { CaptureMetadata } from "@/shared/iosCapture";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { setDiagnosticView } from "@/lib/feedback/diagnostics";
 import type { ProjectLibraryEntry } from "../ProjectBrowserDialog";
@@ -14,6 +15,7 @@ export function resolveCurrentProjectCards(
 }
 
 export function useProjectState() {
+	const [captureMetadata, setCaptureMetadata] = useState<CaptureMetadata | undefined>();
 	const [videoPath, setVideoPath] = useState<string | null>(null);
 	const [videoSourcePath, setVideoSourcePath] = useState<string | null>(null);
 	const [currentProjectPath, setCurrentProjectPath] = useState<string | null>(null);
@@ -50,6 +52,8 @@ export function useProjectState() {
 	}, [projectBrowserOpen]);
 
 	return {
+		captureMetadata,
+		setCaptureMetadata,
 		videoPath,
 		setVideoPath,
 		videoSourcePath,

@@ -38,6 +38,7 @@ export function useProjectLibraryController({
 	const refreshProjectLibrary = useProjectLibraryReader(project);
 	const {
 		backgroundBlur,
+		deviceFrame,
 		borderRadius,
 		connectZooms,
 		connectedZoomDurationMs,
@@ -152,6 +153,7 @@ export function useProjectLibraryController({
 					zoomInEasing,
 					zoomOutEasing,
 					connectedZoomEasing,
+					deviceFrame,
 					borderRadius,
 					cropRegion,
 					webcam,
@@ -247,6 +249,7 @@ export function useProjectLibraryController({
 		autoCaptionSettings,
 		autoCaptions,
 		backgroundBlur,
+		deviceFrame,
 		borderRadius,
 		connectZooms,
 		connectedZoomDurationMs,

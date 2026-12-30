@@ -1,3 +1,4 @@
+import { DeviceFramePicker } from "./DeviceFramePicker";
 import { Card } from "@heroui/react";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -198,6 +199,10 @@ export function SettingsPanel(input: SettingsPanelProps) {
 	const sceneSectionContent = (
 		<div className="space-y-5">
 			{backgroundSettingsContent}
+			<DeviceFramePicker
+				value={props.deviceFrame ?? "none"}
+				onChange={(value) => props.onDeviceFrameChange?.(value)}
+			/>
 			<FrameSettings {...pickSettingsProps(props, frameSettingsKeysForView)} frame={frame} />
 			{advanced && (
 				<Accordion>

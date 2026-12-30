@@ -10,6 +10,7 @@ import {
 import { applyDefaultCursorShape } from "../videoPlayback/cursorShapeOverride";
 
 type UseCursorTelemetryInput = {
+	suppressCursorTelemetry?: boolean;
 	videoPath: string | null;
 	videoSourcePath: string | null;
 	duration: number;
@@ -19,6 +20,7 @@ type UseCursorTelemetryInput = {
 };
 
 export function useCursorTelemetry({
+	suppressCursorTelemetry = false,
 	videoPath,
 	videoSourcePath,
 	duration,
@@ -49,7 +51,7 @@ export function useCursorTelemetry({
 			}, 350);
 		};
 		async function load() {
-			if (!videoPath || !videoSourcePath) {
+			if (suppressCursorTelemetry || !videoPath || !videoSourcePath) {
 				if (mounted) {
 					setCursorTelemetry([]);
 					setCursorTelemetrySourcePath(null);
@@ -93,7 +95,13 @@ export function useCursorTelemetry({
 				pendingRetryTimeoutRef.current = null;
 			}
 		};
-	}, [videoPath, videoSourcePath, setCursorTelemetry, setCursorTelemetrySourcePath]);
+	}, [
+		suppressCursorTelemetry,
+		videoPath,
+		videoSourcePath,
+		setCursorTelemetry,
+		setCursorTelemetrySourcePath,
+	]);
 
 	const normalized = useMemo(() => {
 		if (timeline.cursorTelemetry.length === 0) return [] as CursorTelemetryPoint[];

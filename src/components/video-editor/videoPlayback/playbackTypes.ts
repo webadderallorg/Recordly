@@ -84,6 +84,7 @@ export interface VideoPlaybackProps {
 	zoomInEasing?: ZoomTransitionEasing;
 	zoomOutEasing?: ZoomTransitionEasing;
 	connectedZoomEasing?: ZoomTransitionEasing;
+	deviceFrame?: import("../deviceFrame").DeviceFrame;
 	borderRadius?: number;
 	padding?: Padding | number;
 	cropRegion?: import("../types").CropRegion;

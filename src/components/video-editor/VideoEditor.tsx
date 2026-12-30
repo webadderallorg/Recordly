@@ -285,6 +285,7 @@ function VideoEditorContent({
 	} = projectController;
 
 	const editing = useTimelineEditingController({
+		suppressCursorTelemetry: project.captureMetadata?.sourceKind === "ios-device",
 		t,
 		shortcuts,
 		isMac,
