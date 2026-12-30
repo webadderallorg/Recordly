@@ -82,9 +82,16 @@ export function relativeMaskSections(
 	startMs: number,
 	endMs: number,
 ) {
-	return sections
-		.filter((s) => s.startMs < endMs && s.endMs > startMs)
-		.map((s) => ({ ...s, startMs: s.startMs - startMs, endMs: s.endMs - startMs }));
+	return (
+		sections
+			// A jump applies at the instant the next hold starts. At the group
+			// boundary it separates the preceding held frame from the excluded one.
+			.filter(
+				(s) =>
+					s.endMs > startMs && (s.startMs < endMs || (s.startMs === endMs && s.jumpMs)),
+			)
+			.map((s) => ({ ...s, startMs: s.startMs - startMs, endMs: s.endMs - startMs }))
+	);
 }
 
 function validClock(clock: MaskClock) {

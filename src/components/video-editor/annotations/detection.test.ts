@@ -348,26 +348,44 @@ it("ends a detection before an empty hold even when another area extends the gro
 	}
 });
 
-it("keeps a detected hold covered without extending it across an adjacent empty hold", () => {
+it.each([
+	{ speed: 2, first: 99, second: 100, later: 300, start: 50 },
+	{ speed: 8, first: 1, second: 3, later: 200, start: 0 },
+])("keeps only the detected adjacent hold covered at $speed× after reopening", ({
+	speed,
+	first,
+	second,
+	later,
+	start,
+}) => {
 	const held = {
 		...clip,
-		speed: 8,
-		endMs: 4100,
+		speed,
+		endMs: 4000 + 800 / speed,
 		freezeFrames: [
-			{ id: "a", offsetMs: 1, durationMs: 2000 },
-			{ id: "b", offsetMs: 3, durationMs: 2000 },
+			{ id: "a", offsetMs: first, durationMs: 2000 },
+			{ id: "b", offsetMs: second, durationMs: 2000 },
 		],
 	};
-	const frames = [1, 3, 100, 200].map((timeMs) => ({
+	const frames = [0, first, second, later - 100, later].map((timeMs) => ({
 		timeMs,
-		boxes: timeMs === 1 || timeMs === 200 ? [box] : [],
+		boxes: timeMs === first || timeMs === later ? [box] : [],
 	}));
-	const mask = createAnnotation({
-		...groupMaskMatches(timelineMatches(frames, [held])),
-		id: "mask",
-		type: "blur",
-	});
-	expect(activeMasks([mask], 1999.999)).toHaveLength(1);
-	for (const at of [2000, 3000, 3999.999]) expect(activeMasks([mask], at)).toHaveLength(0);
-	expect(activeMasks([mask], 4025)).toHaveLength(1);
+	const matches = timelineMatches(frames, [held]);
+	expect(matches).toHaveLength(2);
+	for (const selected of [matches.slice(0, 1), matches]) {
+		const mask = createAnnotation({
+			...groupMaskMatches(selected),
+			id: "mask",
+			type: "blur",
+		});
+		const reopened = createAnnotation(JSON.parse(JSON.stringify(mask)));
+		for (const at of [start, 1000, start + 1999.999]) {
+			expect(activeMasks([reopened], at)).toHaveLength(1);
+		}
+		for (const at of [start + 2000, 3000, start + 3999.999]) {
+			expect(activeMasks([reopened], at)).toHaveLength(0);
+		}
+		expect(activeMasks([reopened], 4000 + later / speed)).toHaveLength(selected.length - 1);
+	}
 });
