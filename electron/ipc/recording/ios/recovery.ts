@@ -37,6 +37,13 @@ interface Registered {
 	needsJournalRepair?: boolean;
 	recoveryMetadata?: { mode: IOSCaptureMode; format: IOSVideoFormat };
 }
+
+async function readNativeCheckpoint(storage: IOSSessionStorage) {
+	const file = await resolveIOSArtifact(storage, "native-timing.json");
+	const checkpoint = JSON.parse(await fs.readFile(file, "utf8"));
+	return parseNativeCaptureResult(checkpoint.nativeResult ?? checkpoint.result);
+}
+
 export class IOSRecoveryRegistry {
 	private readonly sessions = new Map<IOSSessionId, Registered>();
 	private scanInvalidations = new Set<IOSSessionId>();
@@ -82,15 +89,7 @@ export class IOSRecoveryRegistry {
 				try {
 					// Only a real validated helper terminal checkpoint can reconstruct a lost main journal.
 					await resolveIOSArtifact(storage, "capture-journal.json");
-					const checkpoint = JSON.parse(
-						await fs.readFile(
-							await resolveIOSArtifact(storage, "native-timing.json"),
-							"utf8",
-						),
-					);
-					const nativeResult = parseNativeCaptureResult(
-						checkpoint.nativeResult ?? checkpoint.result,
-					);
+					const nativeResult = await readNativeCheckpoint(storage);
 					if (nativeResult.sessionId !== sessionId) continue;
 					journal = {
 						version: 1,
@@ -124,15 +123,7 @@ export class IOSRecoveryRegistry {
 					result = parseNativeCaptureResult(journal.nativeResult);
 				} catch {
 					try {
-						const checkpoint = JSON.parse(
-							await fs.readFile(
-								await resolveIOSArtifact(storage, "native-timing.json"),
-								"utf8",
-							),
-						);
-						result = parseNativeCaptureResult(
-							checkpoint.nativeResult ?? checkpoint.result,
-						);
+						result = await readNativeCheckpoint(storage);
 					} catch {
 						/* Missing optional evidence must not acquire inferred values. */
 					}
@@ -261,12 +252,17 @@ export class IOSRecoveryRegistry {
 		this.discarding.add(sessionId);
 		try {
 			const directory = await this.resolveDirectory(sessionId);
-			const journal = await readIOSJournal({
-				sessionId,
-				directory,
-				journalPath: path.join(directory, "capture-journal.json"),
+			const registered = this.sessions.get(sessionId);
+			if (!registered || registered.storage.directory !== directory)
+				throw new Error("INVALID_RECOVERY_REQUEST");
+			const journal = await readIOSJournal(registered.storage).catch(async (error) => {
+				// A truncated journal is discardable only if the checkpoint still identifies this take.
+				if (!(error instanceof SyntaxError) || !registered.needsJournalRepair) throw error;
+				const checkpoint = await readNativeCheckpoint(registered.storage);
+				if (checkpoint.sessionId !== sessionId) throw new Error("INVALID_SESSION");
+				return null;
 			});
-			if (journal.state === "committed") {
+			if (journal?.state === "committed") {
 				this.invalidate(sessionId);
 				throw new Error("ALREADY_COMMITTED");
 			}

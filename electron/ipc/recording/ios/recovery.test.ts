@@ -80,7 +80,7 @@ it("rejects invalid video, partial journal and directory symlinks; discard is ex
 	await fs.writeFile(fixture2.storage.journalPath, "{");
 	expect(await registry.scan(fixture2.root)).toEqual([]);
 });
-it("uses real helper checkpoint evidence to recover a partially written main journal", async () => {
+async function checkpointFixture() {
 	const { root, storage } = await fixture();
 	const nativeResult = {
 		sessionId: id,
@@ -104,6 +104,21 @@ it("uses real helper checkpoint evidence to recover a partially written main jou
 	);
 	const registry = new IOSRecoveryRegistry({ inspectMedia }, true);
 	expect((await registry.scan(root))[0]?.status).toBe("recoverable-video");
+	return { registry, storage };
+}
+it("discards a partial journal backed by a valid native checkpoint without recovery", async () => {
+	const { registry, storage } = await checkpointFixture();
+	await registry.discard(id);
+	await expect(fs.stat(storage.directory)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("keeps partial sessions when the checkpoint is invalidated after discovery", async () => {
+	const { registry, storage } = await checkpointFixture();
+	await fs.writeFile(path.join(storage.directory, "native-timing.json"), "{}");
+	await expect(registry.discard(id)).rejects.toThrow();
+	expect((await fs.stat(storage.directory)).isDirectory()).toBe(true);
+});
+it("uses real helper checkpoint evidence to recover a partially written main journal", async () => {
+	const { registry, storage } = await checkpointFixture();
 	await registry.recover({ sessionId: id, mode: "video-only" });
 	const journal = JSON.parse(await fs.readFile(storage.journalPath, "utf8"));
 	expect(journal.nativeResult.video.sampleCount).toBe(150);
