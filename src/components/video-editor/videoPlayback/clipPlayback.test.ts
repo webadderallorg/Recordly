@@ -390,6 +390,21 @@ describe("clip timeline playback", () => {
 		expect(video.currentTime).toBeGreaterThan(6.999);
 	});
 
+	it("holds an explicitly stepped frame across hover and clears it on ordinary seeks", () => {
+		const { playback, video } = setup([
+			{ id: "fast", startMs: 0, endMs: 63, sourceStartMs: 0, sourceEndMs: 1015, speed: 16 },
+		]);
+		playback.seek(0.063, 242 / 240);
+		expect(video.currentTime).toBeCloseTo(242 / 240, 6);
+		playback.preview(0.02);
+		expect(video.currentTime).toBeCloseTo(0.32);
+		playback.preview(null);
+		expect(video.currentTime).toBeCloseTo(242 / 240, 6);
+		playback.seek(0.063);
+		expect(playback.endpointFrameSeconds).toBeUndefined();
+		expect(video.currentTime).toBeCloseTo(1.014999, 8);
+	});
+
 	it("keeps the preview inside the exact out-point when retiming rounds up", () => {
 		const clip = {
 			id: "a",

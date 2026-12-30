@@ -36,6 +36,7 @@ export interface LoadVideoFrameTimelineOptions {
 
 export interface ResolveAdjacentFrameParams {
 	currentTimeSeconds: number;
+	endpointFrameSeconds?: number;
 	direction: "backward" | "forward";
 	timelineDurationSeconds: number;
 	clipRegions?: readonly ClipRegion[];
@@ -296,12 +297,54 @@ function getFallbackLastFrameTimelineInClip(
 	return Math.max(clipStartSec, toTimelineTimeSeconds(clip, lastIndex / safeFps));
 }
 
-/**
- * Resolves the target timeline timestamp (in seconds) for stepping one frame
- * forward or backward from `currentTimeSeconds`, using decoded presentation
- * timestamps when available and falling back to `fallbackFps` / 60 fps.
- */
-export function resolveAdjacentFrameTimelineTime({
+/** A rounded final millisecond may contain several distinct source frames. */
+export function resolveAdjacentFrameTarget(params: ResolveAdjacentFrameParams): {
+	time: number;
+	endpointFrameSeconds?: number;
+} {
+	const {
+		clipRegions,
+		timelineDurationSeconds: end,
+		currentTimeSeconds,
+		endpointFrameSeconds,
+	} = params;
+	const last = clipRegions?.find(
+		(clip) => clip.endMs / 1000 === end && clip.startMs / 1000 <= currentTimeSeconds,
+	);
+	if (last && clipRegions) {
+		const sourceEnd = getClipSourceEndMs(last) / 1000;
+		const exactEnd = toTimelineTimeSeconds(last, sourceEnd);
+		if (exactEnd > end) {
+			// Step in the unrounded final interval. Keep the real timeline clamped
+			// while the transport remembers which picture is selected there.
+			const current =
+				currentTimeSeconds < end
+					? currentTimeSeconds
+					: endpointFrameSeconds === undefined
+						? exactEnd
+						: toTimelineTimeSeconds(last, endpointFrameSeconds);
+			const target = resolveFrameTime({
+				...params,
+				currentTimeSeconds: current,
+				timelineDurationSeconds: exactEnd,
+				clipRegions: clipRegions.map((clip) =>
+					clip === last ? { ...clip, endMs: exactEnd * 1000 } : clip,
+				),
+			});
+			if (target >= end && target < exactEnd) {
+				return { time: end, endpointFrameSeconds: toSourceTimeSeconds(last, target) };
+			}
+			return { time: Math.min(end, target) };
+		}
+	}
+	return { time: resolveFrameTime(params) };
+}
+
+export function resolveAdjacentFrameTimelineTime(params: ResolveAdjacentFrameParams): number {
+	return resolveAdjacentFrameTarget(params).time;
+}
+
+function resolveFrameTime({
 	currentTimeSeconds,
 	direction,
 	timelineDurationSeconds,

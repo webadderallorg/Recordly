@@ -24,7 +24,11 @@ describe("useEditorPlaybackControls frame stepping", () => {
 				playback.isPlaying = false;
 			}),
 			play: vi.fn().mockResolvedValue(undefined),
-			seekTimeline: vi.fn(() => true),
+			endpointFrameSeconds: undefined as number | undefined,
+			seekTimeline: vi.fn((_time: number, source?: number) => {
+				playback.endpointFrameSeconds = source;
+				return true;
+			}),
 		};
 		const videoPlaybackRef = { current: playback };
 		const timelineRef = {
@@ -57,6 +61,40 @@ describe("useEditorPlaybackControls frame stepping", () => {
 
 		return { controls, playback, videoPlaybackRef, timelineRef, onPreviewSeek };
 	}
+
+	it.each([
+		{ mode: "indexed", sourceFrameTimestamps: [0, 241 / 240, 242 / 240, 243 / 240] },
+		{ mode: "estimated", sourceFrameTimestamps: null },
+	])("steps through every $mode frame sharing a rounded endpoint", ({
+		sourceFrameTimestamps,
+	}) => {
+		const { controls, playback } = setup({
+			timelinePlayheadTime: 241 / 3840,
+			timelineDuration: 0.063,
+			sourceFrameTimestamps,
+			sourceFrameRate: 240,
+			clipRegions: [
+				{
+					id: "fast",
+					startMs: 0,
+					endMs: 63,
+					sourceStartMs: 0,
+					sourceEndMs: 1015,
+					speed: 16,
+				},
+			],
+		});
+		controls.stepFrameForward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(0.063, expect.closeTo(242 / 240, 8));
+		controls.stepFrameForward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(0.063, expect.closeTo(243 / 240, 8));
+		controls.handleTimelineSeek(0.063);
+		expect(playback.endpointFrameSeconds).toBeUndefined();
+		controls.stepFrameBackward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(0.063, expect.closeTo(242 / 240, 8));
+		controls.stepFrameBackward();
+		expect(playback.seekTimeline).toHaveBeenLastCalledWith(expect.closeTo(241 / 3840, 8));
+	});
 
 	it("steps by decoded presentation timestamps without requiring an fps argument", () => {
 		const { controls, playback } = setup({

@@ -38,6 +38,7 @@ export function createClipPlayback({
 	let timeMs = 0;
 	let playing = false;
 	let pinnedMs: number | null = null;
+	let endpointFrameSeconds: number | undefined;
 	let waitingForFrame = false;
 	let hoverTarget: number | null = null;
 	let request: number | null = null;
@@ -103,11 +104,14 @@ export function createClipPlayback({
 		// Retiming can round the displayed duration up or down by a fraction
 		// of a millisecond. Respect the original exclusive source boundary.
 		const atEnd = clip && timeMs >= clip.endMs - 1e-7;
-		const sourceMs = clip
-			? atEnd
-				? getClipSourceEndMs(clip)
-				: getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed
-			: null;
+		const selectedFrame = atEnd && pinnedMs === null ? endpointFrameSeconds : undefined;
+		const seekInsideEnd = atEnd && selectedFrame === undefined;
+		let sourceMs: number | null = null;
+		if (clip) {
+			sourceMs = getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed;
+			if (seekInsideEnd) sourceMs = getClipSourceEndMs(clip);
+			if (selectedFrame !== undefined) sourceMs = selectedFrame * 1000;
+		}
 		if (clip && sourceMs !== null) {
 			enablePitchPreservingPlayback(video);
 			try {
@@ -120,7 +124,7 @@ export function createClipPlayback({
 			if (seek || mappingChanged) {
 				// Clip out-points are exclusive. At the final timeline endpoint,
 				// request a frame inside the clip, not EOF or the following footage.
-				const targetMs = atEnd
+				const targetMs = seekInsideEnd
 					? Math.max(getClipSourceStartMs(clip), sourceMs - 0.001)
 					: sourceMs;
 				const target = Math.max(
@@ -132,7 +136,7 @@ export function createClipPlayback({
 						// Chromium truncates seeks to microseconds. Round fractional
 						// frame times first so a seek to 44/30 doesn't land one
 						// microsecond before the frame's presentation timestamp.
-						atEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
+						seekInsideEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
 					),
 				);
 				// Assigning currentTime even to its current value starts another
@@ -203,6 +207,9 @@ export function createClipPlayback({
 		}
 	}
 	return {
+		get endpointFrameSeconds() {
+			return endpointFrameSeconds;
+		},
 		get isPreviewing() {
 			return pinnedMs !== null;
 		},
@@ -218,6 +225,7 @@ export function createClipPlayback({
 		play: async () => {
 			if (playing || getClips().length === 0) return;
 			endHover(true);
+			endpointFrameSeconds = undefined;
 			// Include media progress since the last RAF, including reaching a cut/EOF.
 			// Preserve an explicit seek to the timeline endpoint so Play restarts it.
 			if (timeMs < duration()) readSourceTime();
@@ -232,8 +240,9 @@ export function createClipPlayback({
 			if (playing) request = requestAnimationFrame(tick);
 		},
 		pause,
-		seek: (seconds: number) => {
+		seek: (seconds: number, selectedFrameSeconds?: number) => {
 			endHover(false);
+			endpointFrameSeconds = selectedFrameSeconds;
 			timeMs = Math.max(0, Math.min(duration(), seconds * 1000));
 			lastTick = performance.now();
 			sync(true);
@@ -250,6 +259,7 @@ export function createClipPlayback({
 				if (playing) sync();
 				return;
 			}
+			endpointFrameSeconds = undefined;
 			sync(true);
 		},
 		dispose() {

@@ -2,7 +2,7 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { ClipRegion, ZoomRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
-import { resolveAdjacentFrameTimelineTime } from "../videoPlayback/frameStepping";
+import { resolveAdjacentFrameTarget } from "../videoPlayback/frameStepping";
 
 interface UseEditorPlaybackControlsParams {
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
@@ -60,13 +60,17 @@ export function useEditorPlaybackControls({
 	}, [getActivePlayback, startPlayback]);
 
 	const handleSeek = useCallback(
-		(time: number, options: { pause?: boolean } = {}) => {
+		(time: number, options: { pause?: boolean; endpointFrameSeconds?: number } = {}) => {
 			const playback = getActivePlayback();
 			const video = playback?.video;
 			if (!video) return;
 
 			if (options.pause) playback.pause();
-			if (!playback.seekTimeline(time)) return;
+			const accepted =
+				options.endpointFrameSeconds === undefined
+					? playback.seekTimeline(time)
+					: playback.seekTimeline(time, options.endpointFrameSeconds);
+			if (!accepted) return;
 			lastSeekTargetRef.current = time;
 			onPreviewSeek();
 		},
@@ -109,7 +113,8 @@ export function useEditorPlaybackControls({
 		(direction: "backward" | "forward", fpsOverride?: number) => {
 			const hasExplicitFps =
 				typeof fpsOverride === "number" && Number.isFinite(fpsOverride) && fpsOverride > 0;
-			const targetTime = resolveAdjacentFrameTimelineTime({
+			const target = resolveAdjacentFrameTarget({
+				endpointFrameSeconds: getActivePlayback()?.endpointFrameSeconds,
 				currentTimeSeconds: lastSeekTargetRef.current,
 				direction,
 				timelineDurationSeconds: timelineDuration,
@@ -117,9 +122,19 @@ export function useEditorPlaybackControls({
 				sourceFrameTimestampsSeconds: hasExplicitFps ? null : sourceFrameTimestamps,
 				fallbackFps: hasExplicitFps ? fpsOverride : sourceFrameRate,
 			});
-			handleSeek(targetTime, { pause: true });
+			handleSeek(target.time, {
+				pause: true,
+				endpointFrameSeconds: target.endpointFrameSeconds,
+			});
 		},
-		[clipRegions, handleSeek, sourceFrameRate, sourceFrameTimestamps, timelineDuration],
+		[
+			clipRegions,
+			getActivePlayback,
+			handleSeek,
+			sourceFrameRate,
+			sourceFrameTimestamps,
+			timelineDuration,
+		],
 	);
 
 	const stepFrameForward = useCallback((fps?: number) => stepFrame("forward", fps), [stepFrame]);
