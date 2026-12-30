@@ -1,4 +1,5 @@
 import { ipcMain } from "electron";
+import { getTempStorageDir } from "../../storageLocations";
 import { compressGifBuffer, MAX_GIF_OPTIMIZATION_BYTES } from "../export/gifOptimization";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 
@@ -32,10 +33,14 @@ export function registerGifOptimizationHandlers() {
 		active.set(owner.id, { requestId, controller });
 		owner.once("destroyed", abandon);
 		try {
-			const ffmpegPath = await getFfmpegBinaryPath();
+			const [ffmpegPath, tempRoot] = await Promise.all([
+				getFfmpegBinaryPath(),
+				getTempStorageDir(),
+			]);
 			controller.signal.throwIfAborted();
 			const output = await compressGifBuffer(new Uint8Array(data), {
 				ffmpegPath,
+				tempRoot,
 				signal: controller.signal,
 			});
 			if (controller.signal.aborted || owner.isDestroyed()) {
