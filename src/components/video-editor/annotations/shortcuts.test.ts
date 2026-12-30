@@ -3,7 +3,13 @@ import { SHORTCUT_ROW_ID } from "../timeline/core/constants";
 import { buildTimelineItems, resolveDropRowId } from "../timeline/model/timelineModel";
 import { applyAnnotationCommand, createAnnotation, readAnnotations } from "./model";
 import { annotationPose } from "./scene";
-import { buildShortcutBlocks, shortcutBlurPx, shortcutKeys } from "./shortcuts";
+import {
+	buildShortcutBlocks,
+	shortcutBlurPx,
+	shortcutKeys,
+	shortcutKeysMotion,
+	upgradeShortcutDefaults,
+} from "./shortcuts";
 
 const markers = [
 	{ timeMs: 250, primary: "Ctrl", command: "copy" },
@@ -63,7 +69,7 @@ it("defaults new manual and imported blocks to Keyboard and keeps existing choic
 	expect(createAnnotation(manual).shortcutStyle).toBe("keyboard");
 	const [first] = buildShortcutBlocks([...markers], [], 3000, []);
 	expect(createAnnotation({ ...first, id: "imported" }).shortcutStyle).toBe("keyboard");
-	expect(readAnnotations([manual])[0].shortcutStyle).toBe("flat");
+	expect(readAnnotations([manual])[0].shortcutStyle).toBe("keyboard");
 	for (const shortcutStyle of ["flat", "raised", "keyboard"] as const) {
 		const saved = createAnnotation({ ...manual, shortcutStyle });
 		expect(readAnnotations([saved])[0].shortcutStyle).toBe(shortcutStyle);
@@ -140,4 +146,58 @@ it("keeps closely spaced presses sharp while shortening their exits", () => {
 	expect(annotationPose(first, { timeMs: 500 })?.opacity).toBe(1);
 	expect(annotationPose(first, { timeMs: 575 })?.opacity).toBeCloseTo(0.5);
 	expect(annotationPose(first, { timeMs: 600 })?.opacity).toBe(0);
+});
+
+it("updates original shortcut blocks once, retaining style and the recorded press time", () => {
+	const block = createAnnotation({
+		id: "old",
+		type: "shortcut",
+		content: "Cmd+C",
+		shortcutStyle: "raised",
+		startMs: 600,
+		endMs: 1600,
+		position: { x: 2, y: 88 },
+		size: { width: 26, height: 9 },
+	});
+	const upgraded = upgradeShortcutDefaults([block]);
+	expect(upgraded[0]).toMatchObject({
+		shortcutStyle: "raised",
+		position: { x: 26, y: 68 },
+		startMs: 450,
+		motion: { preset: "shortcut" },
+	});
+	expect(annotationPose(upgraded[0], { timeMs: 600 })?.scale).toBeCloseTo(0.925);
+	expect(upgradeShortcutDefaults(upgraded)).toBe(upgraded);
+	expect(JSON.stringify(upgraded)).not.toContain('"keys":');
+});
+it("uses app timing for generated animation and preserves user keyframes and positioning", () => {
+	const block = createAnnotation({
+		id: "baked",
+		type: "shortcut",
+		position: { x: 11, y: 42 },
+		motion: {
+			anchor: "overlay",
+			trigger: "start",
+			easing: "smooth",
+			keys: shortcutKeysMotion,
+			offsetMs: 25,
+			playbackRate: 2,
+		},
+	});
+	const custom = createAnnotation({
+		...block,
+		id: "custom",
+		motion: {
+			anchor: "overlay",
+			trigger: "start",
+			easing: "smooth",
+			keys: shortcutKeysMotion.map((k) => ({ ...k, dy: k.dy + 1 })),
+		},
+	});
+	const [preset, untouched] = upgradeShortcutDefaults([block, custom]);
+	expect(preset).toMatchObject({
+		position: block.position,
+		motion: { preset: "shortcut", offsetMs: 25, playbackRate: 2 },
+	});
+	expect(untouched).toBe(custom);
 });

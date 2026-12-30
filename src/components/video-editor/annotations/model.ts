@@ -20,6 +20,26 @@ const dimension = (n: number | undefined, fallback: number) =>
 	Math.min(10000, Math.max(1, finite(n, fallback)));
 const stringValue = (value: unknown) => (typeof value === "string" ? value : undefined);
 const track = (n: number | undefined) => Math.max(0, Math.floor(finite(n, 0)));
+function readMotion(input: Input) {
+	const m = input.motion;
+	if (
+		input.type === "shortcut" &&
+		m &&
+		typeof m === "object" &&
+		"preset" in m &&
+		m.preset === "shortcut"
+	) {
+		const rate = finite(m.playbackRate, 1);
+		return {
+			preset: "shortcut",
+			anchor: "overlay",
+			trigger: "start",
+			offsetMs: Math.max(0, finite(m.offsetMs, 0)),
+			playbackRate: rate > 0 && rate <= 1e6 ? rate : 1,
+		} as const;
+	}
+	return normalizeAnnotationMotion(m);
+}
 const strength = (n: number | undefined) =>
 	Math.min(100, Math.max(1, finite(n, BLUR_ANNOTATION_STRENGTH)));
 
@@ -95,9 +115,7 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 			: {}),
 		...(typeof input.blurColor === "string" ? { blurColor: input.blurColor } : {}),
 		...(input.blurMode === "pixelate" ? { blurMode: "pixelate" } : {}),
-		...(type !== "blur" && input.motion
-			? { motion: normalizeAnnotationMotion(input.motion) }
-			: {}),
+		...(type !== "blur" && input.motion ? { motion: readMotion(input) } : {}),
 	};
 }
 
@@ -115,9 +133,6 @@ export function readAnnotations(input: readonly Input[] | undefined): Annotation
 			} while (reserved.has(id));
 		}
 		used.add(id);
-		// Earlier projects omitted the style for flat keycaps.
-		if (r.type === "shortcut" && r.shortcutStyle == null)
-			return createAnnotation({ ...r, id, shortcutStyle: "flat" }, index);
 		return createAnnotation({ ...r, id }, index);
 	});
 }

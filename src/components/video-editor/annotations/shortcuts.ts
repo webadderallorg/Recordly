@@ -5,7 +5,6 @@ import {
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 } from "../types";
-
 import { cursorFadeProgress, getCursorIdleBlurPx } from "../videoPlayback/cursorIdleVisibility";
 
 export const shortcutBounds = { position: { x: 26, y: 68 }, size: { width: 48, height: 20 } };
@@ -88,32 +87,110 @@ export function shortcutKeys(content: string) {
 }
 const leadMs = 150;
 const fadeOutMs = 120;
+const key = (atMs: number, scale: number, dy: number, opacity = 1) => ({
+	atMs,
+	scale,
+	dy,
+	opacity,
+	dx: 0,
+	rotation: 0,
+});
+export const shortcutKeysMotion = [
+	key(0, 0.94, 0.85, 0),
+	key(60, 1, 0),
+	key(leadMs - 40, 1, 0),
+	key(leadMs, 0.925, 0.85),
+	key(leadMs + 25, 0.925, 0.85),
+	key(leadMs + 110, 1, 0),
+];
 export function shortcutPlacement(pressMs: number, earliestMs: number) {
 	const startMs = Math.max(pressMs - leadMs, Math.ceil(earliestMs));
-	// Trim the animation clock at a cut, never the timestamp of the press.
-	const key = (atMs: number, scale: number, dy: number, opacity = 1) => ({
-		atMs,
-		scale,
-		dy,
-		opacity,
-		dx: 0,
-		rotation: 0,
-	});
-	const motion: NonNullable<AnnotationRegion["motion"]> = {
+	const motion = {
+		preset: "shortcut",
 		anchor: "overlay",
 		trigger: "start",
-		easing: "smooth",
 		offsetMs: leadMs - (pressMs - startMs),
-		keys: [
-			key(0, 0.94, 0.85, 0),
-			key(60, 1, 0),
-			key(leadMs - 40, 1, 0),
-			key(leadMs, 0.925, 0.85),
-			key(leadMs + 25, 0.925, 0.85),
-			key(leadMs + 110, 1, 0),
-		],
-	};
+	} as const;
 	return { startMs, placement: { ...shortcutBounds, motion } };
+}
+
+// Older projects baked one of these two built-in sequences into every block.
+// Match all transforms so a hand-edited animation stays custom.
+const legacyPress = [
+	key(0, 0.94, 0.85, 0),
+	key(100, 1, 0),
+	key(150, 0.925, 0.85),
+	key(186, 0.925, 0.85),
+	key(315, 1, 0),
+];
+function bakedPress(motion: NonNullable<AnnotationRegion["motion"]>) {
+	if (
+		"preset" in motion ||
+		motion.anchor !== "overlay" ||
+		motion.trigger !== "start" ||
+		motion.easing !== "smooth"
+	)
+		return false;
+	return [legacyPress, shortcutKeysMotion].some(
+		(keys) =>
+			keys.length === motion.keys.length &&
+			keys.every((k, i) => {
+				const m = motion.keys[i];
+				return (
+					m.atMs === k.atMs &&
+					m.dx === k.dx &&
+					m.dy === k.dy &&
+					m.scale === k.scale &&
+					m.rotation === k.rotation &&
+					m.opacity === k.opacity
+				);
+			}),
+	);
+}
+
+export function upgradeShortcutDefaults(
+	regions: AnnotationRegion[],
+	clips: readonly ClipRegion[] = [],
+) {
+	const legacy = (r: AnnotationRegion) =>
+		r.type === "shortcut" &&
+		(r.motion
+			? bakedPress(r.motion)
+			: r.position.x === 2 &&
+				r.position.y === 88 &&
+				r.size.width === 26 &&
+				r.size.height === 9);
+	if (!regions.some(legacy)) return regions;
+	const ordered = regions
+		.filter((r) => r.type === "shortcut")
+		.sort((a, b) => a.startMs - b.startMs);
+	const updates = new Map<AnnotationRegion, AnnotationRegion>();
+	let previousEnd = 0;
+	for (const r of ordered) {
+		if (legacy(r)) {
+			const { motion } = r;
+
+			const clip = clips.find((c) => c && r.startMs >= c.startMs && r.startMs < c.endMs);
+			const { startMs, placement } = shortcutPlacement(
+				r.startMs,
+				Math.max(previousEnd, clip?.startMs ?? 0),
+			);
+			updates.set(r, {
+				...r,
+				...(!motion ? shortcutBounds : {}),
+				startMs: motion ? r.startMs : Math.min(startMs, r.startMs),
+				motion: motion
+					? {
+							...placement.motion,
+							offsetMs: motion.offsetMs,
+							playbackRate: motion.playbackRate,
+						}
+					: placement.motion,
+			});
+		}
+		previousEnd = Math.max(previousEnd, r.endMs);
+	}
+	return regions.map((r) => updates.get(r) ?? r);
 }
 
 // Sample backwards from the edited end so a resize never leaves a blank tail.

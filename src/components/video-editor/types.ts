@@ -652,7 +652,7 @@ export interface AnnotationRegion {
 	shortcutStyle?: ShortcutStyle;
 	maskGroup?: import("./annotations/tracking").MaskGroup;
 	maskTrack?: import("./annotations/tracking").MaskTrack;
-	motion?: import("./annotationMotion").AnnotationMotion;
+	motion?: import("./annotationMotion").TimelineMotion;
 	id: string;
 	startMs: number;
 	endMs: number;
