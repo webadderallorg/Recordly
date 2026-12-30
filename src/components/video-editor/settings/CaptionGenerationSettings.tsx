@@ -1,4 +1,5 @@
 import { ProgressBar } from "@heroui/react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ColorControl } from "@/components/ui/color-picker";
 import { ClosedCaptioning, Trash } from "@/components/ui/icons";
@@ -19,9 +20,12 @@ import {
 } from "@/shared/captionModels";
 import { applyCaptionPreset } from "../captionPresets";
 import {
+	DEFAULT_REMOVAL_OPTIONS,
+	FILLER_LANGUAGES,
+	fillerLanguage,
 	findRemovalRanges,
-	summarizeRemovalRanges,
 	type SourceRemovalRange,
+	summarizeRemovalRanges,
 } from "../fillerSilenceRemoval";
 import { SliderControl } from "../SliderControl";
 import {
@@ -99,10 +103,6 @@ export function CaptionGenerationSettings({
 	const modelReady = Boolean(whisperModelPath) && whisperModelDownloadStatus === "downloaded";
 	const isBusy = isGeneratingCaptions || isDownloading || captionModelLoading;
 	const model = getCaptionModel(captionModelId);
-	const removalRanges = findRemovalRanges(captionCues);
-	const removalSummary = summarizeRemovalRanges(removalRanges, clipRegions ?? []);
-	const nothingToRemove = removalSummary.fillerCount + removalSummary.silenceCount === 0;
-
 	return (
 		<section className="flex flex-col gap-5">
 			<div className="space-y-3 rounded-xl border border-border p-3">
@@ -208,39 +208,14 @@ export function CaptionGenerationSettings({
 					</Button>
 				</div>
 				{captionCueCount > 0 && (
-					<div className="space-y-1">
-						<Button
-							type="button"
-							variant="outline"
-							disabled={nothingToRemove || isBusy || !onRemoveFillersAndSilences}
-							onClick={() => onRemoveFillersAndSilences?.(removalRanges)}
-							className="h-auto min-h-9 w-full whitespace-normal px-3 py-2 text-sm"
-						>
-							{tSettings(
-								"captions.removeFillersSilences",
-								"Remove fillers and silences",
-							)}
-						</Button>
-						<p className="text-[11px] leading-relaxed text-muted-foreground">
-							{nothingToRemove
-								? tSettings(
-										"captions.removeFillersSilencesNone",
-										"No filler words or long pauses found",
-									)
-								: tSettings(
-										"captions.removeFillersSilencesPreview",
-										"Filler words: {{fillers}}, long pauses: {{silences}}, {{seconds}}s",
-										{
-											fillers: removalSummary.fillerCount,
-											silences: removalSummary.silenceCount,
-											seconds: formatNumber(
-												removalSummary.removedMs / 1000,
-												1,
-											),
-										},
-									)}
-						</p>
-					</div>
+					<SpeechRemovalSettings
+						key={JSON.stringify([captionCues[0]?.id, autoCaptionSettings.language])}
+						captionCues={captionCues}
+						clipRegions={clipRegions}
+						isBusy={isBusy}
+						language={autoCaptionSettings.language}
+						onRemoveFillersAndSilences={onRemoveFillersAndSilences}
+					/>
 				)}
 				{advanced && (
 					<Button
@@ -428,5 +403,107 @@ export function CaptionGenerationSettings({
 				)}
 			</div>
 		</section>
+	);
+}
+
+export function SpeechRemovalSettings({
+	captionCues = [],
+	clipRegions = [],
+	onRemoveFillersAndSilences,
+	language,
+	isBusy,
+}: Pick<
+	CaptionGenerationSettingsProps,
+	"captionCues" | "clipRegions" | "onRemoveFillersAndSilences"
+> & {
+	language: string;
+	isBusy: boolean;
+}) {
+	const tSettings = useScopedT("settings");
+	const { locale } = useI18n();
+	const names = new Intl.DisplayNames(locale, { type: "language" });
+	const formatSeconds = new Intl.NumberFormat(locale, {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	}).format;
+	const languageLabel = tSettings("captions.fillerLanguage", "Filler word language");
+	const [selectedLanguage, setSelectedLanguage] = useState(() => fillerLanguage(language));
+	const [minimumPause, setMinimumPause] = useState(DEFAULT_REMOVAL_OPTIONS.minSilenceMs / 1000);
+	const pausesOnly = selectedLanguage === "off";
+	const removalRanges = findRemovalRanges(captionCues, {
+		...DEFAULT_REMOVAL_OPTIONS,
+		language: selectedLanguage,
+		removeFillers: !pausesOnly,
+		minSilenceMs: Math.round(minimumPause * 1000),
+	});
+	const removalSummary = summarizeRemovalRanges(removalRanges, clipRegions);
+	const nothingToRemove = removalSummary.fillerCount + removalSummary.silenceCount === 0;
+	return (
+		<div className="space-y-3">
+			<div className="space-y-1">
+				<div className="text-xs">{languageLabel}</div>
+				<Select
+					aria-label={languageLabel}
+					value={selectedLanguage}
+					onValueChange={setSelectedLanguage}
+					disabled={isBusy}
+				>
+					<SelectTrigger className="h-9 w-full min-w-0 text-xs">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="off">
+							{tSettings("captions.pausesOnly", "Pauses only")}
+						</SelectItem>
+						{FILLER_LANGUAGES.map((code) => (
+							<SelectItem key={code} value={code}>
+								{names.of(code) ?? code}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<SliderControl
+				label={tSettings("captions.minimumPause", "Minimum pause (seconds)")}
+				value={minimumPause}
+				min={0.5}
+				max={5}
+				step={0.1}
+				onChange={setMinimumPause}
+				formatValue={formatSeconds}
+				endContent={
+					<span className="text-xs tabular-nums">{formatSeconds(minimumPause)}</span>
+				}
+			/>
+			<Button
+				type="button"
+				variant="outline"
+				disabled={nothingToRemove || isBusy || !onRemoveFillersAndSilences}
+				onClick={() => onRemoveFillersAndSilences?.(removalRanges)}
+				className="h-auto min-h-9 w-full whitespace-normal px-3 py-2 text-sm"
+			>
+				{pausesOnly
+					? tSettings("captions.shortenPauses", "Shorten pauses")
+					: tSettings("captions.removeFillersSilences", "Remove fillers and silences")}
+			</Button>
+			<p aria-live="polite" className="text-[11px] leading-relaxed text-muted-foreground">
+				{nothingToRemove
+					? pausesOnly
+						? tSettings("captions.noLongPauses", "No long pauses found")
+						: tSettings(
+								"captions.removeFillersSilencesNone",
+								"No filler words or long pauses found",
+							)
+					: tSettings(
+							"captions.removeFillersSilencesPreview",
+							"Filler words: {{fillers}}, long pauses: {{silences}}, {{seconds}}s",
+							{
+								fillers: removalSummary.fillerCount,
+								silences: removalSummary.silenceCount,
+								seconds: formatSeconds(removalSummary.removedMs / 1000),
+							},
+						)}
+			</p>
+		</div>
 	);
 }

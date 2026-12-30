@@ -31,23 +31,89 @@ function createIds() {
 describe("isFillerWord", () => {
 	it("matches hesitation sounds and ignores real words", () => {
 		for (const word of ["um", "Umm,", "uh", "UHH.", "erm", "hmm", "mm"]) {
-			expect(isFillerWord(word)).toBe(true);
+			expect(isFillerWord(word, "en")).toBe(true);
 		}
 		for (const word of ["umbrella", "the", "hello", "mother", "error", "er", "ah", ""]) {
-			expect(isFillerWord(word)).toBe(false);
+			expect(isFillerWord(word, "en")).toBe(false);
 		}
 	});
 });
 
 describe("findRemovalRanges", () => {
-	it("finds filler words between spoken words", () => {
-		const ranges = findRemovalRanges([
-			cue([
-				["so", 0, 200],
-				["um", 250, 500],
-				["this", 550, 800],
-			]),
+	it.each([
+		["fr-CA", "Euh…"],
+		["de", "Ähm,"],
+		["ja", "えーと"],
+		["en-US", "Umm,"],
+	])("recognizes only the chosen speech language (%s)", (language, text) => {
+		const words = cue([[text, 50, 200]]);
+		expect(findRemovalRanges([words], { ...DEFAULT_REMOVAL_OPTIONS, language })).toEqual([
+			{ startMs: 50, endMs: 200, kind: "filler" },
 		]);
+		expect(findRemovalRanges([words], { ...DEFAULT_REMOVAL_OPTIONS, language: "es" })).toEqual(
+			[],
+		);
+	});
+
+	it.each([
+		"auto",
+		"xx",
+		"pt-BR",
+		"de",
+	])("keeps um as speech for %s while finding pauses", (language) => {
+		const words = cue([
+			["um", 0, 100],
+			["go", 1100, 1300],
+		]);
+		expect(findRemovalRanges([words], { ...DEFAULT_REMOVAL_OPTIONS, language })).toEqual([
+			{ startMs: 250, endMs: 950, kind: "silence" },
+		]);
+	});
+
+	it("uses the original speech timings even while a translation is visible", () => {
+		const active = cue([
+			["um", 0, 100],
+			["now", 200, 400],
+		]);
+		const translated = {
+			...active,
+			language: "en",
+			alternates: [
+				{
+					language: "original",
+					text: "euh",
+					words: [{ text: "euh", startMs: 200, endMs: 400 }],
+				},
+			],
+		};
+		expect(
+			findRemovalRanges([translated], { ...DEFAULT_REMOVAL_OPTIONS, language: "fr" }),
+		).toEqual([{ startMs: 200, endMs: 400, kind: "filler" }]);
+	});
+
+	it("includes pauses at the threshold and keeps shorter pauses", () => {
+		const words = cue([
+			["a", 0, 100],
+			["b", 1100, 1200],
+			["c", 3200, 3500],
+		]);
+		expect(findRemovalRanges([words])).toHaveLength(2);
+		expect(
+			findRemovalRanges([words], { ...DEFAULT_REMOVAL_OPTIONS, minSilenceMs: 2000 }),
+		).toEqual([{ startMs: 1350, endMs: 3050, kind: "silence" }]);
+	});
+
+	it("finds filler words between spoken words", () => {
+		const ranges = findRemovalRanges(
+			[
+				cue([
+					["so", 0, 200],
+					["um", 250, 500],
+					["this", 550, 800],
+				]),
+			],
+			{ ...DEFAULT_REMOVAL_OPTIONS, language: "en" },
+		);
 		expect(ranges).toEqual([{ startMs: 250, endMs: 500, kind: "filler" }]);
 	});
 
@@ -72,13 +138,16 @@ describe("findRemovalRanges", () => {
 	});
 
 	it("reports a filler inside a long pause as its own detection", () => {
-		const ranges = findRemovalRanges([
-			cue([
-				["hello", 0, 500],
-				["um", 1500, 1800],
-				["world", 4000, 4500],
-			]),
-		]);
+		const ranges = findRemovalRanges(
+			[
+				cue([
+					["hello", 0, 500],
+					["um", 1500, 1800],
+					["world", 4000, 4500],
+				]),
+			],
+			{ ...DEFAULT_REMOVAL_OPTIONS, language: "en" },
+		);
 		expect(ranges).toEqual([
 			{ startMs: 650, endMs: 3850, kind: "silence" },
 			{ startMs: 1500, endMs: 1800, kind: "filler" },
@@ -111,7 +180,7 @@ describe("findRemovalRanges", () => {
 					["b", 5000, 5100],
 				]),
 			],
-			{ ...DEFAULT_REMOVAL_OPTIONS, removeFillers: false },
+			{ ...DEFAULT_REMOVAL_OPTIONS, language: "en", removeFillers: false },
 		);
 		expect(ranges).toEqual([{ startMs: 450, endMs: 4850, kind: "silence" }]);
 	});
@@ -124,11 +193,13 @@ describe("findRemovalRanges", () => {
 		]);
 		const noFillers = findRemovalRanges([words], {
 			...DEFAULT_REMOVAL_OPTIONS,
+			language: "en",
 			removeFillers: false,
 		});
 		expect(noFillers).toEqual([{ startMs: 450, endMs: 4850, kind: "silence" }]);
 		const noSilences = findRemovalRanges([words], {
 			...DEFAULT_REMOVAL_OPTIONS,
+			language: "en",
 			removeSilences: false,
 		});
 		expect(noSilences).toEqual([{ startMs: 150, endMs: 300, kind: "filler" }]);

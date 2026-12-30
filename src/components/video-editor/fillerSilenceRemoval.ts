@@ -1,3 +1,4 @@
+import { chooseVariant } from "./captionTracks";
 import { withSourceEnd } from "./clipSpanChange";
 import {
 	type CaptionCue,
@@ -16,6 +17,8 @@ export interface SourceRemovalRange {
 }
 
 export interface RemovalOptions {
+	/** Original speech language. Unknown languages allow pause removal only. */
+	language: string;
 	removeFillers: boolean;
 	removeSilences: boolean;
 	/** Gaps between spoken words at least this long count as silence. */
@@ -25,16 +28,47 @@ export interface RemovalOptions {
 }
 
 export const DEFAULT_REMOVAL_OPTIONS: RemovalOptions = {
+	language: "auto",
 	removeFillers: true,
 	removeSilences: true,
 	minSilenceMs: 1000,
 	keepPauseMs: 300,
 };
 
-const FILLER_PATTERN = /^(?:u+m+|u+h+|e+r+m+|h+m+|m+h?m+)$/;
+// Keep lists conservative. For example, "um" is ordinary speech in German and Portuguese.
+const FILLER_PATTERNS = new Map([
+	["de", /^(?:äh+|äh+m+|hm+)$/u],
+	["en", /^(?:u+m+|u+h+|e+r+m+|h+m+|m+h?m+)$/u],
+	["es", /^(?:eh+|em+|eh+m+)$/u],
+	["fr", /^(?:euh+|euh+m+|hum+)$/u],
+	["it", /^(?:eh+m+|uh+m+|mh+m+)$/u],
+	["ja", /^(?:えーと|えっと|うーん)$/u],
+	["ko", /^(?:음+|어어+)$/u],
+	["nl", /^(?:uh+|uh+m+|eh+m+)$/u],
+	["pt", /^(?:hmm+|ãh+|humm+)$/u],
+	["ru", /^(?:э{2,}|э-э+|м-м+)$/u],
+	["tr", /^(?:ı{2,}|ee+|hmm+)$/u],
+	["vi", /^(?:ừm+|ờm+)$/u],
+	["zh", /^(?:呃+|嗯嗯+)$/u],
+]);
 
-export function isFillerWord(text: string): boolean {
-	return FILLER_PATTERN.test(text.toLowerCase().replace(/[^\p{L}]/gu, ""));
+export const FILLER_LANGUAGES = [...FILLER_PATTERNS.keys()];
+
+export function fillerLanguage(language: string) {
+	const base = language.toLowerCase().split("-")[0];
+	return FILLER_PATTERNS.has(base) ? base : "off";
+}
+
+export function isFillerWord(text: string, language: string): boolean {
+	const pattern = FILLER_PATTERNS.get(fillerLanguage(language));
+	return (
+		pattern?.test(
+			text
+				.normalize()
+				.toLowerCase()
+				.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, ""),
+		) ?? false
+	);
 }
 
 interface TimedWord {
@@ -58,7 +92,8 @@ function isTimed(word: { startMs: number; endMs: number }) {
 function collectWords(cues: CaptionCue[]): TimedWord[] {
 	return cues
 		.flatMap((cue): TimedWord[] => {
-			const timed = (cue.words ?? []).filter(isTimed);
+			// A translation may have different words and timings from the source audio.
+			const timed = (chooseVariant(cue, "original")?.words ?? []).filter(isTimed);
 			if (timed.length > 0) return timed;
 			return isTimed(cue)
 				? [{ text: cue.text, startMs: cue.startMs, endMs: cue.endMs, cue: true }]
@@ -101,7 +136,7 @@ export function findRemovalRanges(
 	};
 
 	for (const word of words) {
-		if (options.removeFillers && !word.cue && isFillerWord(word.text)) {
+		if (options.removeFillers && !word.cue && isFillerWord(word.text, options.language)) {
 			fillersSincePrevious.push(word);
 			continue;
 		}

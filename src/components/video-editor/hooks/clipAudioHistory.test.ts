@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import { useSourceAudioTrackSettings } from "../audio/useSourceAudioTrackSettings";
 import { projectCaptionCues } from "../captionTimeline";
-import { findRemovalRanges } from "../fillerSilenceRemoval";
+import { DEFAULT_REMOVAL_OPTIONS, findRemovalRanges } from "../fillerSilenceRemoval";
 import { useTimelineState } from "../state/useTimelineState";
 import type { ZoomRegion } from "../types";
 import { useClipRegionCommands } from "./useClipRegionCommands";
@@ -163,7 +163,9 @@ describe("clip source audio editing history", () => {
 			alternates: [{ language: "fr", text: "alors ceci" }],
 		};
 		render().timeline.setAutoCaptions([cue]);
-		render().clips.handleRemoveSourceRanges(findRemovalRanges([cue]));
+		render().clips.handleRemoveSourceRanges(
+			findRemovalRanges([cue], { ...DEFAULT_REMOVAL_OPTIONS, language: "en" }),
+		);
 		const { timeline, history } = render();
 		expect(timeline.autoCaptions.map((c) => c.text)).toEqual(["so", "this"]);
 		expect(timeline.autoCaptions.map((c) => c.alternates?.[0]?.text)).toEqual([

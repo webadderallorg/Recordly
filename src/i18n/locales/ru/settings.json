@@ -331,6 +331,11 @@
 		"useCustomModel": "Использовать свою модель",
 		"generatingStatus": "Создание субтитров. Это может занять некоторое время.",
 		"editSaved": "Субтитр обновлён",
+		"fillerLanguage": "Язык слов-паразитов",
+		"pausesOnly": "Только паузы",
+		"minimumPause": "Минимальная пауза (секунды)",
+		"shortenPauses": "Сократить паузы",
+		"noLongPauses": "Длинных пауз не найдено",
 		"removeFillersSilences": "Удалить слова-паразиты и паузы",
 		"removeFillersSilencesPreview": "Слова-паразиты: {{fillers}}, длинные паузы: {{silences}}, {{seconds}} с",
 		"removeFillersSilencesNone": "Слова-паразиты и длинные паузы не найдены"
