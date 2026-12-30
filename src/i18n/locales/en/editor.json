@@ -321,5 +321,12 @@
 			"saveFailed": "Could not save that preset. Check your browser storage settings and try again.",
 			"deleteFailed": "Could not delete that preset. Check your browser storage settings and try again."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "No long pauses found.",
+		"noFiller": "No filler words found.",
+		"nothingToRemove": "Nothing to remove on the timeline.",
+		"noSource": "No source video is loaded",
+		"analyzeFailed": "Could not analyze the recording audio."
 	}
 }

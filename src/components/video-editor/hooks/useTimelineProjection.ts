@@ -104,7 +104,15 @@ export function useTimelineProjection({
 	);
 	const effectiveZoomRegions: ZoomRegion[] = zoomRegions;
 	const effectiveCaptionRegions = useMemo(
-		() => projectCaptionCues(autoCaptions, clipRegions),
+		// Keep manual drafts selectable. Only a silent original with a translated
+		// counterpart should disappear from the active track.
+		() =>
+			projectCaptionCues(autoCaptions, clipRegions).filter(
+				(cue) =>
+					cue.text.trim() ||
+					(cue.language ?? "original") !== "original" ||
+					!cue.alternates?.some((track) => track.text.trim()),
+			),
 		[autoCaptions, clipRegions],
 	);
 	const timelinePlayheadTime = currentTime;

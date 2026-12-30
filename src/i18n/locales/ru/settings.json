@@ -330,7 +330,15 @@
 		"generation": "Создание",
 		"useCustomModel": "Использовать свою модель",
 		"generatingStatus": "Создание субтитров. Это может занять некоторое время.",
-		"editSaved": "Субтитр обновлён"
+		"editSaved": "Субтитр обновлён",
+		"tidyAnalyzing": "Анализ звука…",
+		"removeDeadAir": "Удалить тишину",
+		"removeFillers": "Убрать слова-паразиты",
+		"tidyPreviewDeadAir": "Сократить длинные паузы. Запись станет короче на {{seconds}} с.",
+		"tidyPreviewFillers": "Удалить слова-паразиты. Запись станет короче на {{seconds}} с.",
+		"tidyApply": "Применить",
+		"tidyKeepClip": "Оставьте хотя бы один клип.",
+		"tidyCancel": "Отмена"
 	},
 	"crop": {
 		"title": "Обрезка видео",

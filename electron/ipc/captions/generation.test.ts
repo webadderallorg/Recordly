@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	access: vi.fn(),
+	realpath: vi.fn(),
+	lstat: vi.fn(),
 	exec: vi.fn(),
 	readFile: vi.fn(),
 	stat: vi.fn(),
@@ -29,11 +31,14 @@ vi.mock("node:child_process", () => ({
 vi.mock("node:fs/promises", () => ({
 	default: {
 		access: mocks.access,
+		realpath: mocks.realpath,
+		lstat: mocks.lstat,
 		readFile: mocks.readFile,
 		stat: mocks.stat,
 		rm: mocks.rm,
 	},
 }));
+vi.mock("../../appPaths", () => ({ USER_DATA_PATH: "/tmp" }));
 vi.mock("electron", () => ({ app: { getPath: () => "/tmp" } }));
 vi.mock("../ffmpeg/binary", () => ({ getFfmpegBinaryPath: () => "/ffmpeg" }));
 vi.mock("../paths/binaries", () => ({ getBundledWhisperExecutableCandidates: () => ["/whisper"] }));
@@ -53,7 +58,7 @@ vi.mock("./parakeetModel", () => ({
 	getParakeetModelStatus: async () => ({ success: true, exists: true, path: "/parakeet-model" }),
 }));
 
-import { generateAutoCaptionsFromVideo } from "./generate";
+import { detectRecordingSilenceIntervals, generateAutoCaptionsFromVideo } from "./generate";
 import * as captionSegmentation from "./segment";
 
 const options = { videoPath: "/video.mp4", whisperModelPath: "/model.bin" };
@@ -289,7 +294,7 @@ describe("caption generation pipeline", () => {
 
 	it("keeps Parakeet phrase boundaries and word timings when silence detection fails", async () => {
 		mocks.managedModel.mockResolvedValue({
-			id: "parakeet-en",
+			id: "parakeet-v3",
 			engine: "parakeet",
 			path: "/verified/parakeet",
 		});
@@ -314,7 +319,7 @@ describe("caption generation pipeline", () => {
 		});
 		const result = await generateAutoCaptionsFromVideo({
 			videoPath: "/video.mp4",
-			captionModelId: "parakeet-en",
+			captionModelId: "parakeet-v3",
 		});
 		expect(result.cues.map(({ text }) => text)).toEqual(["Hello world.", "Next phrase."]);
 		expect(
@@ -391,5 +396,332 @@ describe("Parakeet caption generation", () => {
 		expect(mocks.parakeet).toHaveBeenCalledWith(expect.any(String), "/new-model");
 		expect(whisperCalls()).toHaveLength(0);
 		expect(result.cues).toEqual([]);
+	});
+});
+
+describe("dead air detection", () => {
+	const approve = async (file: string) => file;
+	it("protects system audio after only microphone transcription succeeds", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				micPath: "/video.mic.wav",
+				systemPath: "/video.system.wav",
+				usablePaths: ["/video.mic.wav", "/video.system.wav"],
+			},
+		]);
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (args.includes("0:a:1") || args.includes("/video.mp4"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			if (args.includes("/video.system.wav")) {
+				if (!args.includes("-nostats")) throw new Error("system extraction failed");
+				return {
+					stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 2",
+				};
+			}
+			return { stderr: "" };
+		});
+		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 2000 },
+		]);
+	});
+	it("allows fillers on single-stream recordings", async () => {
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (args.includes("0:a:1"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return { stderr: "" };
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 0, endMs: Infinity },
+		]);
+	});
+	it.each([false, true])("allows regular system siblings only (linked=%s)", async (linked) => {
+		const file = path.resolve("/import/video.mp4");
+		const systemPath = path.resolve("/import/video.system.wav");
+		mocks.companions.mockResolvedValue([
+			{ systemPath, micPath: "", usablePaths: [systemPath] },
+		]);
+		mocks.realpath.mockResolvedValue(linked ? path.resolve("/import/other.wav") : systemPath);
+		mocks.lstat.mockResolvedValue({ isFile: () => !linked });
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("0:a:0"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return {
+				stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 2",
+			};
+		});
+		const result = detectRecordingSilenceIntervals(file, async (candidate) =>
+			candidate === file ? file : null,
+		);
+		if (linked) {
+			await expect(result).rejects.toThrow("not approved");
+			expect(mocks.exec).not.toHaveBeenCalled();
+		} else {
+			await expect(result).resolves.toEqual([{ startMs: 1000, endMs: 2000 }]);
+			expect(mocks.exec.mock.calls.some(([, args]) => args.includes(systemPath))).toBe(true);
+		}
+	});
+	it.each([500, -500])("aligns signed webcam offset %i with recording time", async (offset) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/webcam.mp4", timeOffsetMs: offset });
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("0:a:0"))
+				throw Object.assign(new Error(), {
+					stderr: "Stream map '0:a:1' matches no streams.",
+				});
+			return {
+				stderr: args.includes("/webcam.mp4")
+					? "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 3"
+					: "[silencedetect @ 0x1] silence_start: 0\n[silencedetect @ 0x1] silence_end: 5",
+			};
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
+			{ startMs: 1000 + offset, endMs: 3000 + offset },
+		]);
+	});
+	it.each([
+		null,
+		"/external/other.mp4",
+	])("blocks denied or redirected companions before decoding (%s)", async (target) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/camera.mp4" });
+		await expect(
+			detectRecordingSilenceIntervals(options.videoPath, async (file) =>
+				file === "/camera.mp4" ? target : file,
+			),
+		).rejects.toThrow("not approved");
+		expect(mocks.exec).not.toHaveBeenCalled();
+	});
+	it("keeps speech from every embedded and companion track, including delayed audio", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				micPath: "/mic.wav",
+				systemPath: "/system.wav",
+				usablePaths: ["/mic.wav", "/system.wav"],
+			},
+		]);
+		mocks.delay.mockImplementation(async (path) => (path === "/mic.wav" ? 500 : 0));
+		const silenceByStream: Record<string, string> = {
+			"/mic.wav:0:a:0": "1 8",
+			"/video.mp4:0:a:0": "2 7",
+			"/video.mp4:0:a:1": "3 6",
+			"/system.wav:0:a:0": "4 5",
+		};
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			const file = args[args.indexOf("-i") + 1];
+			const map = args[args.indexOf("-map") + 1];
+			const times = silenceByStream[`${file}:${map}`];
+			if (!times)
+				throw Object.assign(new Error(), {
+					stderr: `Stream map '${map}' matches no streams.`,
+				});
+			const [start, end] = times.split(" ");
+			return {
+				stderr: `[silencedetect @ 0x1] silence_start: ${start}\n[silencedetect @ 0x1] silence_end: ${end}`,
+			};
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve)).toEqual([
+			{ startMs: 4000, endMs: 5000 },
+		]);
+		expect(mocks.exec.mock.calls[0][1]).toContainEqual(
+			expect.stringContaining("adelay=500:all=1"),
+		);
+	});
+	it("aborts when an additional track fails to decode", async () => {
+		mocks.companions.mockResolvedValue([
+			{ micPath: "/mic.wav", systemPath: "/system.wav", usablePaths: ["/mic.wav"] },
+		]);
+		mocks.exec
+			.mockResolvedValueOnce({
+				stderr: "[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: 5",
+			})
+			.mockRejectedValueOnce(
+				Object.assign(new Error(), { stderr: "Stream map '0:a:1' matches no streams." }),
+			)
+			.mockRejectedValueOnce(new Error("decode failed"));
+		await expect(detectRecordingSilenceIntervals(options.videoPath, approve)).rejects.toThrow(
+			"decode failed",
+		);
+	});
+});
+
+describe("effective audio tracks for filler protection", () => {
+	const approve = async (file: string) => file;
+	function tracks(silence: Record<string, string>) {
+		mocks.exec.mockImplementation(async (_bin: string, args: string[]) => {
+			if (!args.includes("-map")) return { stderr: "" };
+			const input = args[args.indexOf("-i") + 1];
+			const map = args[args.indexOf("-map") + 1];
+			const times = silence[`${input}:${map}`];
+			if (times === undefined)
+				throw Object.assign(new Error(), {
+					stderr: `Stream map '${map}' matches no streams.`,
+				});
+			return {
+				stderr: times
+					? `[silencedetect @ 0x1] silence_start: 1\n[silencedetect @ 0x1] silence_end: ${times}`
+					: "",
+			};
+		});
+	}
+	it("keeps embedded system speech when a native recording lost its system sidecar", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([]);
+		expect(
+			(await generateAutoCaptionsFromVideo(options)).cues[0].overlappingSystemSpeech,
+		).toBeDefined();
+		expect(whisperCalls()).toHaveLength(2);
+	});
+	it.each([
+		false,
+		true,
+	])("uses the native system sidecar once and protects extra speakers (extra stream=%s)", async (extra) => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.system.m4a"],
+			},
+		]);
+		tracks({
+			"/video.system.m4a:0:a:0": "",
+			"/video.mp4:0:a:0": "",
+			...(extra ? { "/video.mp4:0:a:1": "3" } : {}),
+		});
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: extra ? 1000 : 0, endMs: extra ? 3000 : Infinity },
+		]);
+	});
+	it("falls back to embedded audio after native mic extraction fails", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mp4:0:a:0": "" });
+		expect((await generateAutoCaptionsFromVideo(options)).cues[0].text).toBe("Hello world.");
+	});
+	it("intersects every embedded stream when native system audio may be missing", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.m4a",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.m4a"],
+			},
+		]);
+		tracks({ "/video.mic.m4a:0:a:0": "", "/video.mp4:0:a:0": "5", "/video.mp4:0:a:1": "3" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 3000 },
+		]);
+	});
+	it("keeps embedded system speech alongside a browser mic", async () => {
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "mac",
+				micPath: "/video.mic.wav",
+				systemPath: "/video.system.m4a",
+				usablePaths: ["/video.mic.wav"],
+			},
+		]);
+		tracks({ "/video.mic.wav:0:a:0": "", "/video.mp4:0:a:0": "2" });
+		expect(await detectRecordingSilenceIntervals(options.videoPath, approve, true)).toEqual([
+			{ startMs: 1000, endMs: 2000 },
+		]);
+	});
+	it.each([
+		true,
+		false,
+	])("protects system speech in an append (system stem present=%s)", async (hasSystem) => {
+		const stem = "/.recordly-media/12345678-1234-1234-1234-123456789012";
+		const micPath = stem + ".mic.wav",
+			systemPath = stem + ".system.wav",
+			file = stem + ".mp4";
+		mocks.companions.mockResolvedValue([
+			{
+				platform: "win",
+				micPath,
+				systemPath,
+				usablePaths: hasSystem ? [micPath, systemPath] : [micPath],
+			},
+		]);
+		tracks({ [micPath + ":0:a:0"]: "", [file + ":0:a:0"]: "", [systemPath + ":0:a:0"]: "2" });
+		expect(await detectRecordingSilenceIntervals(file, approve, true)).toEqual(
+			hasSystem ? [{ startMs: 1000, endMs: 2000 }] : [],
+		);
+	});
+	it.each([
+		"system",
+		"mix",
+		"neither",
+	])("uses the embedded mix only after a failed system pass (available: %s)", async (available) => {
+		const stem = "/.recordly-media/12345678-1234-1234-1234-123456789012";
+		const micPath = stem + ".mic.wav",
+			systemPath = stem + ".system.wav",
+			videoPath = stem + ".mp4";
+		mocks.companions.mockResolvedValue([
+			{ platform: "win", micPath, systemPath, usablePaths: [micPath, systemPath] },
+		]);
+		tracks({
+			[micPath + ":0:a:0"]: "",
+			...(available === "system" ? { [systemPath + ":0:a:0"]: "" } : {}),
+			...(available !== "neither" ? { [videoPath + ":0:a:0"]: "" } : {}),
+		});
+		const mic = { text: "Hello", startMs: 0, endMs: 900 };
+		const reply = { text: "Reply", startMs: 1000, endMs: 1900, leadingSpace: true };
+		mocks.parakeet
+			.mockResolvedValueOnce([{ id: "mic", ...mic, words: [mic] }])
+			.mockResolvedValue([
+				{ id: "other", text: "Hello Reply", startMs: 0, endMs: 1900, words: [mic, reply] },
+			]);
+		const { cues } = await generateAutoCaptionsFromVideo({ videoPath });
+		const extracted = mocks.exec.mock.calls
+			.filter(([, args]) => args.includes("pcm_s16le"))
+			.map(([, args]) => args[args.indexOf("-i") + 1]);
+		expect(extracted).toEqual(
+			available === "system" ? [micPath, systemPath] : [micPath, systemPath, videoPath],
+		);
+		expect(cues.map((cue) => cue.text)).toEqual(
+			available === "neither" ? ["Hello"] : ["Hello", "Reply"],
+		);
+		expect(cues[0].overlappingSystemSpeech).toEqual(
+			available === "system" ? [{ startMs: 0, endMs: 900 }] : undefined,
+		);
+	});
+	it.each([
+		500, -500, -1000,
+	])("aligns webcam-only transcript and word times by %i ms", async (offset) => {
+		mocks.session.mockResolvedValue({ webcamPath: "/camera.mp4", timeOffsetMs: offset });
+		tracks({ "/camera.mp4:0:a:0": "" });
+		const { cues } = await generateAutoCaptionsFromVideo(options);
+		expect(cues[0]).toMatchObject({
+			startMs: Math.max(0, offset),
+			endMs: 2080 + offset,
+			text: offset === -1000 ? "world." : "Hello world.",
+		});
+		expect(cues[0].words?.map(({ startMs, endMs }) => [startMs, endMs])).toEqual(
+			[
+				[0, 900],
+				[900, 2000],
+			]
+				.filter(([, end]) => end + offset > 0)
+				.map(([start, end]) => [Math.max(0, start + offset), end + offset]),
+		);
 	});
 });

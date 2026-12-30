@@ -25,6 +25,7 @@ import {
 } from "./hudOverlayBounds";
 import {
 	getHudOverlayTaskbarOptions,
+	setTeleprompterFocus,
 	supportsResizableHudOverlay,
 	supportsX11HudWindowDrag,
 } from "./hudOverlayWindowOptions";
@@ -42,6 +43,7 @@ import {
 	nativeCaptureProcess,
 } from "./ipc/state";
 import type { CaptureArea } from "./ipc/types";
+import { confirmWindowsDisplayAffinity } from "./ipc/windowsDisplayAffinity";
 import { nativeT } from "./nativeI18n";
 import { startOnboardingIntro } from "./onboardingIntro";
 import { permissionAccessoryWindowOwners } from "./permissionAccessoryWindowOwner";
@@ -78,6 +80,7 @@ let hudOverlaySourceSelectionActive = false;
 let hudOverlayMouseReassertTimer: NodeJS.Timeout | null = null;
 let hudOverlayRecordingActive = false;
 let hudCaptureStarting = false;
+let hudOverlayTeleprompterActive = false;
 let hudOverlayWebcamPreviewVisible = false;
 let hudOverlayInteractiveBounds: Array<{
 	left: number;
@@ -224,22 +227,26 @@ function loadHudOverlayCaptureProtectionSetting(): boolean {
 }
 
 export function getHudOverlayCaptureProtectionEnabled(): boolean {
-	return loadHudOverlayCaptureProtectionSetting();
+	return loadHudOverlayCaptureProtectionSetting() || hudOverlayTeleprompterActive;
 }
 
-function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): void {
-	if (!supportsHudCaptureProtection(process.platform)) {
-		return;
-	}
-
+function applyHudOverlayCaptureProtectionToWindow(hud: BrowserWindow, enabled: boolean): boolean {
+	if (!supportsHudCaptureProtection(process.platform)) return false;
 	try {
-		// Keep the idle HUD visible to screenshots and other capture applications.
-		hud.setContentProtection(
-			shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting),
-		);
+		// Keep the ordinary idle HUD visible, but protect scripts as soon as they appear.
+		hud.setContentProtection(shouldProtectHudWindow(enabled));
+		return true;
 	} catch (error) {
 		console.warn("Failed to apply HUD capture protection:", error);
+		return false;
 	}
+}
+
+function shouldProtectHudWindow(enabled: boolean) {
+	return (
+		hudOverlayTeleprompterActive ||
+		shouldProtectHudCapture(enabled, hudOverlayRecordingActive, hudCaptureStarting)
+	);
 }
 
 export function beginHudCaptureProtection(): void {
@@ -257,15 +264,9 @@ ipcMain.handle("finish-recording-startup", () => {
 });
 
 export function reassertHudOverlayCaptureProtection(): boolean {
-	const enabled = loadHudOverlayCaptureProtectionSetting();
+	const enabled = getHudOverlayCaptureProtectionEnabled();
 	const hud = getHudOverlayWindow();
-	if (!hud) {
-		return enabled;
-	}
-
-	applyHudOverlayCaptureProtectionToWindow(hud, enabled);
-
-	return enabled;
+	return hud !== null && applyHudOverlayCaptureProtectionToWindow(hud, enabled);
 }
 
 function persistHudOverlayCaptureProtectionSetting(enabled: boolean): void {
@@ -629,8 +630,69 @@ export function getHudOverlayInteractiveBounds() {
 	return hudOverlayInteractiveBounds;
 }
 
+// Keep a token until Windows confirms release. A disabled HUD at initial mount
+// needs no probe, but a failed release must still be retried.
+let windowsTeleprompterRequest: symbol | undefined;
+ipcMain.handle("hud-overlay-set-teleprompter-active", async (event, active: boolean) => {
+	const hud = getHudOverlayWindow();
+	if (!hud || hud.webContents !== event.sender || typeof active !== "boolean") return false;
+	// The requested state can already be false while a native release is pending or failed.
+	const needsNativeUpdate = process.platform === "darwin" && Boolean(nativeCaptureProcess);
+	if (
+		!active &&
+		!hudOverlayTeleprompterActive &&
+		!needsNativeUpdate &&
+		!windowsTeleprompterRequest
+	)
+		return true;
+	hudOverlayTeleprompterActive = active;
+	const applied = reassertHudOverlayCaptureProtection();
+	if (process.platform === "win32") {
+		const request = Symbol();
+		windowsTeleprompterRequest = request;
+		const expected = shouldProtectHudWindow(getHudOverlayCaptureProtectionEnabled());
+		const confirmed = applied && (await confirmWindowsDisplayAffinity(hud, expected));
+		if (
+			windowsTeleprompterRequest !== request ||
+			getHudOverlayWindow() !== hud ||
+			hud.webContents !== event.sender
+		)
+			return false;
+		if (
+			!confirmed ||
+			expected !== shouldProtectHudWindow(getHudOverlayCaptureProtectionEnabled())
+		) {
+			hudOverlayTeleprompterActive = false;
+			if (active) reassertHudOverlayCaptureProtection();
+			return false;
+		}
+		if (!active) windowsTeleprompterRequest = undefined;
+		return true;
+	}
+	// ScreenCaptureKit can already be running before the renderer enters recording.
+	// Never let the HUD reveal the script on an unconfirmed live filter update.
+	if (needsNativeUpdate) {
+		const result = await queueHudCaptureProtection();
+		if (!result.success) return false;
+	}
+	return (
+		getHudOverlayWindow()?.webContents === event.sender &&
+		hudOverlayTeleprompterActive === active
+	);
+});
+
+// The macOS HUD uses a non-activating panel for script editing.
+ipcMain.on("hud-overlay-set-keyboard-focus", (event, focus: boolean) => {
+	const hud = getHudOverlayWindow();
+	if (!hud || hud.webContents !== event.sender || process.platform !== "darwin") return;
+	setTeleprompterFocus(hud, focus);
+});
+
 let hudCaptureProtectionUpdates = Promise.resolve();
-ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) => {
+ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) =>
+	queueHudCaptureProtection(Boolean(enabled)),
+);
+function queueHudCaptureProtection(enabled?: boolean) {
 	// Settings can be open in more than one window. Match each helper acknowledgement
 	// to one change and persist preferences in the same order as capture updates.
 	const update = hudCaptureProtectionUpdates.then(() => setHudCaptureProtection(enabled));
@@ -639,17 +701,17 @@ ipcMain.handle("set-hud-overlay-capture-protection", (_event, enabled: boolean) 
 		() => undefined,
 	);
 	return update;
-});
+}
 
-async function setHudCaptureProtection(enabled: boolean) {
-	loadHudOverlayCaptureProtectionSetting();
+async function setHudCaptureProtection(enabled?: boolean) {
+	const preference = enabled ?? loadHudOverlayCaptureProtectionSetting();
 	// ScreenCaptureKit ignores window content protection. Update its live filter
 	// before saving the preference or reporting that the change succeeded.
 	if (process.platform === "darwin" && nativeCaptureProcess) {
 		try {
 			const excludedProcessIds = getHudCaptureExcludedProcessIds(
 				"darwin",
-				Boolean(enabled),
+				preference || hudOverlayTeleprompterActive,
 				process.pid,
 			);
 			await sendNativeHudCaptureExclusions(nativeCaptureProcess, excludedProcessIds);
@@ -658,8 +720,10 @@ async function setHudCaptureProtection(enabled: boolean) {
 			return { success: false, enabled: hudOverlayHiddenFromCapture };
 		}
 	}
-	hudOverlayHiddenFromCapture = Boolean(enabled);
-	persistHudOverlayCaptureProtectionSetting(hudOverlayHiddenFromCapture);
+	if (enabled !== undefined) {
+		hudOverlayHiddenFromCapture = enabled;
+		persistHudOverlayCaptureProtectionSetting(enabled);
+	}
 
 	reassertHudOverlayCaptureProtection();
 
@@ -768,7 +832,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 		hasShownHudWindow = true;
 		// Showing or changing native window state can recreate platform window
 		// flags. Reassert capture protection on both sides of the transition.
-		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 		if (process.platform === "win32") {
 			// A focusable window is required for a Windows taskbar entry, but the
 			// always-on-top HUD must not steal focus when Recordly starts.
@@ -777,7 +841,7 @@ export function createHudOverlayWindow(): BrowserWindow {
 			win.show();
 		}
 		win.moveTop();
-		applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+		applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 		if (process.platform === "win32" && isHudOverlayMousePassthroughSupported()) {
 			win.setIgnoreMouseEvents(false);
 			setTimeout(() => {
@@ -788,10 +852,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 		}
 	};
 
-	applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+	applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 	win.on("show", () => {
 		if (!win.isDestroyed()) {
-			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+			applyHudOverlayCaptureProtectionToWindow(win, getHudOverlayCaptureProtectionEnabled());
 			if (hiddenHud?.window === win) hiddenHud = null;
 			if (readyRecordingHud === win) recordingHudHandoff.complete(win);
 			void announceShown();
@@ -938,6 +1002,8 @@ export function createHudOverlayWindow(): BrowserWindow {
 		screen.removeListener("display-metrics-changed", handleDisplayMetricsChanged);
 		if (hudOverlayWindow === win) {
 			hudOverlayWindow = null;
+			windowsTeleprompterRequest = undefined;
+			hudOverlayTeleprompterActive = false;
 			recordingHudHandoff.waitForHud(null);
 			x11HudRecordingShapeKey = "";
 			hiddenHud = null;

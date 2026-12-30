@@ -1,6 +1,7 @@
 import path from "node:path";
 import { BrowserWindow, dialog, ipcMain } from "electron";
 import { isCaptionModelId } from "../../../src/shared/captionModels";
+import { isTrustedRenderer } from "../../trustedRenderer";
 import {
 	deleteCaptionModel,
 	downloadCaptionModel,
@@ -9,6 +10,7 @@ import {
 } from "../captions/captionModels";
 import {
 	type AutoCaptionGenerationOptions,
+	detectRecordingSilenceIntervals,
 	generateAutoCaptionsFromVideo,
 } from "../captions/generate";
 import {
@@ -26,8 +28,10 @@ import {
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
 import {
 	hasProjectFileExtension,
+	isAllowedLocalReadPath,
 	loadProjectFromPath,
 	rememberApprovedLocalReadPath,
+	resolveApprovedLocalMediaPath,
 } from "../project/manager";
 import { setCurrentProjectPath } from "../state";
 import { approveUserPath, getDirectoryForDialog, getRecordingsDirPath } from "../utils";
@@ -350,6 +354,48 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return { success: false, error: String(error) };
 		}
 	});
+
+	const scans = new WeakMap<Electron.WebContents, AbortController>();
+	ipcMain.handle("cancel-recording-silence", (event) => {
+		if (isTrustedRenderer(event)) scans.get(event.sender)?.abort();
+	});
+	ipcMain.handle(
+		"detect-recording-silence",
+		async (event, options: { videoPath: string; protectOtherTracks?: boolean }) => {
+			if (!isTrustedRenderer(event)) return { success: false, error: "Untrusted renderer" };
+			if (!options || typeof options.videoPath !== "string") {
+				return { success: false, error: "videoPath is required" };
+			}
+			if (!isAllowedLocalReadPath(options.videoPath)) {
+				return { success: false, error: "Path not approved" };
+			}
+			const owner = event.sender;
+			scans.get(owner)?.abort();
+			const scan = new AbortController();
+			scans.set(owner, scan);
+			const cancel = () => scan.abort();
+			owner.once("destroyed", cancel);
+			owner.once("render-process-gone", cancel);
+			try {
+				const intervals = await detectRecordingSilenceIntervals(
+					options.videoPath,
+					resolveApprovedLocalMediaPath,
+					options.protectOtherTracks === true,
+					scan.signal,
+				);
+				scan.signal.throwIfAborted();
+				return { success: true, intervals };
+			} catch (error) {
+				if (scan.signal.aborted) return { success: false, canceled: true };
+				console.error("Failed to detect recording silence:", error);
+				return { success: false, error: String(error) };
+			} finally {
+				owner.removeListener("destroyed", cancel);
+				owner.removeListener("render-process-gone", cancel);
+				if (scans.get(owner) === scan) scans.delete(owner);
+			}
+		},
+	);
 
 	ipcMain.handle("generate-auto-captions", async (_, options: AutoCaptionGenerationOptions) => {
 		if (generatingCaptions || deletingModel)

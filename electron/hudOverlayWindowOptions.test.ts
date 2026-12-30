@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	getHudOverlayTaskbarOptions,
+	setTeleprompterFocus,
 	supportsResizableHudOverlay,
 	supportsX11HudWindowDrag,
 } from "./hudOverlayWindowOptions";
@@ -56,4 +57,27 @@ describe("getHudOverlayTaskbarOptions", () => {
 			focusable: false,
 		});
 	});
+});
+
+it("releases only the active panel after repeated script focus requests", () => {
+	let key = false;
+	let releases = 0;
+	const panel = {
+		webContents: {
+			focus: () => {
+				key = true;
+			},
+		},
+		isFocused: () => key,
+		blur: () => {
+			releases++;
+			key = false;
+		},
+	};
+	setTeleprompterFocus(panel, true);
+	setTeleprompterFocus(panel, true);
+	expect(key).toBe(true);
+	setTeleprompterFocus(panel, false);
+	setTeleprompterFocus(panel, false);
+	expect(releases).toBe(1);
 });

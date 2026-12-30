@@ -1,5 +1,10 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { createCaptionCue } from "./captionOps";
 import { captionSpanToSource, projectCaptionCues, retimeCaptionFragment } from "./captionTimeline";
+import { useTimelineProjection } from "./hooks/useTimelineProjection";
+import { useTimelineState } from "./state/useTimelineState";
 
 const clips = [
 	{ id: "a", startMs: 0, endMs: 1000, sourceStartMs: 0, speed: 3 },
@@ -55,4 +60,35 @@ describe("caption timeline projection", () => {
 			endMs: 7800,
 		});
 	});
+});
+
+it("keeps a new draft selectable alongside other captions and hides only silent originals", () => {
+	const draft = createCaptionCue({ startMs: 0, endMs: 500 });
+	const silent = {
+		id: "silent",
+		startMs: 500,
+		endMs: 1000,
+		language: "original",
+		text: "",
+		alternates: [{ language: "de", text: "Hallo" }],
+	};
+	const spoken = { ...silent, id: "spoken", startMs: 1000, endMs: 1500, text: "Hello" };
+	function CaptionIds() {
+		const { effectiveCaptionRegions } = useTimelineProjection({
+			timeline: {
+				...useTimelineState(),
+				autoCaptions: [draft, silent, spoken],
+				clipRegions: clips,
+				selectedCaptionId: spoken.id,
+			},
+			duration: 3,
+			currentTime: 0,
+			nextClipIdRef: { current: 1 },
+			initializedRef: { current: true },
+			autoFullTrackIdRef: { current: null },
+			autoFullTrackEndRef: { current: null },
+		});
+		return effectiveCaptionRegions.map((cue) => cue.sourceCueId).join(",");
+	}
+	expect(renderToStaticMarkup(createElement(CaptionIds))).toBe([draft.id, spoken.id].join(","));
 });

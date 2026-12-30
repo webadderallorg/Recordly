@@ -105,5 +105,24 @@
 		"updateAndRestart": "Güncelle ve yeniden başlat",
 		"restartToUpdate": "Güncellemek için yeniden başlat",
 		"tryAgain": "Tekrar dene"
+	},
+	"teleprompter": {
+		"disable": "Otomatik metin okuyucuyu gizle",
+		"enable": "Otomatik metin okuyucuyu göster",
+		"pause": "Duraklat",
+		"play": "Oynat",
+		"title": "Otomatik metin okuyucu",
+		"done": "Bitti",
+		"edit": "Düzenle",
+		"restart": "Başa dön",
+		"close": "Otomatik metin okuyucuyu kapat",
+		"placeholder": "Metninizi buraya yapıştırın veya yazın. Recordly metni kayıtlarda gizler ancak diğer uygulamalarda ekran paylaşırken metin görünebilir.",
+		"slow": "Yavaş",
+		"speed": "Kaydırma hızı",
+		"fast": "Hızlı",
+		"fontSize": "Metin boyutu",
+		"mirror": "Aynala",
+		"voice": "Sesimi takip et",
+		"voiceSensitivity": "Hassasiyet"
 	}
 }

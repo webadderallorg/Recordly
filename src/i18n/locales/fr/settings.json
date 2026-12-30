@@ -312,7 +312,15 @@
 			"parakeet-v3": "25 langues européennes",
 			"whisper-base": "Multilingue · 99 langues",
 			"whisper-small": "Multilingue · 99 langues"
-		}
+		},
+		"tidyAnalyzing": "Analyse de l’audio…",
+		"removeDeadAir": "Supprimer les silences",
+		"removeFillers": "Supprimer les tics de langage",
+		"tidyPreviewDeadAir": "Raccourcir les longues pauses pour gagner {{seconds}} s.",
+		"tidyPreviewFillers": "Supprimer les tics de langage pour gagner {{seconds}} s.",
+		"tidyApply": "Appliquer",
+		"tidyKeepClip": "Conservez au moins un clip.",
+		"tidyCancel": "Annuler"
 	},
 	"crop": {
 		"title": "Recadrer la vidéo",

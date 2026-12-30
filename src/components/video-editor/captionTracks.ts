@@ -29,6 +29,9 @@ export function chooseVariant(cue: CaptionCue, language: string) {
 	if (tracks.length === 1) return cue;
 	return {
 		id: cue.id,
+		...(cue.overlappingSystemSpeech && {
+			overlappingSystemSpeech: cue.overlappingSystemSpeech,
+		}),
 		startMs: cue.startMs,
 		endMs: cue.endMs,
 		...selected,

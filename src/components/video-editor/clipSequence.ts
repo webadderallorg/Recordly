@@ -67,14 +67,15 @@ export function mapClipSequenceTime(
 	time: number,
 	before: ClipRegion[],
 	after: ClipRegion[],
+	originalEndMs?: number,
 ): number {
-	if (before.length === 0) return time;
+	if (before.length === 0 && originalEndMs === undefined) return time;
 	const sorted = sortClipRegions(before);
 	const owner = sorted.find((clip) => time >= clip.startMs && time < clip.endMs);
 	const next = owner && after.find((clip) => clip.id === owner.id);
 	if (owner && next) return mapWithinClip(time, owner, next);
 
-	const beforeEnd = Math.max(...before.map((clip) => clip.endMs));
+	const beforeEnd = originalEndMs ?? Math.max(...before.map((clip) => clip.endMs));
 	const afterEnd = Math.max(0, ...after.map((clip) => clip.endMs));
 	// Independently timed content beyond footage keeps its distance from the end.
 	if (time >= beforeEnd) return Math.round(afterEnd + time - beforeEnd);
@@ -89,9 +90,10 @@ export function rippleRegionAnchors<T extends { startMs: number; endMs: number }
 	regions: T[],
 	before: ClipRegion[],
 	after: ClipRegion[],
+	originalEndMs?: number,
 ): T[] {
 	return regions.map((region) => {
-		const startMs = mapClipSequenceTime(region.startMs, before, after);
+		const startMs = mapClipSequenceTime(region.startMs, before, after, originalEndMs);
 		return { ...region, startMs, endMs: startMs + region.endMs - region.startMs };
 	});
 }

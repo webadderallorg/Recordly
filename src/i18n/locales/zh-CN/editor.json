@@ -321,5 +321,12 @@
 			"saveFailed": "无法保存此预设。请检查浏览器存储设置后重试。",
 			"deleteFailed": "无法删除此预设。请检查浏览器存储设置后重试。"
 		}
+	},
+	"tidy": {
+		"noDeadAir": "未找到较长的停顿。",
+		"noFiller": "未找到语气词。",
+		"nothingToRemove": "时间线上没有可移除的内容。",
+		"noSource": "未加载源视频",
+		"analyzeFailed": "无法分析录制的音频。"
 	}
 }

@@ -8,11 +8,14 @@ import type { CaptionModelId } from "../../../src/shared/captionModels";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { getBundledWhisperExecutableCandidates } from "../paths/binaries";
 import { resolveRecordingSession } from "../project/session";
+import { resolveRegularAudioSidecar } from "../recording/audioSidecar";
 import {
 	getCompanionAudioStartDelayMs,
 	getUsableCompanionAudioCandidates,
 } from "../recording/diagnostics";
+import { isLibrarySequenceSource } from "../recording/sequenceSource";
 import { recordAppProcessDiagnostic } from "../register/exportDiagnostics";
+import type { CaptionCuePayload } from "../types";
 import { normalizeVideoSourcePath } from "../utils";
 import { type CaptionAudioCandidate, getCaptionCompanionAudioCandidates } from "./audioCandidates";
 import { resolveInstalledCaptionModel } from "./captionModels";
@@ -20,10 +23,11 @@ import { mergeCaptionSources } from "./mergeSources";
 import { readWhisperCaptionOutput } from "./output";
 import { transcribeParakeetAudio } from "./parakeet";
 import { getParakeetModelStatus } from "./parakeetModel";
-import { shouldRetryWhisperWithoutJson } from "./parser";
+import { buildCaptionTextFromWords, shouldRetryWhisperWithoutJson } from "./parser";
 import { isMissingWindowsWhisperRuntimeDependency } from "./runtimeErrors";
 import { segmentCuesIntoPhrases } from "./segment";
 import {
+	intersectSilences,
 	parseSilenceIntervals,
 	SILENCE_DETECT_MIN_S,
 	SILENCE_NOISE_DB,
@@ -73,7 +77,7 @@ function captionAudioFailure(label: string, readingSource: boolean, error: unkno
 		reason = "ffmpeg-unavailable";
 	else if (code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" && failure?.killed === true)
 		reason = "extraction-timeout";
-	else if (/^Stream map '(?:0:a:0)?' matches no streams\.?\r?$/m.test(stderr))
+	else if (/^Stream map '(?:0:a:\d+)?' matches no streams\.?\r?$/m.test(stderr))
 		reason = "no-audio-stream";
 	else reason = "extraction-failed";
 	return {
@@ -179,17 +183,21 @@ export async function resolveWhisperExecutablePath(preferredPath?: string | null
 }
 
 export async function resolveCaptionAudioCandidates(videoPath: string) {
-	const candidates: Array<{ path: string; label: string }> = [];
+	const candidates: CaptionAudioCandidate[] = [];
 	const seenPaths = new Set<string>();
 
-	const pushCandidate = (candidatePath: string | null | undefined, label: string) => {
+	const pushCandidate = (
+		candidatePath: string | null | undefined,
+		label: string,
+		metadata?: Pick<CaptionAudioCandidate, "offsetMs" | "inlineCopy">,
+	) => {
 		const normalizedCandidatePath = normalizeVideoSourcePath(candidatePath);
 		if (!normalizedCandidatePath || seenPaths.has(normalizedCandidatePath)) {
 			return;
 		}
 
 		seenPaths.add(normalizedCandidatePath);
-		candidates.push({ path: normalizedCandidatePath, label });
+		candidates.push({ path: normalizedCandidatePath, label, ...metadata });
 	};
 
 	const companionAudio = await getUsableCompanionAudioCandidates(videoPath);
@@ -199,13 +207,36 @@ export async function resolveCaptionAudioCandidates(videoPath: string) {
 	)) {
 		pushCandidate(candidate.path, candidate.label);
 	}
-	pushCandidate(videoPath, "recording");
+	// ScreenCaptureKit writes system audio to both stream zero and the
+	// system sidecar. Prefer the sidecar, as transcription does. A lone mic
+	// sidecar is ambiguous: legacy mic-only copy or a missing system sidecar.
+	const sequence = isLibrarySequenceSource(videoPath);
+	const nativeSystem = companionAudio.find(
+		(c) =>
+			!sequence &&
+			c.platform === "mac" &&
+			c.systemPath.endsWith(".system.m4a") &&
+			c.usablePaths.includes(c.systemPath),
+	);
+	if (nativeSystem) pushCandidate(nativeSystem.systemPath, "system audio sidecar");
+	// Appends embed a mix. Only discard it when both lossless stems are present.
+	const sequenceMix =
+		sequence &&
+		companionAudio.some(
+			(c) => c.usablePaths.includes(c.micPath) && c.usablePaths.includes(c.systemPath),
+		);
+	let inlineCopy: CaptionAudioCandidate["inlineCopy"];
+	if (sequenceMix) inlineCopy = "mix";
+	else if (nativeSystem) inlineCopy = "system";
+	pushCandidate(videoPath, "recording", { inlineCopy });
 	for (const candidate of companions) {
 		pushCandidate(candidate.path, candidate.label);
 	}
 
 	const requestedRecordingSession = await resolveRecordingSession(videoPath);
-	pushCandidate(requestedRecordingSession?.webcamPath, "linked webcam recording");
+	pushCandidate(requestedRecordingSession?.webcamPath, "linked webcam recording", {
+		offsetMs: requestedRecordingSession?.timeOffsetMs,
+	});
 
 	return candidates;
 }
@@ -276,6 +307,9 @@ export async function extractCaptionAudioSource(options: {
 export async function detectSilenceIntervals(options: {
 	ffmpegPath: string;
 	wavPath: string;
+	streamIndex?: number;
+	delayMs?: number;
+	signal?: AbortSignal;
 }): Promise<SilenceInterval[]> {
 	// ffmpeg writes silencedetect results to stderr; the null muxer just runs the filter.
 	const { stderr } = await execFileAsync(
@@ -285,16 +319,131 @@ export async function detectSilenceIntervals(options: {
 			"-nostats",
 			"-i",
 			options.wavPath,
+			...(options.streamIndex === undefined ? [] : ["-map", `0:a:${options.streamIndex}`]),
 			"-af",
-			`silencedetect=noise=${SILENCE_NOISE_DB}dB:d=${SILENCE_DETECT_MIN_S}`,
+			[
+				(options.delayMs ?? 0) > 0 ? `adelay=${options.delayMs}:all=1` : "",
+				`silencedetect=noise=${SILENCE_NOISE_DB}dB:d=${SILENCE_DETECT_MIN_S}`,
+			]
+				.filter(Boolean)
+				.join(","),
 			"-f",
 			"null",
 			"-",
 		],
-		{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024 },
+		{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024, signal: options.signal },
 	);
 
 	return parseSilenceIntervals(stderr ?? "");
+}
+
+/** Silence intervals for a recording's audio, without running transcription. */
+export async function detectRecordingSilenceIntervals(
+	videoPath: string,
+	approveMedia: (file: string) => Promise<string | null>,
+	protectOtherTracks = false,
+	signal?: AbortSignal,
+): Promise<SilenceInterval[]> {
+	const source = normalizeVideoSourcePath(videoPath);
+	const normalizedVideoPath = source && (await approveMedia(source));
+	if (!normalizedVideoPath) {
+		throw new Error("Missing source video path.");
+	}
+	const ffmpegPath = await getFfmpegBinaryPath();
+	const candidates = await resolveCaptionAudioCandidates(normalizedVideoPath);
+	// Resolve all inputs before decoding anything. A manifest or symlink cannot
+	// expand the scan to media outside this approved recording's directory.
+	for (const candidate of candidates) {
+		const approved =
+			(await approveMedia(candidate.path)) ??
+			(candidate.label.endsWith("audio sidecar")
+				? await resolveRegularAudioSidecar(normalizedVideoPath, candidate.path)
+				: null);
+		if (!approved || path.dirname(approved) !== path.dirname(normalizedVideoPath))
+			throw new Error("Recording audio path not approved.");
+		candidate.path = approved;
+	}
+	let common: SilenceInterval[] | undefined;
+	let foundPrimary = false;
+	for (const candidate of candidates) {
+		await ensureReadableFile(candidate.path);
+		const sidecar = candidate.label.endsWith("audio sidecar");
+		const delayMs = sidecar ? ((await getCompanionAudioStartDelayMs(candidate.path)) ?? 0) : 0;
+		// Use one detector per audio stream. Mixing down first can hide speech
+		// through channel cancellation, and transcription's fallback skips tracks.
+		// Only stream zero is the known inline copy. Keep independent streams,
+		// including additional embedded tracks, in the protection check.
+		const firstStream = protectOtherTracks && candidate.inlineCopy ? 1 : 0;
+		for (let streamIndex = firstStream; ; streamIndex++) {
+			try {
+				signal?.throwIfAborted();
+				const detected = await detectSilenceIntervals({
+					signal,
+					ffmpegPath,
+					wavPath: candidate.path,
+					streamIndex,
+					delayMs,
+				});
+				// Filler edits target the first available stream (microphone first).
+				// Require silence on every other stream, even if transcription failed.
+				if (protectOtherTracks && !foundPrimary) {
+					foundPrimary = true;
+					continue;
+				}
+				// Playback reads webcam time at primary time minus its offset.
+				const offset = candidate.offsetMs ?? 0;
+				const intervals =
+					offset === 0
+						? detected
+						: detected
+								.map((span) => ({
+									startMs: Math.max(0, span.startMs + offset),
+									endMs: span.endMs + offset,
+								}))
+								.filter((span) => span.endMs > span.startMs);
+				common = common === undefined ? intervals : intersectSilences(common, intervals);
+				if (common.length === 0) return [];
+			} catch (error) {
+				// Video-only containers are valid. A missing sidecar stream or a decode
+				// failure must abort the analysis rather than authorize destructive cuts.
+				if (
+					(streamIndex > 0 || !sidecar) &&
+					captionAudioFailure(candidate.label, false, error).reason === "no-audio-stream"
+				)
+					break;
+				throw error;
+			}
+		}
+	}
+	if (foundPrimary && !common) return [{ startMs: 0, endMs: Number.POSITIVE_INFINITY }];
+	if (!common) throw new NoCaptionAudioError("No audio was found in the recording.");
+	return common;
+}
+
+// Segment against the unmodified WAV first, then align linked webcam audio
+// with the recording clock used by silence detection and filler cuts.
+function alignCaptionCues(cues: CaptionCuePayload[], offsetMs = 0): CaptionCuePayload[] {
+	if (!offsetMs) return cues;
+	const shift = <T extends { startMs: number; endMs: number }>(span: T) => ({
+		...span,
+		startMs: Math.max(0, span.startMs + offsetMs),
+		endMs: span.endMs + offsetMs,
+	});
+	return cues.flatMap((cue) => {
+		const shifted = shift(cue);
+		if (shifted.endMs <= shifted.startMs) return [];
+		if (!cue.words?.length) return [shifted];
+		const words = cue.words.map(shift).filter((word) => word.endMs > word.startMs);
+		if (!words.length) return [];
+		return [
+			{
+				...shifted,
+				words,
+				text:
+					words.length === cue.words.length ? cue.text : buildCaptionTextFromWords(words),
+			},
+		];
+	});
 }
 
 async function generateCaptionsForSource(
@@ -428,7 +577,7 @@ async function generateCaptionsForSource(
 		}
 
 		return {
-			cues: cuesToReturn,
+			cues: alignCaptionCues(cuesToReturn, audioSource.offsetMs),
 			audioSourceLabel: audioSource.label,
 		};
 	} finally {
@@ -468,7 +617,21 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		}
 	};
 	const micCues = await transcribeTrack(microphone);
-	const systemCues = await transcribeTrack([...system, ...secondary]);
+	// Keep the inline copy available for recovery, without marking a successful
+	// mic transcript as overlapping itself.
+	const otherSources = [
+		...system,
+		...secondary.filter((source) => micCues instanceof Error || source.inlineCopy !== "mix"),
+	];
+	let systemCues = await transcribeTrack(otherSources);
+	let secondaryKind: "system" | "mix" = "system";
+	if (systemCues instanceof Error && !(micCues instanceof Error)) {
+		const mixes = secondary.filter((source) => source.inlineCopy === "mix");
+		if (mixes.length) {
+			systemCues = await transcribeTrack(mixes);
+			secondaryKind = "mix";
+		}
+	}
 	if (micCues instanceof Error && systemCues instanceof Error) {
 		if (micCues instanceof CaptionAudioExtractionError) throw micCues;
 		if (systemCues instanceof CaptionAudioExtractionError) throw systemCues;
@@ -478,6 +641,7 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		cues: mergeCaptionSources(
 			micCues instanceof Error ? [] : micCues,
 			systemCues instanceof Error ? [] : systemCues,
+			secondaryKind,
 		),
 		audioSourceLabel: "microphone and system audio",
 	};

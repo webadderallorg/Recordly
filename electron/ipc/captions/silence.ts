@@ -32,6 +32,23 @@ export interface SilenceInterval {
 	endMs: number;
 }
 
+/** A cut is safe only where both sorted tracks are silent. */
+export function intersectSilences(
+	left: SilenceInterval[],
+	right: SilenceInterval[],
+): SilenceInterval[] {
+	const overlap: SilenceInterval[] = [];
+	let i = 0,
+		j = 0;
+	while (i < left.length && j < right.length) {
+		const startMs = Math.max(left[i].startMs, right[j].startMs);
+		const endMs = Math.min(left[i].endMs, right[j].endMs);
+		if (endMs > startMs) overlap.push({ startMs, endMs });
+		if (left[i].endMs < right[j].endMs) i++;
+		else j++;
+	}
+	return overlap;
+}
 export interface ResegmentOptions {
 	/** Minimum pause (ms) that splits a phrase. Higher = fewer splits. */
 	splitSilenceMs?: number;
@@ -61,16 +78,20 @@ export function parseSilenceIntervals(stderr: string): SilenceInterval[] {
 	const intervals: SilenceInterval[] = [];
 	let pendingStartMs: number | null = null;
 
-	for (const line of stderr.split(/\r?\n/)) {
-		const startMatch = line.match(/silence_start:\s*(-?[\d.]+)/);
-		if (startMatch) {
-			pendingStartMs = Math.max(0, Math.round(Number.parseFloat(startMatch[1]) * 1000));
+	// FFmpeg also prints title/comment metadata here. Only the filter can report silence.
+	for (const line of stderr.split(/[\r\n]+/)) {
+		const event = line.match(
+			/^\[(?:Parsed_)?silencedetect(?:_\d+)?(?: @ [^\]]+)?\]\s+silence_(start|end):\s*(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?=\s|$)/i,
+		);
+		if (!event) continue;
+		const timeMs = Math.round(Number(event[2]) * 1000);
+		if (!Number.isFinite(timeMs)) continue;
+		if (event[1].toLowerCase() === "start") {
+			pendingStartMs = Math.max(0, timeMs);
 			continue;
 		}
-
-		const endMatch = line.match(/silence_end:\s*(-?[\d.]+)/);
-		if (endMatch && pendingStartMs !== null) {
-			const endMs = Math.round(Number.parseFloat(endMatch[1]) * 1000);
+		if (pendingStartMs !== null) {
+			const endMs = timeMs;
 			if (endMs > pendingStartMs) {
 				intervals.push({ startMs: pendingStartMs, endMs });
 			}

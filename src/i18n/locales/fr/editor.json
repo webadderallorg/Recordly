@@ -321,5 +321,12 @@
 			"saveFailed": "Impossible d’enregistrer ce préréglage. Vérifiez les paramètres de stockage de votre navigateur et réessayez.",
 			"deleteFailed": "Impossible de supprimer ce préréglage. Vérifiez les paramètres de stockage de votre navigateur et réessayez."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Aucune longue pause détectée.",
+		"noFiller": "Aucun tic de langage détecté.",
+		"nothingToRemove": "Aucun élément à supprimer sur la timeline.",
+		"noSource": "Aucune vidéo source chargée",
+		"analyzeFailed": "Impossible d’analyser l’audio de l’enregistrement."
 	}
 }

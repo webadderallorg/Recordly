@@ -312,7 +312,15 @@
 			"parakeet-v3": "25 idiomas europeos",
 			"whisper-base": "Multilingüe · 99 idiomas",
 			"whisper-small": "Multilingüe · 99 idiomas"
-		}
+		},
+		"tidyAnalyzing": "Analizando audio…",
+		"removeDeadAir": "Eliminar silencios",
+		"removeFillers": "Eliminar muletillas",
+		"tidyPreviewDeadAir": "Acorta las pausas largas y ahorra {{seconds}} s.",
+		"tidyPreviewFillers": "Elimina las muletillas y ahorra {{seconds}} s.",
+		"tidyApply": "Aplicar",
+		"tidyKeepClip": "Conserva al menos un clip.",
+		"tidyCancel": "Cancelar"
 	},
 	"crop": {
 		"title": "Recortar video",

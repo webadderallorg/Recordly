@@ -50,6 +50,16 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 					const startMs = Math.max(0, Math.min(rawStart, rawEnd));
 					const endMs = Math.max(startMs + 1, rawEnd);
 					const words = normalizeWords(cue.words, startMs, endMs);
+					const overlappingSystemSpeech = Array.isArray(cue.overlappingSystemSpeech)
+						? cue.overlappingSystemSpeech
+								.filter(
+									(span) =>
+										isFiniteNumber(span?.startMs) &&
+										isFiniteNumber(span.endMs) &&
+										span.endMs > span.startMs,
+								)
+								.map(({ startMs, endMs }) => ({ startMs, endMs }))
+						: [];
 					const language = validTrack(cue.language) ? cue.language : "original";
 					const seen = new Set([language]);
 					const alternates = Array.isArray(cue.alternates)
@@ -58,11 +68,14 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 									!validTrack(track?.language) ||
 									seen.has(track.language) ||
 									typeof track.text !== "string" ||
-									!track.text.trim()
+									// A cut may leave a silent original behind an active translation.
+									(!track.text.trim() && track.language !== "original")
 								)
 									return [];
 								seen.add(track.language);
-								const words = normalizeWords(track.words, startMs, endMs);
+								const words = track.text.trim()
+									? normalizeWords(track.words, startMs, endMs)
+									: undefined;
 								return [
 									{
 										language: track.language,
@@ -74,6 +87,7 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						: [];
 					return {
 						id: cue.id,
+						...(overlappingSystemSpeech.length && { overlappingSystemSpeech }),
 						...(alternates.length && seen.has("original")
 							? { language, alternates }
 							: {}),
@@ -83,7 +97,11 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						...(words && words.length > 0 ? { words } : {}),
 					};
 				})
-				.filter((cue) => cue.text.length > 0)
+				.filter(
+					(cue) =>
+						cue.text.length > 0 ||
+						cue.alternates?.some((track) => track.text.length > 0),
+				)
 		: [];
 
 	const rawAutoCaptionSettings: Partial<AutoCaptionSettings> =

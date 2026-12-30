@@ -238,6 +238,8 @@ export type CaptionWordPayload = {
 };
 
 export type CaptionCuePayload = {
+	/** Source spans suppressed by microphone priority, still audible during playback. */
+	overlappingSystemSpeech?: { startMs: number; endMs: number }[];
 	id: string;
 	startMs: number;
 	endMs: number;

@@ -330,7 +330,15 @@
 			"parakeet-v3": "ヨーロッパの25言語",
 			"whisper-base": "多言語 · 99言語",
 			"whisper-small": "多言語 · 99言語"
-		}
+		},
+		"tidyAnalyzing": "音声を解析中…",
+		"removeDeadAir": "無音部分を削除",
+		"removeFillers": "フィラーを削除",
+		"tidyPreviewDeadAir": "長い間を詰めると{{seconds}}秒短縮できます。",
+		"tidyPreviewFillers": "フィラーを削除すると{{seconds}}秒短縮できます。",
+		"tidyApply": "適用",
+		"tidyKeepClip": "クリップを1つ以上残してください。",
+		"tidyCancel": "キャンセル"
 	},
 	"crop": {
 		"title": "動画を切り抜き",

@@ -8,6 +8,8 @@ import {
 	retimeCue,
 	splitCue,
 } from "./captionOps";
+import { chooseVariant } from "./captionTracks";
+import { planFillerCuts } from "./speechTidy";
 import type { CaptionCue } from "./types";
 
 function makeCues(): CaptionCue[] {
@@ -211,4 +213,37 @@ describe("alternate caption tracks", () => {
 		expect(compatibleCaptionTracks(cue, makeCues()[1])).toBe(false);
 		expect(compatibleCaptionTracks(cue, { ...cue, id: "next" })).toBe(true);
 	});
+});
+
+it("keeps system speech protected across split, retime, merge and language changes", () => {
+	const span = { startMs: 1000, endMs: 1600 };
+	const cue = {
+		id: "a",
+		startMs: 0,
+		endMs: 2000,
+		text: "So um",
+		overlappingSystemSpeech: [span],
+		words: [
+			{ text: "So", startMs: 0, endMs: 900 },
+			{ text: "um", startMs: 1000, endMs: 1500, leadingSpace: true },
+		],
+	};
+	const parts = splitCue([cue], "a", 950);
+	expect(parts).toHaveLength(2);
+	expect(planFillerCuts(parts)).toEqual([]);
+	const later = { startMs: 1700, endMs: 1800 };
+	const combined = mergeCues(
+		[{ ...parts[0], overlappingSystemSpeech: [later, span] }, parts[1]],
+		"a",
+		parts[1].id,
+	);
+	expect(combined[0].overlappingSystemSpeech).toEqual([span, later]);
+	const retimed = retimeCue(combined, "a", { startMs: 0, endMs: 2100 });
+	expect(retimed[0].overlappingSystemSpeech).toEqual([span, later]);
+	expect(planFillerCuts(retimed)).toEqual([]);
+	const other = chooseVariant(
+		{ ...retimed[0], alternates: [{ language: "de", text: "Also" }] },
+		"de",
+	);
+	expect(other?.overlappingSystemSpeech).toEqual([span, later]);
 });

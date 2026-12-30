@@ -312,7 +312,15 @@
 			"parakeet-v3": "25 種歐洲語言",
 			"whisper-base": "多語言 · 99 種語言",
 			"whisper-small": "多語言 · 99 種語言"
-		}
+		},
+		"tidyAnalyzing": "正在分析音訊…",
+		"removeDeadAir": "移除靜音片段",
+		"removeFillers": "移除贅詞",
+		"tidyPreviewDeadAir": "縮短較長的停頓，可節省 {{seconds}} 秒。",
+		"tidyPreviewFillers": "移除贅詞，可節省 {{seconds}} 秒。",
+		"tidyApply": "套用",
+		"tidyKeepClip": "請至少保留一個片段。",
+		"tidyCancel": "取消"
 	},
 	"crop": {
 		"title": "裁切影片",

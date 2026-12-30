@@ -1,8 +1,5 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
-import { COMPANION_AUDIO_LAYOUTS } from "../../constants";
 import { normalizeVideoSourcePath, resolveApprovedLocalMediaPath } from "../../project/manager";
 import {
 	approvedLocalReadPaths,
@@ -16,6 +13,7 @@ import {
 	windowsCaptureProcess,
 	windowsNativeCaptureActive,
 } from "../../state";
+import { isCompanionAudioPath, resolveRegularAudioSidecar } from "../audioSidecar";
 import { getCompanionAudioFallbackInfo } from "../diagnostics";
 import {
 	isLinuxPortalCaptureActive,
@@ -232,26 +230,19 @@ export function registerNativeControls(
 			if (!approvedSource) throw new Error("Recording source is outside approved locations");
 
 			const fallback = await getCompanionAudioFallbackInfo(approvedSource);
-			const basePath = approvedSource.replace(/\.[^.]+$/u, "");
-			const companions = new Set(
-				COMPANION_AUDIO_LAYOUTS.flatMap(({ systemSuffix, micSuffix }) => [
-					`${basePath}${systemSuffix}`,
-					`${basePath}${micSuffix}`,
-				]),
-			);
 			const paths: string[] = [];
 			for (const fallbackPath of fallback.paths) {
 				if (fallbackPath === approvedSource) {
 					paths.push(fallbackPath);
 					continue;
 				}
-				if (!companions.has(fallbackPath)) continue;
+				if (!isCompanionAudioPath(approvedSource, fallbackPath)) continue;
 				if (!(await resolveApprovedLocalMediaPath(fallbackPath))) {
-					const canonicalPath = await fs.realpath(fallbackPath).catch(() => null);
-					const stat = await fs.lstat(fallbackPath).catch(() => null);
-					// A selected recording includes its normal sidecars, never an implicit
-					// approval of a symlink target outside the selected recording.
-					if (canonicalPath !== path.resolve(fallbackPath) || !stat?.isFile()) continue;
+					const canonicalPath = await resolveRegularAudioSidecar(
+						approvedSource,
+						fallbackPath,
+					);
+					if (!canonicalPath) continue;
 					// Remember only the checked path. Re-resolving it while approving could
 					// accidentally approve a replacement symlink's unrelated target.
 					approvedLocalReadPaths.add(canonicalPath);

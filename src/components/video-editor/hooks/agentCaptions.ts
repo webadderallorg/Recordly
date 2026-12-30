@@ -111,16 +111,19 @@ export function agentCaptions(
 		const track = edit.op === "read" && edit.limit > 0 ? edit.track : undefined;
 		if (track && fragments.some((c) => !chooseVariant(c.sourceCue, track)))
 			return { error: "Requested language track is incomplete." };
-		const cues = fragments.map(({ sourceCueId, sourceCue, clip, text, startMs, endMs }) => ({
-			language: track ?? sourceCue.language ?? "original",
-			activeLanguage: sourceCue.language ?? "original",
-			tracks: variants(sourceCue).map((track) => track.language),
-			clipId: clip.id,
-			id: sourceCueId,
-			text: track ? (chooseVariant(sourceCue, track)?.text ?? text) : text,
-			startMs: Math.round(startMs),
-			endMs: Math.round(endMs),
-		}));
+		const cues = fragments
+			.map(({ sourceCueId, sourceCue, clip, text, startMs, endMs }) => ({
+				language: track ?? sourceCue.language ?? "original",
+				activeLanguage: sourceCue.language ?? "original",
+				tracks: variants(sourceCue).map((track) => track.language),
+				clipId: clip.id,
+				id: sourceCueId,
+				text: track ? (chooseVariant(sourceCue, track)?.text ?? text) : text,
+				startMs: Math.round(startMs),
+				endMs: Math.round(endMs),
+			}))
+			// A silent original still has a discoverable ID for editing other tracks.
+			.filter((cue) => edit.op === "read" || cue.text.trim());
 		if (edit.op === "export")
 			return {
 				count: cues.length,

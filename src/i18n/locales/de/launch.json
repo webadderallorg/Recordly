@@ -105,5 +105,24 @@
 		"updateAndRestart": "Update & neu starten",
 		"restartToUpdate": "Zum Aktualisieren neu starten",
 		"tryAgain": "Erneut versuchen"
+	},
+	"teleprompter": {
+		"disable": "Teleprompter ausblenden",
+		"enable": "Teleprompter einblenden",
+		"pause": "Pause",
+		"play": "Wiedergabe",
+		"title": "Teleprompter",
+		"done": "Fertig",
+		"edit": "Bearbeiten",
+		"restart": "Zurück zum Anfang",
+		"close": "Teleprompter ausschalten",
+		"placeholder": "Füge deinen Text hier ein oder tippe ihn ein. Recordly blendet ihn in Aufnahmen aus. Andere Apps können ihn bei der Bildschirmfreigabe zeigen.",
+		"slow": "Langsam",
+		"speed": "Scrollgeschwindigkeit",
+		"fast": "Schnell",
+		"fontSize": "Textgröße",
+		"mirror": "Spiegeln",
+		"voice": "Meiner Stimme folgen",
+		"voiceSensitivity": "Empfindlichkeit"
 	}
 }

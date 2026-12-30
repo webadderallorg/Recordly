@@ -336,6 +336,7 @@ export async function installDesktopBridge(
 					onRecordingStateChanged: subscribe,
 					onRecordingInterrupted: subscribe,
 					hudOverlayRendererReady: success,
+					hudOverlaySetTeleprompterActive: async () => true,
 					hudOverlaySetIgnoreMouse: success,
 					hudOverlaySetWebcamPreviewVisible: success,
 					getEditorMode: async () => false,

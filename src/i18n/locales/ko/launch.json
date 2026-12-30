@@ -105,5 +105,24 @@
 		"updateAndRestart": "업데이트 및 재시작",
 		"restartToUpdate": "다시 시작하여 업데이트",
 		"tryAgain": "다시 시도"
+	},
+	"teleprompter": {
+		"disable": "프롬프터 숨기기",
+		"enable": "프롬프터 표시",
+		"pause": "일시 정지",
+		"play": "재생",
+		"title": "프롬프터",
+		"done": "완료",
+		"edit": "편집",
+		"restart": "처음으로",
+		"close": "프롬프터 끄기",
+		"placeholder": "여기에 대본을 붙여넣거나 입력하세요. Recordly 녹화에는 표시되지 않지만 다른 앱에서 화면을 공유할 때는 보일 수 있습니다.",
+		"slow": "느리게",
+		"speed": "스크롤 속도",
+		"fast": "빠르게",
+		"fontSize": "글자 크기",
+		"mirror": "좌우 반전",
+		"voice": "내 목소리에 맞춰 스크롤",
+		"voiceSensitivity": "감도"
 	}
 }

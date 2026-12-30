@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useHudBarDrag } from "./useHudBarDrag";
 import { useLaunchHudInteractionState } from "./useLaunchHudInteractionState";
+import { useTeleprompterDrag } from "./useTeleprompterDrag";
 import { useWebcamPreviewPointer } from "./useWebcamPreviewPointer";
 
 const effects = vi.hoisted(() => [] as Array<() => void | (() => void)>);
@@ -342,4 +343,53 @@ describe("HUD mouse IPC state changes", () => {
 		actions.beginInteractiveHudAction();
 		expect(ignoreMouse).toHaveBeenCalledExactlyOnceWith(false);
 	});
+});
+
+it.each([
+	"pointerup",
+	"pointercancel",
+	"lostpointercapture",
+	"blur",
+	"unmount",
+] as const)("retains native clicks beyond the teleprompter edge until %s", (release) => {
+	const { actions } = mount();
+	const capture = {
+		closest: () => null,
+		setPointerCapture: vi.fn(),
+		hasPointerCapture: () => true,
+		releasePointerCapture: vi.fn(),
+	};
+	const drag = useTeleprompterDrag(actions.setTeleprompterDragging, { x: 0, y: 0 }, vi.fn());
+	const [dispose] = effects.splice(0).map((effect) => effect());
+	const event = (type: string, clientY: number) =>
+		({
+			type,
+			pointerId: 1,
+			button: 0,
+			clientX: 500,
+			clientY,
+			currentTarget: capture,
+			target: capture,
+			preventDefault: vi.fn(),
+		}) as unknown as Parameters<typeof drag.onPointerDown>[0];
+	drag.onPointerDown(event("pointerdown", 730));
+	drag.onPointerMove(event("pointermove", 1));
+	move(500, 1);
+	expect(nativeIgnoring).toBe(false);
+	if (release === "blur") host.dispatchEvent(new Event("blur"));
+	else if (release === "unmount") dispose?.();
+	else {
+		host.dispatchEvent(new Event(release));
+		const handlers = {
+			pointerup: drag.onPointerUp,
+			pointercancel: drag.onPointerCancel,
+			lostpointercapture: drag.onLostPointerCapture,
+		};
+		handlers[release](event(release, 1));
+	}
+	expect(capture.releasePointerCapture).toHaveBeenCalledWith(1);
+	expect(nativeIgnoring).toBe(true);
+	move(500, 730);
+	expect(nativeIgnoring).toBe(false);
+	if (release !== "unmount") dispose?.();
 });

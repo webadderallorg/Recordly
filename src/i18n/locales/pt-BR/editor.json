@@ -321,5 +321,12 @@
 			"saveFailed": "Não foi possível salvar esta predefinição. Verifique as configurações de armazenamento do navegador e tente novamente.",
 			"deleteFailed": "Não foi possível excluir esta predefinição. Verifique as configurações de armazenamento do navegador e tente novamente."
 		}
+	},
+	"tidy": {
+		"noDeadAir": "Nenhuma pausa longa encontrada.",
+		"noFiller": "Nenhum vício de linguagem encontrado.",
+		"nothingToRemove": "Não há nada para remover na linha do tempo.",
+		"noSource": "Nenhum vídeo de origem carregado",
+		"analyzeFailed": "Não foi possível analisar o áudio da gravação."
 	}
 }

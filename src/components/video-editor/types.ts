@@ -443,7 +443,7 @@ export function sortClipRegions(clips: ClipRegion[]): ClipRegion[] {
 	return [...clips].sort((left, right) => left.startMs - right.startMs);
 }
 
-function getSafeClipSpeed(clip: ClipRegion) {
+export function getSafeClipSpeed(clip: ClipRegion) {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
@@ -776,6 +776,8 @@ export interface CaptionVariant {
 }
 
 export interface CaptionCue {
+	/** Source spans suppressed by microphone priority, still audible during playback. */
+	overlappingSystemSpeech?: { startMs: number; endMs: number }[];
 	/** Active text and words render normally. Inactive languages stay on the source cue. */
 	language?: string;
 	alternates?: CaptionVariant[];

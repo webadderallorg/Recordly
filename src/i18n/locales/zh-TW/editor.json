@@ -321,5 +321,12 @@
 			"saveFailed": "無法儲存此預設。請檢查瀏覽器儲存設定後重試。",
 			"deleteFailed": "無法刪除此預設。請檢查瀏覽器儲存設定後重試。"
 		}
+	},
+	"tidy": {
+		"noDeadAir": "未找到較長的停頓。",
+		"noFiller": "未找到贅詞。",
+		"nothingToRemove": "時間軸上沒有可移除的內容。",
+		"noSource": "尚未載入來源影片",
+		"analyzeFailed": "無法分析錄影的音訊。"
 	}
 }

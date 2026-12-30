@@ -290,3 +290,189 @@ it("restores the whole X11 HUD when a recording ends instead of leaving an empty
 	context.applyX11HudRecordingShape(win);
 	expect(win.setShape).toHaveBeenLastCalledWith([X11_HUD_FULL_SHAPE]);
 });
+
+it("serializes teleprompter exclusions with preferences during native countdown", async () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const handler = source.slice(
+		source.indexOf("let windowsTeleprompterRequest"),
+		source.indexOf("// The macOS HUD uses a non-activating panel"),
+	);
+	const queue = source.slice(
+		source.indexOf("let hudCaptureProtectionUpdates"),
+		source.indexOf("const editorWindows ="),
+	);
+	const hud = { webContents: {} };
+	const send = vi.fn().mockResolvedValue(undefined);
+	const persist = vi.fn();
+	const handlers = new Map<string, (event: unknown, value: boolean) => unknown>();
+	const register = (channel: string, fn: (event: unknown, value: boolean) => unknown) =>
+		handlers.set(channel, fn);
+	const context = {
+		process: { platform: "darwin", pid: 734 },
+		nativeCaptureProcess: {},
+		ipcMain: { on: register, handle: register },
+		getHudOverlayWindow: () => hud,
+		hudOverlayTeleprompterActive: false,
+		hudOverlayHiddenFromCapture: false,
+		loadHudOverlayCaptureProtectionSetting: () => context.hudOverlayHiddenFromCapture,
+		persistHudOverlayCaptureProtectionSetting: persist,
+		getHudCaptureExcludedProcessIds,
+		sendNativeHudCaptureExclusions: send,
+		reassertHudOverlayCaptureProtection: vi.fn(),
+	};
+	runInNewContext(
+		ts.transpileModule(handler + queue, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+			.outputText,
+		context,
+	);
+	const toggle = handlers.get("hud-overlay-set-teleprompter-active")!;
+	const save = handlers.get("set-hud-overlay-capture-protection")!;
+	const event = { sender: hud.webContents };
+	let release!: () => void;
+	send.mockImplementationOnce(
+		() =>
+			new Promise<void>((resolve) => {
+				release = resolve;
+			}),
+	);
+	const visible = vi.fn();
+	const pending = Promise.resolve(toggle(event, true)).then(visible);
+	await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+	expect(visible).not.toHaveBeenCalled();
+	release();
+	await pending;
+	expect(visible).toHaveBeenCalledWith(true);
+	await save(event, false);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734]]);
+	toggle(event, false);
+	await save(event, true);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[734], [734], [], [734]]);
+	expect(persist.mock.calls).toEqual([[false], [true]]);
+	send.mockRejectedValueOnce(new Error("filter rejected"));
+	await expect(toggle(event, true)).resolves.toBe(false);
+	await expect(toggle({ sender: {} }, true)).resolves.toBe(false);
+
+	// A failed release leaves the helper excluding this process even though
+	// the HUD has already requested that the script be hidden.
+	await expect(toggle(event, true)).resolves.toBe(true);
+	await save(event, false);
+	expect(send).toHaveBeenLastCalledWith(context.nativeCaptureProcess, [734]);
+	send.mockClear();
+	send.mockRejectedValueOnce(new Error("release rejected"));
+	await expect(toggle(event, false)).resolves.toBe(false);
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(send.mock.calls.map((call) => call[1])).toEqual([[], []]);
+});
+
+it("requires confirmed Windows capture protection before acknowledging a script", async () => {
+	const source = readFileSync(new URL("./windows.ts", import.meta.url), "utf8");
+	const apply = source.slice(
+		source.indexOf("function applyHudOverlayCaptureProtectionToWindow("),
+		source.indexOf("export function beginHudCaptureProtection()"),
+	);
+	const reassert = source
+		.slice(
+			source.indexOf("export function reassertHudOverlayCaptureProtection("),
+			source.indexOf("function persistHudOverlayCaptureProtectionSetting("),
+		)
+		.replace("export ", "");
+	const handler = source.slice(
+		source.indexOf("let windowsTeleprompterRequest"),
+		source.indexOf("// The macOS HUD uses a non-activating panel"),
+	);
+	const hud = {
+		webContents: {},
+		setContentProtection: vi.fn(),
+		isContentProtected: vi.fn().mockReturnValue(true),
+	};
+	const confirm = vi.fn().mockResolvedValue(false);
+	let toggle!: (event: unknown, active: boolean) => Promise<boolean>;
+	const context = {
+		process: { platform: "win32" },
+		confirmWindowsDisplayAffinity: confirm,
+		console: { warn: vi.fn() },
+		ipcMain: {
+			handle: (_channel: string, fn: typeof toggle) => {
+				toggle = fn;
+			},
+		},
+		getHudOverlayWindow: () => hud,
+		preference: false,
+		getHudOverlayCaptureProtectionEnabled: (): boolean =>
+			context.preference || context.hudOverlayTeleprompterActive,
+		hudOverlayTeleprompterActive: false,
+		hudOverlayRecordingActive: false,
+		hudCaptureStarting: false,
+		supportsHudCaptureProtection,
+		shouldProtectHudCapture,
+	};
+	runInNewContext(
+		ts.transpileModule(apply + reassert + handler, {
+			compilerOptions: { target: ts.ScriptTarget.ES2022 },
+		}).outputText,
+		context,
+	);
+	const event = { sender: hud.webContents };
+	await expect(toggle(event, false)).resolves.toBe(true);
+	await expect(toggle({ sender: {} }, true)).resolves.toBe(false);
+	expect(confirm).not.toHaveBeenCalled();
+	hud.setContentProtection.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(toggle(event, true)).resolves.toBe(false);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	await expect(toggle(event, true)).resolves.toBe(false);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	expect(confirm).toHaveBeenCalledExactlyOnceWith(hud, true);
+	const pending = Promise.withResolvers<boolean>();
+	confirm.mockReturnValueOnce(pending.promise);
+	const visible = vi.fn();
+	const activation = toggle(event, true).then(visible);
+	await Promise.resolve();
+	expect(visible).not.toHaveBeenCalled();
+	pending.resolve(true);
+	await activation;
+	expect(visible).toHaveBeenCalledWith(true);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
+	// The requested state is now off, but Windows still reports protection.
+	await expect(toggle(event, false)).resolves.toBe(false);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(false);
+	hud.setContentProtection.mockImplementationOnce(() => {
+		throw new Error("denied");
+	});
+	await expect(toggle(event, false)).resolves.toBe(false);
+	hud.setContentProtection.mockClear();
+	confirm.mockResolvedValue(true);
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(false);
+
+	// A saved preference still protects a recording after the script closes.
+	context.preference = true;
+	context.hudOverlayRecordingActive = true;
+	expect(confirm).toHaveBeenLastCalledWith(hud, false);
+	await expect(toggle(event, true)).resolves.toBe(true);
+	hud.setContentProtection.mockClear();
+	await expect(toggle(event, false)).resolves.toBe(true);
+	expect(context.hudOverlayTeleprompterActive).toBe(false);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
+	expect(confirm).toHaveBeenLastCalledWith(hud, true);
+
+	// A stale failure cannot clear a newer successful activation, even across a release.
+	context.preference = false;
+	const stale = Promise.withResolvers<boolean>();
+	confirm.mockReturnValueOnce(stale.promise);
+	const earlier = toggle(event, true);
+	await expect(toggle(event, false)).resolves.toBe(true);
+	await expect(toggle(event, true)).resolves.toBe(true);
+	stale.resolve(false);
+	await expect(earlier).resolves.toBe(false);
+	expect(context.hudOverlayTeleprompterActive).toBe(true);
+	expect(hud.setContentProtection).toHaveBeenLastCalledWith(true);
+
+	const late = Promise.withResolvers<boolean>();
+	confirm.mockReturnValueOnce(late.promise);
+	const release = toggle(event, false);
+	context.preference = true;
+	late.resolve(true);
+	await expect(release).resolves.toBe(false);
+});

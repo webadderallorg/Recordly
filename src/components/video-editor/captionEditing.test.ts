@@ -147,6 +147,7 @@ describe("captionEditing", () => {
 			startMs: 0,
 			endMs: 1000,
 			text: "one two three",
+			overlappingSystemSpeech: [{ startMs: 500, endMs: 700 }],
 			words: [
 				{ text: "one", startMs: 0, endMs: 150 },
 				{ text: "two", startMs: 500, endMs: 700, leadingSpace: true },
@@ -171,6 +172,7 @@ describe("captionEditing", () => {
 		};
 		const updated = updateCaptionCuesForEditedTarget([cue], target, "second word");
 		expect(updated[0].text).toBe("one second word three");
+		expect(updated[0].overlappingSystemSpeech).toEqual(cue.overlappingSystemSpeech);
 		expect(updated[0].words).toBeUndefined();
 		const layout = buildActiveCaptionLayout({
 			cues: updated,

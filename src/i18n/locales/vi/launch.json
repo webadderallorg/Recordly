@@ -105,5 +105,24 @@
 		"updateAndRestart": "Cập nhật và khởi động lại",
 		"restartToUpdate": "Khởi động lại để cập nhật",
 		"tryAgain": "Thử lại"
+	},
+	"teleprompter": {
+		"disable": "Ẩn máy nhắc chữ",
+		"enable": "Hiện máy nhắc chữ",
+		"pause": "Tạm dừng",
+		"play": "Phát",
+		"title": "Máy nhắc chữ",
+		"done": "Xong",
+		"edit": "Chỉnh sửa",
+		"restart": "Về đầu",
+		"close": "Tắt máy nhắc chữ",
+		"placeholder": "Dán hoặc nhập kịch bản tại đây. Recordly ẩn kịch bản trong bản ghi nhưng các ứng dụng chia sẻ màn hình khác có thể hiển thị kịch bản.",
+		"slow": "Chậm",
+		"speed": "Tốc độ cuộn",
+		"fast": "Nhanh",
+		"fontSize": "Cỡ chữ",
+		"mirror": "Lật ngang",
+		"voice": "Cuộn theo giọng nói",
+		"voiceSensitivity": "Độ nhạy"
 	}
 }

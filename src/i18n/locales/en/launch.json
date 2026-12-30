@@ -105,5 +105,24 @@
 		"updateAndRestart": "Update & restart",
 		"restartToUpdate": "Restart to update",
 		"tryAgain": "Try again"
+	},
+	"teleprompter": {
+		"disable": "Hide teleprompter",
+		"enable": "Show teleprompter",
+		"pause": "Pause",
+		"play": "Play",
+		"title": "Teleprompter",
+		"done": "Done",
+		"edit": "Edit",
+		"restart": "Back to start",
+		"close": "Turn off teleprompter",
+		"placeholder": "Paste or type your script here. Recordly hides it from recordings, but other screen-sharing apps may show it.",
+		"slow": "Slow",
+		"speed": "Scroll speed",
+		"fast": "Fast",
+		"fontSize": "Text size",
+		"mirror": "Mirror",
+		"voice": "Follow my voice",
+		"voiceSensitivity": "Sensitivity"
 	}
 }

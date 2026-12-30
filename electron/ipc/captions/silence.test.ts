@@ -3,6 +3,16 @@ import type { CaptionCuePayload } from "../types";
 import { parseSilenceIntervals, resegmentCuesBySilence } from "./silence";
 
 describe("parseSilenceIntervals", () => {
+	it("ignores media tags and accepts only silence filter events", () => {
+		expect(
+			parseSilenceIntervals("    title : silence_start: 0\n    comment : silence_end: 4"),
+		).toEqual([]);
+		expect(
+			parseSilenceIntervals(
+				"progress\r[Parsed_silencedetect_0 @ 0x1] silence_start: 2\n    comment : silence_end: 4\n[silencedetect @ 0x2] silence_end: 5",
+			),
+		).toEqual([{ startMs: 2000, endMs: 5000 }]);
+	});
 	it("pairs silence_start / silence_end lines into ms intervals", () => {
 		const stderr = [
 			"[silencedetect @ 0x1] silence_start: 0",

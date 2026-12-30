@@ -105,5 +105,24 @@
 		"updateAndRestart": "更新並重新啟動",
 		"restartToUpdate": "重新啟動以更新",
 		"tryAgain": "重試"
+	},
+	"teleprompter": {
+		"disable": "隱藏提詞機",
+		"enable": "顯示提詞機",
+		"pause": "暫停",
+		"play": "播放",
+		"title": "提詞機",
+		"done": "完成",
+		"edit": "編輯",
+		"restart": "回到開頭",
+		"close": "關閉提詞機",
+		"placeholder": "在這裡貼上或輸入講稿。Recordly 會在錄影時隱藏講稿，但使用其他應用程式分享螢幕時，講稿可能會顯示出來。",
+		"slow": "慢",
+		"speed": "捲動速度",
+		"fast": "快",
+		"fontSize": "文字大小",
+		"mirror": "鏡像",
+		"voice": "跟隨我的語音",
+		"voiceSensitivity": "靈敏度"
 	}
 }

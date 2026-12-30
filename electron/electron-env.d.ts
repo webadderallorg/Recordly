@@ -281,6 +281,8 @@ interface Window {
 			}> | null,
 			recordingShape?: import("./hudOverlayBounds").HudOverlayRegion[],
 		) => void;
+		hudOverlaySetTeleprompterActive: (active: boolean) => Promise<boolean>;
+		hudOverlaySetKeyboardFocus: (focus: boolean) => void;
 		getHudOverlayCaptureProtection: () => Promise<{ success: boolean; enabled: boolean }>;
 		getHudOverlayMousePassthroughSupported: () => Promise<{
 			success: boolean;
@@ -959,6 +961,15 @@ interface Window {
 				error?: string;
 			}) => void,
 		) => () => void;
+		cancelRecordingSilence: () => Promise<void>;
+		detectRecordingSilence: (options: {
+			videoPath: string;
+			protectOtherTracks?: boolean;
+		}) => Promise<{
+			success: boolean;
+			intervals?: Array<{ startMs: number; endMs: number }>;
+			error?: string;
+		}>;
 		generateAutoCaptions: (options: {
 			captionModelId?: import("../src/shared/captionModels").CaptionModelId;
 			videoPath: string;

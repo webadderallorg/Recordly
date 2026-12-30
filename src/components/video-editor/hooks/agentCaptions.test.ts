@@ -276,3 +276,63 @@ it("does not demand translations for fragments that round to zero duration", () 
 		agentCaptions(input, { action: "captions", op: "switch_track", language: "es" }),
 	).toMatchObject({ activated: true });
 });
+
+it("omits silent originals from subtitles but keeps their timed translations selectable", () => {
+	const input = fixture();
+	input.t.autoCaptions = [
+		{
+			id: "a",
+			startMs: 3000,
+			endMs: 4000,
+			text: "",
+			language: "original",
+			alternates: [
+				{
+					language: "de",
+					text: "sind",
+					words: [{ text: "sind", startMs: 3000, endMs: 4000 }],
+				},
+			],
+		},
+	];
+	input.t.setAutoCaptions = (value) => {
+		if (Array.isArray(value)) input.t.autoCaptions = value;
+	};
+	const exported = () =>
+		agentCaptions(input, { action: "captions", op: "export", format: "srt" });
+	expect(exported()).toEqual({ count: 0, subtitle: "" });
+	expect(
+		agentCaptions(input, { action: "captions", op: "switch_track", language: "de" }),
+	).toMatchObject({ activated: true });
+	expect(exported()).toMatchObject({ count: 2, subtitle: expect.stringContaining("sind") });
+	expect(
+		agentCaptions(input, { action: "captions", op: "switch_track", language: "original" }),
+	).toMatchObject({ activated: true });
+	expect(exported()).toEqual({ count: 0, subtitle: "" });
+
+	expect(
+		agentCaptions(input, { action: "captions", op: "read", offset: 0, limit: 10 }),
+	).toMatchObject({
+		count: 2,
+		cues: [
+			{ id: "a", text: "" },
+			{ id: "a", text: "" },
+		],
+	});
+	expect(
+		agentCaptions(input, {
+			action: "captions",
+			op: "translate",
+			language: "de",
+			translations: [{ id: "a", text: "waren" }],
+		}),
+	).toMatchObject({ missing: 0 });
+	input.t.autoCaptions = normalizeProjectCaptions({
+		autoCaptions: input.t.autoCaptions,
+	}).normalizedAutoCaptions;
+	expect(exported()).toEqual({ count: 0, subtitle: "" });
+	expect(
+		agentCaptions(input, { action: "captions", op: "switch_track", language: "de" }),
+	).toMatchObject({ activated: true });
+	expect(exported()).toMatchObject({ count: 2, subtitle: expect.stringContaining("waren") });
+});

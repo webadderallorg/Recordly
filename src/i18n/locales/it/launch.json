@@ -105,5 +105,24 @@
 		"updateAndRestart": "Aggiorna e riavvia",
 		"restartToUpdate": "Riavvia per aggiornare",
 		"tryAgain": "Riprova"
+	},
+	"teleprompter": {
+		"disable": "Nascondi suggeritore",
+		"enable": "Mostra suggeritore",
+		"pause": "Pausa",
+		"play": "Riproduci",
+		"title": "Suggeritore",
+		"done": "Fine",
+		"edit": "Modifica",
+		"restart": "Torna all’inizio",
+		"close": "Disattiva suggeritore",
+		"placeholder": "Incolla o scrivi qui il copione. Recordly lo nasconde nelle registrazioni, ma altre app potrebbero mostrarlo durante la condivisione dello schermo.",
+		"slow": "Lento",
+		"speed": "Velocità di scorrimento",
+		"fast": "Veloce",
+		"fontSize": "Dimensione del testo",
+		"mirror": "Specchia",
+		"voice": "Segui la mia voce",
+		"voiceSensitivity": "Sensibilità"
 	}
 }
