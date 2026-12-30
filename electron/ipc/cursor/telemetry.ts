@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
 	isCommand,
-	isNavigationKey,
+	isStandaloneCommand,
 	type ShortcutMarker,
 } from "../../../src/shared/recordingShortcuts";
 import {
@@ -67,7 +67,7 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 			if (
 				point.shortcut &&
 				isCommand(point.shortcut.command) &&
-				(isNavigationKey(point.shortcut.command)
+				(isStandaloneCommand(point.shortcut.command)
 					? point.shortcut.primary === "None"
 					: point.shortcut.primary === "Ctrl" || point.shortcut.primary === "Cmd") &&
 				typeof point.timeMs === "number" &&
@@ -433,7 +433,7 @@ export function captureShortcut(
 	)
 		return;
 	const timeMs = getCursorCaptureElapsedMs();
-	const primary = isNavigationKey(command) ? "None" : platformModifier;
+	const primary = isStandaloneCommand(command) ? "None" : platformModifier;
 	const last = activeRecordingMarkers[activeRecordingMarkers.length - 1];
 	if (last?.shortcut?.command === command && timeMs - last.timeMs < 250) return;
 	activeRecordingMarkers.push({ timeMs, cx: 0.5, cy: 0.5, shortcut: { command, primary } });

@@ -41,21 +41,24 @@ export const navigationKeys = [
 	"PageUp",
 	"PageDown",
 ] as const;
-type NavigationKey = (typeof navigationKeys)[number];
-export function isNavigationKey(value: unknown): value is NavigationKey {
-	return navigationKeys.some((key) => key === value);
+const standaloneCommands = [...navigationKeys, "CapsLockOn", "CapsLockOff"] as const;
+type StandaloneCommand = (typeof standaloneCommands)[number];
+export function isStandaloneCommand(value: unknown): value is StandaloneCommand {
+	return standaloneCommands.some((key) => key === value);
 }
-export type RecordedCommand = keyof typeof commands | NavigationKey;
+export type RecordedCommand = keyof typeof commands | StandaloneCommand;
 export type ShortcutMarker = {
 	timeMs: number;
 	command: RecordedCommand;
 	primary: "Cmd" | "Ctrl" | "None";
 };
-const allowedCommands = new Set<unknown>([...Object.keys(commands), ...navigationKeys]);
+const allowedCommands = new Set<unknown>([...Object.keys(commands), ...standaloneCommands]);
 export function isCommand(value: unknown): value is RecordedCommand {
 	return allowedCommands.has(value);
 }
 export function shortcutLabel(marker: ShortcutMarker) {
-	if (isNavigationKey(marker.command)) return marker.command;
+	if (marker.command === "CapsLockOn") return "Caps Lock On";
+	if (marker.command === "CapsLockOff") return "Caps Lock Off";
+	if (isStandaloneCommand(marker.command)) return marker.command;
 	return marker.primary + "+" + commands[marker.command];
 }

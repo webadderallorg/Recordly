@@ -57,15 +57,17 @@ export function drawKeyboard(
 ) {
 	ctx.save();
 	const font = (size: number, weight = 500) => {
-		ctx.font = weight + " " + size + "px system-ui, sans-serif";
+		ctx.font = `${weight} ${size}px "Webadderall Sans"`;
 	};
 	font(186);
 	const mac = keys.some((k) => k === "⌘" || k === "⌥");
 	const windows = keys.some((k) => !mac && (windowsKeys.has(k) || k === "Alt" || k === "Ctrl"));
-	const caps = keys.map((key) => {
+	const caps = keys.map((label) => {
+		const key = label === "⇪ On" || label === "⇪ Off" ? "⇪" : label;
 		const modifier = modifiers.get(key);
 		return {
 			key,
+			capsLockOn: label === "⇪ On",
 			modifier,
 			width:
 				modifier?.width ?? Math.max(438, Math.min(1060, ctx.measureText(key).width + 140)),
@@ -89,7 +91,7 @@ export function drawKeyboard(
 	};
 	ctx.translate(gap, gap);
 	ctx.textBaseline = "alphabetic";
-	for (const { key, modifier, width: w } of caps) {
+	for (const { key, capsLockOn, modifier, width: w } of caps) {
 		ctx.save();
 		ctx.shadowColor = "#000b";
 		ctx.shadowBlur = 16 * scale;
@@ -139,7 +141,9 @@ export function drawKeyboard(
 			if (key === "⇪") {
 				ctx.beginPath();
 				ctx.arc(94, 94, 36, 0, 2 * Math.PI);
-				ctx.fillStyle = gradient("#94fa30", "#59cc0c", 140);
+				ctx.fillStyle = capsLockOn
+					? gradient("#94fa30", "#59cc0c", 140)
+					: gradient("#292929", "#444444", 140);
 				ctx.fill();
 			}
 		} else {

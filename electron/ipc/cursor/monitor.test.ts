@@ -43,9 +43,15 @@ it.each(["move", "resize-nwse", "resize-nesw"])("keeps native %s cursor state", 
 });
 
 it("ignores commands unless this recording opted in", () => {
-	handleCursorMonitorStdout(Buffer.from("COMMAND:paste\n"));
+	handleCursorMonitorStdout(Buffer.from("COMMAND:paste\nCOMMAND:CapsLockOn\n"));
 	expect(captureShortcut).not.toHaveBeenCalled();
 	handleCursorMonitorStdout(Buffer.from("COMMAND:co"), true);
 	handleCursorMonitorStdout(Buffer.from("py\n"), true);
-	expect(captureShortcut).toHaveBeenCalledExactlyOnceWith("copy", "Cmd");
+	handleCursorMonitorStdout(Buffer.from("COMMAND:CapsLockOff\nCOMMAND:CapsLockOn\n"), true);
+	const primary = process.platform === "win32" ? "Ctrl" : "Cmd";
+	expect(vi.mocked(captureShortcut).mock.calls).toEqual([
+		["copy", primary],
+		["CapsLockOff", primary],
+		["CapsLockOn", primary],
+	]);
 });

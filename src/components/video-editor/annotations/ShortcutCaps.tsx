@@ -107,9 +107,19 @@ function CanvasKeys({
 				);
 		};
 		draw();
+		// Canvas text doesn't repaint automatically when the bundled face finishes loading.
+		let active = true;
+		if (shortcutStyle !== "flat" && document.fonts.status === "loading") {
+			void document.fonts.ready.then(() => {
+				if (active) draw();
+			});
+		}
 		const observer = new ResizeObserver(draw);
 		observer.observe(canvas);
-		return () => observer.disconnect();
+		return () => {
+			active = false;
+			observer.disconnect();
+		};
 	}, [content, shortcutStyle]);
 	return (
 		<canvas ref={ref} aria-label={content} className="block size-full pointer-events-none" />

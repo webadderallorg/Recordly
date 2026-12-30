@@ -31,7 +31,8 @@ export function handleCursorMonitorStdout(chunk: Buffer, shortcuts = false) {
 
 	for (const line of lines) {
 		if (line.startsWith("COMMAND:")) {
-			if (shortcuts) captureShortcut(line.slice(8), "Cmd");
+			if (shortcuts)
+				captureShortcut(line.slice(8), process.platform === "win32" ? "Ctrl" : "Cmd");
 			continue;
 		}
 		const interactionMatch = line.match(/^INTERACTION:(mousedown|mouseup)(?::([123]))?$/);
@@ -118,6 +119,11 @@ export async function startNativeCursorMonitor(shortcuts = false) {
 				shortcuts && process.platform === "darwin" ? ["--shortcut-commands"] : [],
 				{
 					stdio: ["pipe", "pipe", "pipe"],
+					// Older Windows helpers exit on unknown command-line switches.
+					env:
+						process.platform === "win32"
+							? { ...process.env, RECORDLY_CAPTURE_CAPS_LOCK: shortcuts ? "1" : "0" }
+							: process.env,
 				},
 			);
 		} catch (spawnError) {
@@ -147,7 +153,7 @@ export async function startNativeCursorMonitor(shortcuts = false) {
 		if (spawned.stdout)
 			spawned.stdout.on("data", (chunk) => {
 				if (nativeCursorMonitorProcess === spawned)
-					handleCursorMonitorStdout(chunk, shortcuts && process.platform === "darwin");
+					handleCursorMonitorStdout(chunk, shortcuts);
 			});
 		if (spawned.stderr) {
 			spawned.stderr.on("data", () => {

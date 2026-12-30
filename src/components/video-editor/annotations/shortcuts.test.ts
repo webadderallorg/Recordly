@@ -201,3 +201,19 @@ it("uses app timing for generated animation and preserves user keyframes and pos
 	});
 	expect(untouched).toBe(custom);
 });
+
+it("preserves recorded Caps Lock states even when the first toggle turns it off", () => {
+	const blocks = buildShortcutBlocks(
+		[
+			{ timeMs: 300, command: "CapsLockOff", primary: "None" },
+			{ timeMs: 700, command: "CapsLockOn", primary: "None" },
+		],
+		[],
+		2000,
+		[],
+	);
+	const saved = blocks.map((block, i) => createAnnotation({ ...block, id: String(i) }));
+	const loaded = readAnnotations(JSON.parse(JSON.stringify(saved)));
+	expect(loaded.map((region) => region.content)).toEqual(["Caps Lock Off", "Caps Lock On"]);
+	expect(loaded.map((region) => shortcutKeys(region.content))).toEqual([["⇪ Off"], ["⇪ On"]]);
+});

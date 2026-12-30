@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -292,6 +293,17 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	);
 }
 
+// uiohook reports the physical key, not the XKB lock state. Never infer
+// the state from press parity (recording can start with Caps Lock on).
+function readX11CapsLock(onState: (enabled: boolean) => void) {
+	const owner = interactionCaptureCleanup;
+	execFile("/usr/bin/xset", ["q"], { timeout: 500, encoding: "utf8" }, (error, stdout) => {
+		if (error || !owner || owner !== interactionCaptureCleanup) return;
+		const state = /Caps Lock:\s+(on|off)\b/i.exec(stdout)?.[1].toLowerCase();
+		if (state) onState(state === "on");
+	});
+}
+
 // Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
 // represent AltGr text entry on international keyboards.
 export function createCommandListener(
@@ -311,15 +323,24 @@ export function createCommandListener(
 		if (typeof code === "number")
 			(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
 	}
+	let capsQuery = 0;
+	let lastCapsState: boolean | undefined;
 	return (event) => {
-		if (
-			event.altKey ||
-			event.metaKey ||
-			!event.keycode ||
-			!isCursorCaptureActive ||
-			isCursorCapturePaused()
-		)
+		if (!event.keycode || !isCursorCaptureActive) return;
+		if (process.platform === "linux" && event.keycode === keys?.CapsLock) {
+			const query = ++capsQuery;
+			if (isCursorCapturePaused()) {
+				lastCapsState = undefined;
+				return;
+			}
+			readX11CapsLock((enabled) => {
+				if (query !== capsQuery || lastCapsState === enabled) return;
+				lastCapsState = enabled;
+				captureShortcut(enabled ? "CapsLockOn" : "CapsLockOff", "Ctrl");
+			});
 			return;
+		}
+		if (event.altKey || event.metaKey || isCursorCapturePaused()) return;
 		if (!event.ctrlKey) {
 			if (!event.shiftKey) {
 				const key = standalone.get(event.keycode);

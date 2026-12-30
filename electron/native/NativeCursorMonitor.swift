@@ -411,6 +411,9 @@ if CommandLine.arguments.contains("--export-images") {
 // Resolve a closed set of commands locally. Never request Unicode text or emit physical key codes.
 // Never request Input Monitoring. Keep the existing mouse-only tap without access.
 let showCommands = CommandLine.arguments.contains("--shortcut-commands") && CGPreflightListenEventAccess()
+// Start with the actual lock state. A key release or another modifier can
+// produce a flagsChanged event without changing Caps Lock.
+var capsLockOn = showCommands && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
 let editingCommands: [Int64: String] = [
  8: "copy", 9: "paste", 7: "cut", 6: "undo", 0: "selectAll", 1: "save", 3: "find",
  17: "newTab", 13: "closeTab", 35: "print", 11: "bold", 34: "italic", 32: "underline",
@@ -434,6 +437,15 @@ func mouseInteractionCallback(
 	let action: String
 	let button: Int
 	switch type {
+	case .flagsChanged:
+		guard showCommands else { return Unmanaged.passUnretained(event) }
+		let enabled = event.flags.contains(.maskAlphaShift)
+		if enabled != capsLockOn {
+			capsLockOn = enabled
+			print(enabled ? "COMMAND:CapsLockOn" : "COMMAND:CapsLockOff")
+			fflush(stdout)
+		}
+		return Unmanaged.passUnretained(event)
 	case .keyDown:
 		guard showCommands,
 			event.flags.intersection([.maskControl, .maskAlternate]).isEmpty,
@@ -493,7 +505,7 @@ var mouseEventTypes: [CGEventType] = [
 	.otherMouseDown,
 	.otherMouseUp,
 ]
-if showCommands { mouseEventTypes.append(.keyDown) }
+if showCommands { mouseEventTypes.append(contentsOf: [.keyDown, .flagsChanged]) }
 let mouseEventMask = mouseEventTypes.reduce(CGEventMask(0)) { mask, type in
 	mask | (CGEventMask(1) << type.rawValue)
 }

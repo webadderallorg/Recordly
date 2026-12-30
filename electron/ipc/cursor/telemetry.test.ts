@@ -540,7 +540,11 @@ it("retains only recognized commands during active unpaused recording", () => {
 		captureShortcut("Escape", "Cmd");
 		captureShortcut("Enter", "Ctrl");
 		captureShortcut("Space", "Ctrl");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOn", "Ctrl");
 		pauseCursorCapture(Date.now());
+		captureShortcut("CapsLockOff", "Cmd");
 		captureShortcut("Tab", "Cmd");
 		captureShortcut("print", "Cmd");
 		const items = normalizeCursorTelemetrySamples(snapshotBrowserCursor());
@@ -548,6 +552,8 @@ it("retains only recognized commands during active unpaused recording", () => {
 			{ command: "copy", primary: "Cmd" },
 			{ command: "Escape", primary: "None" },
 			{ command: "Enter", primary: "None" },
+			{ command: "CapsLockOff", primary: "None" },
+			{ command: "CapsLockOn", primary: "None" },
 		]);
 	} finally {
 		setIsCursorCaptureActive(false);
