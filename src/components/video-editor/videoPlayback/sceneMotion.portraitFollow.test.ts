@@ -1,11 +1,13 @@
 import { expect, it } from "vitest";
 import { updateAnimationState } from "@/lib/exporter/legacyFrameLayout";
 import { FrameMotion } from "@/lib/exporter/modernFrameMotion";
+import { CURSOR_MOTION_PRESETS } from "../cursorMotionPresets";
 import type { AnnotationRegion, ClipRegion, ZoomRegion } from "../types";
 import { createCursorFollowCameraState } from "./cursorFollowCamera";
 import { computePaddedLayout } from "./layoutUtils";
+import { createCameraSampler } from "./mediaMotion";
 import { createSpringState } from "./motionSmoothing";
-import { createPortraitPan, shouldFollowPortrait } from "./portraitPan";
+import { createPortraitPan, type PortraitPanOptions, shouldFollowPortrait } from "./portraitPan";
 
 const full = { x: 0, y: 0, width: 1, height: 1 };
 const params = {
@@ -115,17 +117,8 @@ it("holds a manual zoom on its subject and follows again after the edit", () => 
 	pan(mask, sprite, options, 5000);
 	expect(mask.sourceCrop.x + mask.sourceCrop.width).toBeCloseTo(1);
 });
-it.each([
-	"auto",
-	"manual",
-] as const)("preserves %s zoom depth over the padded crop in both export paths", (mode) => {
-	const config = {
-		zoomInDurationMs: 150,
-		zoomOutDurationMs: 150,
-		zoomRegions: [{ ...manual, mode, endMs: 15000 }],
-		cursorTelemetry: [point(0, 0.5), point(5000, 0.5)],
-	};
-	const { mask, sprite } = setup(20);
+function createExportPair(config: PortraitPanOptions, padding = 0) {
+	const { mask, sprite } = setup(padding);
 	const layoutCache = { stageSize: params, maskRect: mask };
 	const motion = new FrameMotion({
 		scene: { cameraContainer: {}, videoSprite: sprite },
@@ -144,6 +137,20 @@ it.each([
 		springX: createSpringState(),
 		springY: createSpringState(),
 	};
+	return { motion, legacy, mask };
+}
+
+it.each([
+	"auto",
+	"manual",
+] as const)("preserves %s zoom depth over the padded crop in both export paths", (mode) => {
+	const config = {
+		zoomInDurationMs: 150,
+		zoomOutDurationMs: 150,
+		zoomRegions: [{ ...manual, mode, endMs: 15000 }],
+		cursorTelemetry: [point(0, 0.5), point(5000, 0.5)],
+	};
+	const { motion, legacy } = createExportPair(config, 20);
 	motion.updateAnimationState(7000);
 	updateAnimationState(legacy as unknown as Parameters<typeof updateAnimationState>[0], 7000);
 	expect(motion.animationState.appliedScale).toBeCloseTo(1.8);
@@ -193,4 +200,70 @@ it("captures a safe-zone crossing between encoded frames and restores the same p
 	fresh.pan(fresh.mask, fresh.sprite, options, 6100);
 	expect(sprite.x).toBeCloseTo(fresh.sprite.x, 8);
 	expect(mask.sourceCrop.x + mask.sourceCrop.width / 2).toBeCloseTo(0.65);
+});
+
+it.each([
+	false,
+	true,
+])("replays the same zoom on a seek while the crop pans (retimed: %s)", (retimed) => {
+	const config = {
+		zoomRegions: [
+			{ ...manual, mode: "auto" as const, focus: { cx: 0.5, cy: 0.5 }, endMs: 15000 },
+		],
+		cursorTelemetry: [
+			[0, 0.5, 0.1],
+			[1000, 0.5, 0.1],
+			[1100, 0.5, 0.4],
+			[3000, 0.5, 0.4],
+			[4500, 0.8, 0.4],
+			[15000, 0.8, 0.4],
+		].map(([t, cx, cy]) => ({ timeMs: retimed ? 2000 + 2 * t : t, cx, cy })),
+		clipRegions: retimed
+			? [{ id: "clip", startMs: 0, endMs: 15000, sourceStartMs: 2000, speed: 2 }]
+			: undefined,
+		timelineEffects: retimed,
+	};
+	const played = createExportPair(config);
+	for (let i = 0; i <= 7 * 24; i++) played.motion.updateAnimationState((i * 1000) / 24);
+	const sought = createExportPair(config);
+	sought.motion.updateAnimationState(7000);
+	updateAnimationState(
+		sought.legacy as unknown as Parameters<typeof updateAnimationState>[0],
+		7000,
+	);
+	const { mask, sprite, pan } = setup();
+	const frameAt = pan(mask, sprite, config, 7000);
+	const preview = createCameraSampler()(
+		{ ...config, baseMask: mask, stageSize: params, frameAt, sourceCrop: mask.portraitSource },
+		7000,
+	);
+	expect(preview.transform).toEqual({
+		x: played.motion.animationState.x,
+		y: played.motion.animationState.y,
+		scale: played.motion.animationState.appliedScale,
+	});
+	// The cursor moved down but stayed within the upper safe zone. Its horizontal motion alone
+	// must not reset the zoom's vertical focus to the saved midpoint.
+	expect(played.mask.sourceCrop.x).toBeGreaterThan(0.5);
+	expect(played.motion.animationState.focusY).toBeCloseTo(1 / (2 * 1.8));
+	expect(sought.motion.animationState).toEqual(played.motion.animationState);
+	expect(sought.legacy.animationState).toEqual(played.motion.animationState);
+});
+
+it("applies the selected motion preset to the portrait pan and retains its crop across a paused resize", () => {
+	const config = {
+		zoomRegions: [],
+		cursorTelemetry: [point(0, 0.5), point(1000, 0.5), point(1017, 0.9), point(3000, 0.9)],
+	};
+	const { mask, sprite, pan } = setup();
+	pan(mask, sprite, { ...config, ...CURSOR_MOTION_PRESETS.focused }, 1200);
+	const focused = mask.sourceCrop.x;
+	const cinematic = { ...config, ...CURSOR_MOTION_PRESETS.smooth };
+	pan(mask, sprite, cinematic, 1200);
+	expect(mask.sourceCrop.x).toBeLessThan(focused);
+	const resized = setup();
+	resized.mask.width *= 0.8;
+	pan(resized.mask, resized.sprite, cinematic, 1200);
+	expect(resized.mask.sourceCrop).toEqual(mask.sourceCrop);
+	expect(resized.sprite.x).toBeCloseTo(sprite.x * 0.8);
 });

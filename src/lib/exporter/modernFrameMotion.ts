@@ -7,10 +7,6 @@ import {
 	createSpringState,
 	type SpringState,
 } from "@/components/video-editor/videoPlayback/motionSmoothing";
-import {
-	createPortraitPan,
-	exportPanOptions,
-} from "@/components/video-editor/videoPlayback/portraitPan";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
 import {
 	createMotionBlurState,
@@ -19,6 +15,7 @@ import {
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { AnimationState } from "./modernFrameTypes";
 import { createAnimationState } from "./modernFrameUtils";
+import { createPortraitExportCamera } from "./portraitExportCamera";
 
 /** Owns motion resources for one export renderer. */
 export class FrameMotion {
@@ -26,7 +23,7 @@ export class FrameMotion {
 		private readonly context: Pick<FrameRenderContext, "scene" | "geometry" | "config">,
 	) {}
 
-	private readonly pan = createPortraitPan();
+	private readonly portraitCamera = createPortraitExportCamera();
 	animationState: AnimationState = createAnimationState();
 
 	motionBlurState: MotionBlurState = createMotionBlurState();
@@ -47,24 +44,32 @@ export class FrameMotion {
 		}
 
 		const mask = this.context.geometry.layoutCache.maskRect;
+		let pose;
 		if (mask.portraitSource && this.context.scene.videoSprite) {
 			const config = this.context.config;
-			this.pan(mask, this.context.scene.videoSprite, exportPanOptions(config), timeMs);
+			pose = this.portraitCamera(
+				this.context.geometry.layoutCache,
+				this.context.scene.videoSprite,
+				config,
+				timeMs,
+			);
 		}
-		const target = resolveSceneZoomTarget({
-			zoomRegions: this.context.config.zoomRegions,
-			timeMs,
-			cursorTimeMs,
-			connectZooms: this.context.config.connectZooms,
-			zoomInDurationMs: this.context.config.zoomInDurationMs,
-			zoomOutDurationMs: this.context.config.zoomOutDurationMs,
-			connectedZoomGapMs: this.context.config.connectedZoomGapMs,
-			connectedZoomDurationMs: this.context.config.connectedZoomDurationMs,
-			zoomClassicMode: this.context.config.zoomClassicMode,
-			cursorTelemetry: this.context.config.cursorTelemetry,
-			cursorFollowCamera: this.cursorFollowCamera,
-			sourceCrop: mask.sourceCrop ?? this.context.config.cropRegion,
-		});
+		const target =
+			pose?.target ??
+			resolveSceneZoomTarget({
+				zoomRegions: this.context.config.zoomRegions,
+				timeMs,
+				cursorTimeMs,
+				connectZooms: this.context.config.connectZooms,
+				zoomInDurationMs: this.context.config.zoomInDurationMs,
+				zoomOutDurationMs: this.context.config.zoomOutDurationMs,
+				connectedZoomGapMs: this.context.config.connectedZoomGapMs,
+				connectedZoomDurationMs: this.context.config.connectedZoomDurationMs,
+				zoomClassicMode: this.context.config.zoomClassicMode,
+				cursorTelemetry: this.context.config.cursorTelemetry,
+				cursorFollowCamera: this.cursorFollowCamera,
+				sourceCrop: mask.sourceCrop ?? this.context.config.cropRegion,
+			});
 
 		const state = this.animationState;
 		const previousScale = state.appliedScale;
@@ -79,22 +84,24 @@ export class FrameMotion {
 		const deltaMs =
 			this.lastContentTimeMs !== null ? timeMs - this.lastContentTimeMs : 1000 / 60;
 		this.lastContentTimeMs = timeMs;
-		const transform = computeCameraTransform({
-			target,
-			stageSize: this.context.geometry.layoutCache.stageSize,
-			baseMask: this.context.geometry.layoutCache.maskRect,
-			springScale: this.springScale,
-			springX: this.springX,
-			springY: this.springY,
-			deltaMs,
-			snap: this.context.config.zoomClassicMode,
-			zoomSmoothness: this.context.config.zoomSmoothness,
-			tuning: {
-				stiffnessMultiplier: this.context.config.cameraSpringStiffnessMultiplier,
-				dampingMultiplier: this.context.config.cameraSpringDampingMultiplier,
-				massMultiplier: this.context.config.cameraSpringMassMultiplier,
-			},
-		});
+		const transform =
+			pose?.transform ??
+			computeCameraTransform({
+				target,
+				stageSize: this.context.geometry.layoutCache.stageSize,
+				baseMask: this.context.geometry.layoutCache.maskRect,
+				springScale: this.springScale,
+				springX: this.springX,
+				springY: this.springY,
+				deltaMs,
+				snap: this.context.config.zoomClassicMode,
+				zoomSmoothness: this.context.config.zoomSmoothness,
+				tuning: {
+					stiffnessMultiplier: this.context.config.cameraSpringStiffnessMultiplier,
+					dampingMultiplier: this.context.config.cameraSpringDampingMultiplier,
+					massMultiplier: this.context.config.cameraSpringMassMultiplier,
+				},
+			});
 		state.appliedScale = transform.scale;
 		state.x = transform.x;
 		state.y = transform.y;

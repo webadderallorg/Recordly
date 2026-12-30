@@ -20,12 +20,12 @@ import { type CursorFollowCameraState } from "@/components/video-editor/videoPla
 import type { CursorIdleHideSettings } from "@/components/video-editor/videoPlayback/cursorIdleVisibility";
 import { PixiCursorOverlay } from "@/components/video-editor/videoPlayback/cursorRenderer";
 import { type SpringState } from "@/components/video-editor/videoPlayback/motionSmoothing";
-import type { createPortraitPan } from "@/components/video-editor/videoPlayback/portraitPan";
 import { type MotionBlurState } from "@/components/video-editor/videoPlayback/zoomTransform";
 import { WebcamMotionBlur } from "@/components/video-editor/webcamMotionBlur";
 import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
 import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
 import { ForwardFrameSource } from "./forwardFrameSource";
+import type { createPortraitExportCamera } from "./portraitExportCamera";
 import type { SourceRedactionCanvas } from "./sourceRedaction";
 import type { ExportDiagnosticCallbacks } from "./types";
 import type { WebcamFrameSource } from "./webcamFrameSource";
@@ -224,7 +224,7 @@ export interface LegacyFrameRendererContext {
 	lastContentTimeMs: number | null;
 
 	/** Persistent 60 Hz portrait-follow sampler (created lazily). */
-	portraitCameraSampler?: ReturnType<typeof createPortraitPan>;
+	portraitCameraSampler?: ReturnType<typeof createPortraitExportCamera>;
 	cursorOverlay: PixiCursorOverlay | null;
 	webcamForwardFrameSource: WebcamFrameSource | null;
 	webcamDecodedFrame: VideoFrame | null;

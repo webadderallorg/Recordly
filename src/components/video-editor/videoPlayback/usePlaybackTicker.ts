@@ -7,7 +7,6 @@ import { type CursorFollowCameraState, createCursorFollowCameraState } from "./c
 import { getFrameMotionSample } from "./frameMotionSample";
 import { createCameraSampler, MOTION_STEP_MS } from "./mediaMotion";
 import type { PlaybackProps } from "./playbackProps";
-import { createPortraitPan } from "./portraitPan";
 import { createPreviewRenderLoop } from "./previewRenderLoop";
 import {
 	resolvePreviewMotionMode,
@@ -43,6 +42,7 @@ export type usePlaybackTickerInput = Pick<
 	| "zoomMotionBlurTuningRef"
 	| "motionBlurStateRef"
 	| "timelineTimeRef"
+	| "applyPortraitPan"
 	| "annotationFrameStore"
 	| "suspendRenderingRef"
 	| "lastRenderedContentTimeRef"
@@ -94,6 +94,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomMotionBlurTuningRef,
 		motionBlurStateRef,
 		timelineTimeRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		suspendRenderingRef,
 		lastRenderedContentTimeRef,
@@ -185,7 +186,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		};
 
 		const sampleCamera = createCameraSampler();
-		const pan = createPortraitPan();
+
 		const ticker = () => {
 			if (suspendRenderingRef.current) {
 				return;
@@ -245,23 +246,12 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			// A cut or a rate change needs separate source and timeline clocks.
 			const direct = !requiresClipTimelineRendering(clips);
 			const mask = baseMaskRef.current;
-			if (mask.portraitSource)
-				pan(
-					mask,
-					videoSprite,
-					{
-						cursorTelemetry: cursorTelemetryRef.current,
-						clipRegions: clips,
-						zoomRegions: zoomRegionsRef.current,
-						zoomSmoothness: zoomSmoothnessRef.current,
-					},
-					contentTimeMs,
-				);
+			const frameAt = applyPortraitPan(mask, videoSprite);
 			const fixedCamera =
-				!mask.portraitSource &&
-				direct &&
-				!zoomClassicModeRef.current &&
-				zoomRegionsRef.current.some((region) => region.mode !== "manual");
+				(frameAt && zoomRegionsRef.current.length > 0) ||
+				(direct &&
+					!zoomClassicModeRef.current &&
+					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -277,6 +267,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				? sampleCamera(
 						{
 							...options,
+							frameAt,
+							sourceCrop: mask.portraitSource ?? mask.sourceCrop,
 							stageSize: stageSizeRef.current,
 							baseMask: baseMaskRef.current,
 							zoomSmoothness: zoomSmoothnessRef.current,
@@ -460,6 +452,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomMotionBlurTuningRef,
 		motionBlurStateRef,
 		timelineTimeRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		suspendRenderingRef,
 		lastRenderedContentTimeRef,

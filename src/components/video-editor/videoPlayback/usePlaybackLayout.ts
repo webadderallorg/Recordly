@@ -39,6 +39,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "zoomRegionsRef"
 	| "applyWebcamBubbleLayout"
 	| "animationStateRef"
+	| "applyPortraitPan"
 	| "annotationFrameStore"
 	| "motionBlurStateRef"
 	| "cropRegion"
@@ -80,6 +81,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		zoomRegionsRef,
 		applyWebcamBubbleLayout,
 		animationStateRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		motionBlurStateRef,
 		cropRegion,
@@ -210,6 +212,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 
 		if (result) {
 			const { width, height } = result.stageSize;
+			applyPortraitPan(result.maskRect, videoSprite);
 			if (
 				previousWidth > 0 &&
 				previousHeight > 0 &&
@@ -229,6 +232,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 				const frame = annotationFrameStore.getSnapshot();
 				annotationFrameStore.publish({
 					...frame,
+					crop: result.maskRect.sourceCrop,
 					transform: { scale: cameraContainer.scale.x, x, y },
 				});
 			}
@@ -308,6 +312,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		selectedZoomIdRef,
 		zoomRegionsRef,
 		animationStateRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		motionBlurStateRef,
 	]);

@@ -9,6 +9,7 @@ export const MOTION_STEP_MS = 1000 / 60;
 
 /** Restorable camera checkpoints are kept every 5 s of timeline time. */
 const CHECKPOINT_INTERVAL_STEPS = 300;
+const REPLAY_THRESHOLD_STEPS = 120;
 
 type MotionStep<T> = ((timeMs: number) => T) & {
 	/** Capture the step's internal state so a seek can restore it. */
@@ -30,7 +31,7 @@ export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 		const position = Number.isFinite(timeMs) ? Math.max(0, timeMs) / MOTION_STEP_MS : 0;
 		const upper = Math.ceil(position - 1e-7);
 		const lower = Math.max(0, upper - 1);
-		if ((lower < index && !recent.has(lower)) || upper - index > 120) {
+		if ((lower < index && !recent.has(lower)) || upper - index > REPLAY_THRESHOLD_STEPS) {
 			const first = Math.max(0, Math.floor(start(timeMs) / MOTION_STEP_MS) - 2);
 			if (lower < index || first > index + 1) {
 				// Restore the nearest checkpoint at or before the destination
@@ -66,7 +67,9 @@ export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 			++index;
 			const value = step(index * MOTION_STEP_MS);
 			recent.set(index, value);
-			recent.delete(index - 4);
+			// Zoom sampling can ask the pan for every intervening grid point
+			// after sampling the output time, especially on low-fps exports.
+			recent.delete(index - (step.snapshot ? REPLAY_THRESHOLD_STEPS + 2 : 4));
 			if (step.snapshot && index % CHECKPOINT_INTERVAL_STEPS === 0) {
 				checkpoints.set(index, { state: step.snapshot(), value });
 			}
@@ -81,12 +84,19 @@ export function createMotionClock<T>(createStep: () => MotionStep<T>) {
 	};
 }
 
+type FrameInput = Pick<
+	Parameters<typeof resolveSceneZoomTarget>[0],
+	"sourceCrop" | "cursorTimeMs" | "cursorTelemetry"
+>;
 type Options = Omit<
 	Parameters<typeof resolveSceneZoomTarget>[0],
 	"timeMs" | "cursorTimeMs" | "cursorFollowCamera"
 > & {
 	stageSize: { width: number; height: number };
 	baseMask: { x: number; y: number; width: number; height: number };
+	// Portrait motion changes the source viewport over time. Reconstruct it at
+	// each simulation step, even when seeking directly into a zoom.
+	frameAt?: (timeMs: number) => FrameInput;
 	zoomSmoothness?: number;
 	cameraSpringStiffnessMultiplier?: number;
 	cameraSpringDampingMultiplier?: number;
@@ -103,7 +113,14 @@ export function createCameraSampler() {
 				springX = createSpringState(0),
 				springY = createSpringState(0);
 			return (timeMs) => {
-				const target = resolveSceneZoomTarget({ ...options, timeMs, cursorFollowCamera });
+				const frame = options.frameAt?.(timeMs);
+				const target = resolveSceneZoomTarget({
+					...options,
+					...frame,
+					panning: Boolean(frame),
+					timeMs,
+					cursorFollowCamera,
+				});
 				const transform = computeCameraTransform({
 					...options,
 					target,
@@ -125,6 +142,7 @@ export function createCameraSampler() {
 	return (options: Options, timeMs: number) => {
 		const { stageSize, baseMask, sourceCrop, zoomRegions } = options;
 		const keys = [
+			options.frameAt,
 			zoomRegions,
 			options.cursorTelemetry,
 			options.connectZooms,

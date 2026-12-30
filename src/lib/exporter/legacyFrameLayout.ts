@@ -3,13 +3,10 @@ import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
-import {
-	createPortraitPan,
-	exportPanOptions,
-} from "@/components/video-editor/videoPlayback/portraitPan";
 import { resolveSceneZoomTarget } from "@/components/video-editor/videoPlayback/sceneMotion";
 import { drawSquircleOnGraphics } from "@/lib/geometry/squircle";
 import type { LegacyFrameRendererContext } from "./legacyFrameRendererContext";
+import { createPortraitExportCamera } from "./portraitExportCamera";
 
 export function updateLayout(
 	context: Pick<
@@ -104,25 +101,33 @@ export function updateAnimationState(
 	if (!context.cameraContainer || !context.layoutCache) return 0;
 
 	const mask = context.layoutCache.maskRect;
+	let pose;
 	if (mask.portraitSource && context.videoSprite) {
 		const config = context.config;
-		context.portraitCameraSampler ??= createPortraitPan();
-		context.portraitCameraSampler(mask, context.videoSprite, exportPanOptions(config), timeMs);
+		context.portraitCameraSampler ??= createPortraitExportCamera();
+		pose = context.portraitCameraSampler(
+			context.layoutCache,
+			context.videoSprite,
+			config,
+			timeMs,
+		);
 	}
-	const target = resolveSceneZoomTarget({
-		zoomRegions: context.config.zoomRegions,
-		timeMs,
-		cursorTimeMs,
-		connectZooms: context.config.connectZooms,
-		zoomInDurationMs: context.config.zoomInDurationMs,
-		zoomOutDurationMs: context.config.zoomOutDurationMs,
-		connectedZoomGapMs: context.config.connectedZoomGapMs,
-		connectedZoomDurationMs: context.config.connectedZoomDurationMs,
-		zoomClassicMode: context.config.zoomClassicMode,
-		cursorTelemetry: context.config.cursorTelemetry,
-		cursorFollowCamera: context.cursorFollowCamera,
-		sourceCrop: mask.sourceCrop ?? context.config.cropRegion,
-	});
+	const target =
+		pose?.target ??
+		resolveSceneZoomTarget({
+			zoomRegions: context.config.zoomRegions,
+			timeMs,
+			cursorTimeMs,
+			connectZooms: context.config.connectZooms,
+			zoomInDurationMs: context.config.zoomInDurationMs,
+			zoomOutDurationMs: context.config.zoomOutDurationMs,
+			connectedZoomGapMs: context.config.connectedZoomGapMs,
+			connectedZoomDurationMs: context.config.connectedZoomDurationMs,
+			zoomClassicMode: context.config.zoomClassicMode,
+			cursorTelemetry: context.config.cursorTelemetry,
+			cursorFollowCamera: context.cursorFollowCamera,
+			sourceCrop: mask.sourceCrop ?? context.config.cropRegion,
+		});
 
 	const state = context.animationState;
 
@@ -138,22 +143,24 @@ export function updateAnimationState(
 	const deltaMs =
 		context.lastContentTimeMs !== null ? timeMs - context.lastContentTimeMs : 1000 / 60;
 	context.lastContentTimeMs = timeMs;
-	const transform = computeCameraTransform({
-		target,
-		stageSize: context.layoutCache.stageSize,
-		baseMask: context.layoutCache.maskRect,
-		springScale: context.springScale,
-		springX: context.springX,
-		springY: context.springY,
-		deltaMs,
-		snap: context.config.zoomClassicMode,
-		zoomSmoothness: context.config.zoomSmoothness,
-		tuning: {
-			stiffnessMultiplier: context.config.cameraSpringStiffnessMultiplier,
-			dampingMultiplier: context.config.cameraSpringDampingMultiplier,
-			massMultiplier: context.config.cameraSpringMassMultiplier,
-		},
-	});
+	const transform =
+		pose?.transform ??
+		computeCameraTransform({
+			target,
+			stageSize: context.layoutCache.stageSize,
+			baseMask: context.layoutCache.maskRect,
+			springScale: context.springScale,
+			springX: context.springX,
+			springY: context.springY,
+			deltaMs,
+			snap: context.config.zoomClassicMode,
+			zoomSmoothness: context.config.zoomSmoothness,
+			tuning: {
+				stiffnessMultiplier: context.config.cameraSpringStiffnessMultiplier,
+				dampingMultiplier: context.config.cameraSpringDampingMultiplier,
+				massMultiplier: context.config.cameraSpringMassMultiplier,
+			},
+		});
 	state.appliedScale = transform.scale;
 	state.x = transform.x;
 	state.y = transform.y;

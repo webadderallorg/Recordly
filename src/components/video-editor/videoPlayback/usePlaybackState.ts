@@ -1,4 +1,6 @@
+import { useCallback, useState } from "react";
 import type { PlaybackProps } from "./playbackProps";
+import { createPortraitPan, type PortraitPanMask } from "./portraitPan";
 import { usePreviewCaptionState } from "./usePreviewCaptionState";
 import { usePreviewMediaState } from "./usePreviewMediaState";
 import { usePreviewMotionState } from "./usePreviewMotionState";
@@ -12,5 +14,52 @@ export function usePlaybackState(input: PlaybackProps) {
 	const caption = usePreviewCaptionState();
 	const motion = usePreviewMotionState(input);
 	const redaction = usePreviewRedactionState(input, scene.appRef);
-	return { ...media, ...scene, ...webcam, ...caption, ...motion, ...redaction };
+	const [pan] = useState(createPortraitPan);
+	const {
+		cursorTelemetryRef,
+		zoomSmoothnessRef,
+		zoomInDurationMsRef,
+		zoomOutDurationMsRef,
+		cameraSpringStiffnessMultiplierRef,
+		cameraSpringDampingMultiplierRef,
+		cameraSpringMassMultiplierRef,
+	} = motion;
+	const { clipRegionsRef, timelineTimeRef } = media;
+	const { zoomRegionsRef } = scene;
+	// Layout also runs on paused resizes, when there is no new ticker sample.
+	const applyPortraitPan = useCallback(
+		(mask: PortraitPanMask, sprite: { x: number }) => {
+			if (!mask.portraitSource) return;
+			return pan(
+				mask,
+				sprite,
+				{
+					cursorTelemetry: cursorTelemetryRef.current,
+					clipRegions: clipRegionsRef.current,
+					zoomRegions: zoomRegionsRef.current,
+					zoomSmoothness: zoomSmoothnessRef.current,
+					zoomInDurationMs: zoomInDurationMsRef.current,
+					zoomOutDurationMs: zoomOutDurationMsRef.current,
+					cameraSpringStiffnessMultiplier: cameraSpringStiffnessMultiplierRef.current,
+					cameraSpringDampingMultiplier: cameraSpringDampingMultiplierRef.current,
+					cameraSpringMassMultiplier: cameraSpringMassMultiplierRef.current,
+				},
+				timelineTimeRef.current * 1000,
+			);
+		},
+		[
+			pan,
+			cursorTelemetryRef,
+			clipRegionsRef,
+			zoomRegionsRef,
+			zoomSmoothnessRef,
+			timelineTimeRef,
+			zoomInDurationMsRef,
+			zoomOutDurationMsRef,
+			cameraSpringStiffnessMultiplierRef,
+			cameraSpringDampingMultiplierRef,
+			cameraSpringMassMultiplierRef,
+		],
+	);
+	return { applyPortraitPan, ...media, ...scene, ...webcam, ...caption, ...motion, ...redaction };
 }
