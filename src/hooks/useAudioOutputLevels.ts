@@ -51,44 +51,79 @@ export function mergeAudioOutputLevels(
 	return next;
 }
 
+type MonitorApi = Pick<
+	Window["electronAPI"],
+	"startAudioOutputLevelMonitor" | "stopAudioOutputLevelMonitor" | "onAudioOutputLevel"
+>;
+
+export function subscribeToAudioOutputLevels(
+	api: MonitorApi,
+	onLevels: (events: AudioOutputLevelEvent[]) => void,
+) {
+	let disposed = false;
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	const initialDelay = 500;
+	let delay = initialDelay;
+
+	// The helper handles endpoint hotplug itself. Only retry a failed launch or
+	// an unexpected exit, using the same serialized IPC start as the first try.
+	function scheduleRetry(error?: unknown) {
+		if (disposed || retry !== undefined) return;
+		if (error && delay === initialDelay) {
+			console.warn("System audio level monitor unavailable:", error);
+		}
+		retry = setTimeout(() => {
+			retry = undefined;
+			void start();
+		}, delay);
+		delay = Math.min(delay * 2, 8000);
+	}
+
+	async function start() {
+		try {
+			const result = await api.startAudioOutputLevelMonitor();
+			if (!result.success) scheduleRetry(result.error);
+		} catch (error) {
+			scheduleRetry(error);
+		}
+	}
+
+	const unsubscribe = api.onAudioOutputLevel((events) => {
+		if (disposed || !Array.isArray(events)) return;
+		onLevels(events);
+		if (events.length === 0) scheduleRetry();
+		else if (events.some((event) => event && !event.unavailable)) delay = initialDelay;
+	});
+	void start();
+
+	return () => {
+		disposed = true;
+		clearTimeout(retry);
+		unsubscribe();
+		void api.stopAudioOutputLevelMonitor().catch((error) => {
+			console.warn("Audio monitor stop failed:", error);
+		});
+	};
+}
+
 export function useAudioOutputLevels(options: { enabled: boolean }): Record<string, number> {
 	const [levels, setLevels] = useState<Record<string, number>>({});
 
 	useEffect(() => {
-		let mounted = true;
 		setLevels({});
-
-		const api = typeof window !== "undefined" && window.electronAPI ? window.electronAPI : null;
+		const api = typeof window !== "undefined" ? window.electronAPI : null;
 		if (
 			!options.enabled ||
 			!api?.startAudioOutputLevelMonitor ||
 			!api.stopAudioOutputLevelMonitor ||
 			!api.onAudioOutputLevel
 		) {
-			return () => {
-				mounted = false;
-				setLevels({});
-			};
+			return;
 		}
 
-		const unsubscribe = api.onAudioOutputLevel((payload) => {
-			if (!mounted || !Array.isArray(payload)) return;
-			setLevels((currentLevels) => mergeAudioOutputLevels(currentLevels, payload));
+		return subscribeToAudioOutputLevels(api, (events) => {
+			setLevels((current) => mergeAudioOutputLevels(current, events));
 		});
-
-		// The native monitor follows output hotplug without restarting the stream.
-		void api.startAudioOutputLevelMonitor().then((result) => {
-			if (!result.success) {
-				console.warn("System audio level monitor unavailable:", result.error);
-			}
-		});
-
-		return () => {
-			mounted = false;
-			unsubscribe();
-			void api.stopAudioOutputLevelMonitor();
-			setLevels({});
-		};
 	}, [options.enabled]);
 
 	return levels;
