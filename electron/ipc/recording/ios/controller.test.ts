@@ -818,3 +818,33 @@ it("marks a saved current take complete after a helper exits during finalization
 	expect(h.controller.getCommitted()?.sessionId).toBe(id);
 	expect((await h.controller.stop(id)).sessionId).toBe(id);
 });
+
+it.each([
+	"preparing",
+	"ready",
+])("allows a fresh take if quit is cancelled while %s", async (phase) => {
+	let allow!: () => void;
+	const permission = new Promise<void>((resolve) => {
+		allow = resolve;
+	});
+	const h = harness({ permissions: () => permission });
+	await h.controller.discover();
+	const preparation = h.controller.prepare({ deviceToken: "phone", generation: 1, options });
+	if (phase === "ready") {
+		allow();
+		await preparation;
+	}
+	await h.controller.shutdown();
+	if (phase === "preparing") {
+		allow();
+		await expect(preparation).rejects.toThrow("INVALID_REQUEST");
+	}
+	expect(h.controller.getSnapshot()).toMatchObject({
+		phase: "idle",
+		sessionId: null,
+		source: null,
+	});
+	expect(getRecordingLease()).toBeNull();
+	await h.ready();
+	expect(getRecordingLease()?.owner).toBe("ios-device");
+});

@@ -510,19 +510,22 @@ export class IOSCaptureController {
 			} finally {
 				this.releasing = false;
 				this.releaseLease();
-				this.update({
-					phase: "idle",
-					sessionId: null,
-					source: null,
-					options: null,
-					format: null,
-					mode: null,
-					devices: [],
-					microphones: [],
-				});
+				this.clearSource();
 				if (unused) await this.deps.releaseUnused(unused);
 			}
 		}
+	}
+	private clearSource() {
+		this.update({
+			phase: "idle",
+			sessionId: null,
+			source: null,
+			options: null,
+			format: null,
+			mode: null,
+			devices: [],
+			microphones: [],
+		});
 	}
 	private journalCurrent(patch: Partial<IOSCaptureJournal>) {
 		if (!this.storage) return;
@@ -716,6 +719,8 @@ export class IOSCaptureController {
 		this.clearTimer();
 		await this.closeHelper();
 		this.releaseLease();
+		// The editor can cancel quit after the helper and device lease are gone.
+		if (this.state.phase === "preparing" || this.state.phase === "ready") this.clearSource();
 		if (unused) await this.deps.releaseUnused(unused);
 	}
 }
