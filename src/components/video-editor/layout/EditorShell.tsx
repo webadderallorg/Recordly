@@ -638,6 +638,11 @@ export function EditorShell(props: Props) {
 								addMenuTriggerRef={addMenuTriggerRef}
 								onOpenClips={() => library.setOpen(true)}
 								onImportVideoFile={() => void library.importVideoFile()}
+								onIdleClipEdit={
+									cursor.cursorTelemetryReady
+										? clipCommands.handleIdleClipEdit
+										: undefined
+								}
 								canImportVideoFile={
 									Boolean(project.videoSourcePath) &&
 									!library.busy &&

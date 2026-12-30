@@ -76,11 +76,16 @@ export function useTimelineNormalization({
 		});
 
 		audioRegions.forEach((region) => {
+			// Off-timeline audio stays silent. Do not pull it or a short retained
+			// tail back onto earlier footage to satisfy the drag minimum.
+			if (region.startMs >= totalMs) return;
+			const durationMs = region.endMs - region.startMs;
 			const normalized = normalizeRegionSpan({
 				startMs: region.startMs,
 				endMs: region.endMs,
 				totalMs,
-				minDurationMs: safeMinDurationMs,
+				minDurationMs:
+					durationMs > 0 ? Math.min(safeMinDurationMs, durationMs) : safeMinDurationMs,
 			});
 
 			if (normalized.start !== region.startMs || normalized.end !== region.endMs) {

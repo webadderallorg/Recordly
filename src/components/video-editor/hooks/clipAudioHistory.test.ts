@@ -94,7 +94,9 @@ vi.mock("react", () => ({
 		return [value, dispatch] as const;
 	},
 }));
-vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/components/ui/toast", () => ({
+	toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}));
 
 function setup(
 	overrides: Record<string, SourceAudioTrackSettings> = {
@@ -146,6 +148,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("clip source audio editing history", () => {
+	it("drops audio inside a removed idle tail and trims the last cue in the same undo step", () => {
+		const render = setup();
+		const timeline = render().timeline;
+		timeline.setCursorTelemetry(
+			Array.from({ length: 9 }, (_, i) => ({
+				timeMs: i * 500,
+				cx: i === 0 ? 0 : 0.5,
+				cy: 0.5,
+			})),
+		);
+		const audio = [
+			{ id: "a", startMs: 960, endMs: 1800, audioPath: "music.wav", volume: 1 },
+			{ id: "b", startMs: 2000, endMs: 3000, audioPath: "music.wav", volume: 1 },
+		];
+		timeline.setAudioRegions(audio);
+		render().clips.handleIdleClipEdit("cut");
+		const cut = render();
+		expect(cut.timeline.audioRegions).toEqual([{ ...audio[0], endMs: 1000 }]);
+		cut.history.handleUndo();
+		expect(render().timeline.audioRegions).toEqual(audio);
+	});
 	it("preserves silent source tracks in both split halves through undo and redo", () => {
 		const render = setup();
 		render().clips.handleClipSplit(2000);

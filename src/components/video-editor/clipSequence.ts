@@ -96,6 +96,21 @@ export function rippleRegionAnchors<T extends { startMs: number; endMs: number }
 	});
 }
 
+/** A cut must not move an audio cue from a deleted tail back onto the last frame.
+ * Preserve independently timed regions that already lay beyond the footage. */
+export function audioAfterCut<T extends { startMs: number; endMs: number }>(
+	original: T[],
+	rippled: T[],
+	originalEndMs: number,
+	endMs: number,
+): T[] {
+	return rippled.flatMap((region, index) => {
+		if (original[index].startMs >= originalEndMs) return [region];
+		if (region.startMs >= endMs) return [];
+		return [region.endMs > endMs ? { ...region, endMs } : region];
+	});
+}
+
 // Keep easing intact when a cut lands between two keys. Clipping and
 // resampling the keys themselves would restart a nonlinear transition.
 export function retainedMotion(motion: TimelineMotion | undefined, elapsed: number, rate = 1) {

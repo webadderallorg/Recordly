@@ -53,5 +53,15 @@
 		"addAnnotation": "Press {{binding}} to add annotation",
 		"addAudio": "Click music icon to add audio"
 	},
-	"actions": "Timeline actions"
+	"actions": "Timeline actions",
+	"idle": {
+		"menu": "Idle parts (no cursor activity)",
+		"speedUp": "Speed up idle parts",
+		"cut": "Cut idle parts",
+		"noTelemetry": "No cursor activity data for this recording",
+		"allIdle": "Cutting would remove all footage. Try speeding it up instead.",
+		"noneFound": "No idle parts longer than {{seconds}} s found in normal-speed clips",
+		"spedUpCount": "Sped up {{count}} idle part(s) to {{speed}}×",
+		"cutCount": "Cut {{count}} idle part(s)"
+	}
 }

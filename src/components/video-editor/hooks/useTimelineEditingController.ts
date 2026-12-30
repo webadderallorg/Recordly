@@ -51,6 +51,8 @@ type Input = {
 	handleRedo: () => void;
 };
 
+const NO_CURSOR_TELEMETRY: ReturnType<typeof useTimelineState>["cursorTelemetry"] = [];
+
 type CopiedTimelineRegion =
 	| { kind: "zoom"; region: ReturnType<typeof useTimelineState>["zoomRegions"][number] }
 	| {
@@ -176,6 +178,12 @@ export function useTimelineEditingController(input: Input) {
 		setSourceAudioTrackSettingsByClip: timeline.setSourceAudioTrackSettingsByClip,
 		zoomRegions: timeline.zoomRegions,
 		setZoomRegions: timeline.setZoomRegions,
+		// Never detect idle parts from telemetry of a previous source while the new one loads.
+		cursorTelemetry:
+			input.videoSourcePath && timeline.cursorTelemetrySourcePath === input.videoSourcePath
+				? cursor.normalizedCursorTelemetry
+				: NO_CURSOR_TELEMETRY,
+		speedRegions: timeline.speedRegions,
 		selectedClipId: timeline.selectedClipId,
 		setSelectedClipId: timeline.setSelectedClipId,
 		setSelectedZoomId: timeline.setSelectedZoomId,

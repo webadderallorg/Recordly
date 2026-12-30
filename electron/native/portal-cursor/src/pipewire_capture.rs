@@ -438,15 +438,25 @@ fn run_capture_thread(
             start_epoch: Arc::clone(&start_epoch),
             raw_samples: Arc::clone(&raw_samples),
             cursor_history: Arc::clone(&cursor_history),
-            recorded_cursor,
+            recorded_cursor: Rc::clone(&recorded_cursor),
             last_media_pts,
         },
     );
+    let stationary_samples = Arc::clone(&raw_samples);
     let _keepalive_timer = attach_keepalive_timer(
         &mainloop,
         VideoSync::new(timer_video, &timeline, &pause, &anchor),
         timer_frame_interval_ns,
         verbose,
+        move |pts| {
+            let mut recorded = recorded_cursor.get();
+            if let Some(sample) = recorded.stationary_sample(pts)
+                && let Ok(mut samples) = stationary_samples.lock()
+            {
+                samples.push(sample);
+                recorded_cursor.set(recorded);
+            }
+        },
     );
 
     mainloop.run();
@@ -834,6 +844,7 @@ fn attach_keepalive_timer(
     sync: VideoSync,
     frame_interval_ns: i64,
     verbose: bool,
+    on_video_pts: impl Fn(i64) + 'static,
 ) -> pw::loop_::TimerSource<'_> {
     let timer = mainloop.loop_().add_timer(move |_| {
         let Some(video) = sync.video.as_deref() else {
@@ -849,6 +860,10 @@ fn attach_keepalive_timer(
         if paused {
             timeline.last_push = Some(Instant::now());
             return;
+        }
+        // Also cover live video frames when only cursor updates are sparse.
+        if let (Some(first), Some(last)) = (timeline.first_pts, timeline.last_pts) {
+            on_video_pts(first.saturating_add(last));
         }
         let Some(last_frame) = timeline.last_frame.clone() else {
             return;
