@@ -13,6 +13,7 @@ import { registerCloudShareHandlers } from "./register/cloudShare";
 import { registerDesktopLicenseHandlers } from "./register/desktopLicense";
 import { registerExportHandlers } from "./register/export";
 import { registerExportDiagnosticHandlers } from "./register/exportDiagnostics";
+import { registerFocusModeHandlers } from "./register/focusMode";
 import { registerGifOptimizationHandlers } from "./register/gifOptimization";
 import { registerPermissionHandlers } from "./register/permissions";
 import { registerPreviewProxyHandlers } from "./register/previewProxy";
@@ -90,6 +91,7 @@ export function registerIpcHandlers(
 	registerAnnouncementHandlers();
 	registerAssetHandlers();
 	registerExportHandlers();
+	registerFocusModeHandlers();
 	registerGifOptimizationHandlers();
 	registerExportDiagnosticHandlers();
 	registerCaptionHandlers(cancelPendingEditorHide);

@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
-import { applyAutomaticZooms } from "./useAutoApplyZooms";
+import { afterEach, expect, it, vi } from "vitest";
+import { applyFocusMode } from "@/lib/focusModeSync";
+import { applyAutomaticZooms, useAutoApplyZooms } from "./useAutoApplyZooms";
 
 type Input = Parameters<typeof applyAutomaticZooms>[0];
 function input(patch: Partial<Input> = {}): Input {
@@ -99,4 +100,93 @@ it("preserves imported sequences and clip edits made while cursor data was loadi
 		expect(applyAutomaticZooms(params)).toBe(true);
 		expect(params.onZoomSuggested).not.toHaveBeenCalled();
 	}
+});
+
+const feed = vi.hoisted(() => ({
+	batch: null as unknown,
+	checked: { current: new Set<string>() },
+	dismiss: vi.fn(),
+	effects: [] as { deps: unknown[]; cleanup: void | (() => void) }[],
+	index: 0,
+	success: vi.fn(
+		(_message: string, _options: { action: { onClick: () => void } }) => "zoom-notice",
+	),
+}));
+vi.mock("@/components/ui/toast", () => ({
+	toast: { success: feed.success, dismiss: feed.dismiss },
+}));
+vi.mock("react", async (original) => ({
+	...(await original<typeof import("react")>()),
+	useSyncExternalStore: (_: unknown, snapshot: () => boolean) => snapshot(),
+	useRef: () => feed.checked,
+	useState: () => [
+		feed.batch,
+		(next: unknown) => {
+			feed.batch = next;
+		},
+	],
+	useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
+		const index = feed.index++;
+		const previous = feed.effects[index];
+		if (
+			previous &&
+			previous.deps.length === deps.length &&
+			deps.every((dep, i) => Object.is(dep, previous.deps[i]))
+		)
+			return;
+		previous?.cleanup?.();
+		feed.effects[index] = { deps, cleanup: effect() };
+	},
+}));
+
+function render(params: Parameters<typeof useAutoApplyZooms>[0]) {
+	feed.index = 0;
+	useAutoApplyZooms(params);
+}
+
+afterEach(() => {
+	for (const effect of feed.effects) effect.cleanup?.();
+	feed.effects = [];
+	feed.checked.current.clear();
+	feed.batch = null;
+	vi.clearAllMocks();
+	applyFocusMode(false);
+});
+
+it.each([
+	"unchanged",
+	"interrupted",
+	"edited",
+	"reopened",
+])("resumes the auto-zoom action after Focus mode only for intact batches (%s)", (scenario) => {
+	const params = { ...input(), setEnabled: vi.fn(), removeZooms: vi.fn() };
+	applyFocusMode(scenario === "unchanged");
+	render(params);
+	params.zoomRegions = [{ id: "zoom-23" } as Input["zoomRegions"][number]];
+	render(params); // Capture the committed zooms.
+	render(params); // Present the action when Focus mode permits it.
+	expect(feed.success).toHaveBeenCalledTimes(scenario === "unchanged" ? 0 : 1);
+	const original = feed.success.mock.calls[0]?.[1].action;
+	feed.success.mockClear();
+	applyFocusMode(true);
+	render(params);
+	if (scenario === "edited") params.zoomRegions = [{ ...params.zoomRegions[0], startMs: 800 }];
+	if (scenario === "reopened") params.isSavedProject = true;
+	render(params);
+	expect(feed.success).not.toHaveBeenCalled();
+	applyFocusMode(false);
+	render(params);
+	if (original) {
+		expect(feed.dismiss).toHaveBeenCalledExactlyOnceWith("zoom-notice");
+		original.onClick();
+		expect(params.setEnabled).not.toHaveBeenCalled();
+		expect(params.removeZooms).not.toHaveBeenCalled();
+	}
+	if (scenario === "unchanged" || scenario === "interrupted") {
+		expect(feed.success).toHaveBeenCalledOnce();
+		feed.success.mock.calls[0][1].action.onClick();
+		expect(params.setEnabled).toHaveBeenCalledWith(false);
+		expect(params.removeZooms).toHaveBeenCalledWith(["zoom-23"]);
+	} else expect(feed.success).not.toHaveBeenCalled();
+	expect(feed.batch).toBeNull();
 });

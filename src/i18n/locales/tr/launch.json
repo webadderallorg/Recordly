@@ -66,7 +66,13 @@
 			"upToDateTitle": "Recordly {{version}} güncel.",
 			"availableTitle": "Recordly {{version}} hazır.",
 			"availableGenericTitle": "Bir güncelleme mevcut."
-		}
+		},
+		"enableFocusMode": "Odak modunu etkinleştir",
+		"disableFocusMode": "Odak modunu kapat",
+		"focusModeUnavailable": "Bu platformda odak modu kullanılamıyor",
+		"loadingFocusMode": "Odak modu kontrol ediliyor…",
+		"retryFocusMode": "Odak modunu tekrar kontrol et",
+		"focusModeError": "Odak modu değiştirilemedi"
 	},
 	"sourceSelector": {
 		"loadingSources": "Kaynaklar yükleniyor...",

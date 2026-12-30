@@ -7,6 +7,7 @@ import { EditorLoadingSkeleton } from "./components/video-editor/layout/EditorLo
 import { ProjectLoadingStatus } from "./components/video-editor/layout/ProjectLoadingStatus";
 import type { PreparedProject } from "./components/video-editor/project/useInitialEditorSource";
 import { useI18n } from "./contexts/I18nContext";
+import { watchFocusMode } from "./lib/focusModeSync";
 import { getStartupView } from "./lib/startupView";
 
 const HudWindow = lazy(() => import("./components/launch/HudWindow"));
@@ -72,6 +73,9 @@ export default function App() {
 		() => new URLSearchParams(window.location.search).get("windowType") || "",
 	);
 	const { t } = useI18n();
+	useEffect(() => {
+		if (windowType === "editor") return watchFocusMode();
+	}, [windowType]);
 	const [showStandaloneHome, setShowStandaloneHome] = useState(
 		() =>
 			windowType === "editor" &&

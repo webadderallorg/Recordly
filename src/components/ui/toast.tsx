@@ -4,6 +4,9 @@ import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { Button } from "@/components/ui/button";
 import { translate } from "@/contexts/I18nContext";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { isFocusModeEnabled } from "@/lib/focusMode";
+
+import { subscribeToFocusMode } from "@/lib/focusModeSync";
 
 type Options = {
 	id?: string | number;
@@ -11,10 +14,31 @@ type Options = {
 	duration?: number;
 	action?: { label: ReactNode; onClick: () => void };
 	onDismiss?: () => void;
+	onSilenced?: () => void;
 	copyable?: boolean;
 };
 type Variant = "default" | "accent" | "success" | "warning" | "danger";
 const ids = new Map<string | number, string>();
+
+function canSilence(variant: Variant) {
+	return variant !== "warning" && variant !== "danger";
+}
+
+// Closing via HeroUI invokes onClose. A focus change must not persist a dismissal.
+const silencedOnFocus = new Map<
+	string,
+	{ hidden: boolean; onSilenced?: () => void; id?: string | number }
+>();
+subscribeToFocusMode(() => {
+	if (!isFocusModeEnabled()) return;
+	for (const [key, entry] of silencedOnFocus) {
+		entry.hidden = true;
+		silencedOnFocus.delete(key);
+		if (entry.id !== undefined && ids.get(entry.id) === key) ids.delete(entry.id);
+		entry.onSilenced?.();
+		heroToast.close(key);
+	}
+});
 
 function plainText(value: ReactNode): string {
 	if (typeof value === "string" || typeof value === "number") return String(value);
@@ -22,6 +46,8 @@ function plainText(value: ReactNode): string {
 	if (isValidElement<{ children?: ReactNode }>(value)) return plainText(value.props.children);
 	return "";
 }
+
+export const SUPPRESSED_TOAST = "focus-mode-suppressed";
 
 // Keep the original text for reports, copying and assistive technology.
 // Only scroll the path so the site or the filename label stays visible.
@@ -61,6 +87,11 @@ function pathPreview(value: ReactNode) {
 
 // Keep existing callers compatible while HeroUI owns the queue and presentation.
 function notify(title: ReactNode, options: Options = {}, variant: Variant = "default") {
+	if (canSilence(variant) && isFocusModeEnabled()) return SUPPRESSED_TOAST;
+	return presentToast(title, options, variant);
+}
+
+function presentToast(title: ReactNode, options: Options = {}, variant: Variant = "default") {
 	const errorText = [plainText(title), plainText(options.description)]
 		.filter(Boolean)
 		.join("\n\n");
@@ -74,7 +105,7 @@ function notify(title: ReactNode, options: Options = {}, variant: Variant = "def
 					onPress: () => {
 						void copyTextToClipboard(errorText).then(
 							() =>
-								heroToast.success(
+								toast.success(
 									translate("common.clipboard.errorCopied", "Error copied"),
 								),
 							() =>
@@ -108,6 +139,7 @@ function notify(title: ReactNode, options: Options = {}, variant: Variant = "def
 	) : (
 		displayTitle
 	);
+	const entry = { hidden: false, id: options.id, onSilenced: options.onSilenced };
 	const nativeOptions = {
 		variant,
 		description: reportable ? (
@@ -148,8 +180,9 @@ function notify(title: ReactNode, options: Options = {}, variant: Variant = "def
 				? 0
 				: (options.duration ?? (variant === "danger" ? 0 : 4000)),
 		onClose: () => {
-			if (options.id !== undefined) ids.delete(options.id);
-			options.onDismiss?.();
+			if (silencedOnFocus.get(key) === entry) silencedOnFocus.delete(key);
+			if (options.id !== undefined && ids.get(options.id) === key) ids.delete(options.id);
+			if (!entry.hidden) options.onDismiss?.();
 		},
 		actionProps: reportable ? undefined : actionProps,
 	};
@@ -157,6 +190,8 @@ function notify(title: ReactNode, options: Options = {}, variant: Variant = "def
 	const key = previous
 		? heroToast.update(previous, notificationTitle, nativeOptions)
 		: heroToast(notificationTitle, nativeOptions);
+	if (previous) silencedOnFocus.delete(previous);
+	if (canSilence(variant)) silencedOnFocus.set(key, entry);
 	if (options.id !== undefined) ids.set(options.id, key);
 	return key;
 }
@@ -168,6 +203,7 @@ export const toast = Object.assign(notify, {
 	dismiss: (id?: string | number) => {
 		if (id === undefined) {
 			heroToast.clear();
+			silencedOnFocus.clear();
 			ids.clear();
 		} else heroToast.close(ids.get(id) ?? String(id));
 	},

@@ -17,6 +17,8 @@ const native = vi.hoisted(() =>
 vi.mock("@heroui/react", () => ({ Toast: { Provider: () => null }, toast: native }));
 
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
+import { setFocusModeEnabledRef, setFocusModeInitialized } from "@/lib/focusMode";
+import { applyFocusMode } from "@/lib/focusModeSync";
 import { toast } from "./toast";
 
 function errorPresentation() {
@@ -59,7 +61,12 @@ it("copies the error title and details from the shared action row", async () => 
 	expect(report.type).toBe(ErrorReportButton);
 	expect(action?.props.children).toBe("Copy");
 	action?.props.onPress();
-	await vi.waitFor(() => expect(native.success).toHaveBeenCalledWith("Error copied"));
+	await vi.waitFor(() =>
+		expect(native).toHaveBeenCalledWith(
+			"Error copied",
+			expect.objectContaining({ variant: "success" }),
+		),
+	);
 	expect(writeText).toHaveBeenCalledWith("Export failed\n\nEncoder unavailable");
 });
 it("preserves explicit actions and updates named notifications", () => {
@@ -91,7 +98,12 @@ it("localizes copy notifications using the saved language", async () => {
 	const { action } = errorPresentation();
 	expect(action?.props.children).toBe("Copiar");
 	action?.props.onPress();
-	await vi.waitFor(() => expect(native.success).toHaveBeenCalledWith("Error copiado"));
+	await vi.waitFor(() =>
+		expect(native).toHaveBeenCalledWith(
+			"Error copiado",
+			expect.objectContaining({ variant: "success" }),
+		),
+	);
 });
 
 it("offers reporting even when an error has its own retry action", () => {
@@ -147,6 +159,78 @@ it("bounds an error passed entirely as the title without losing report or copy d
 	expect(report.props.error).toBe(message);
 	action?.props.onPress();
 	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(message));
+});
+
+it("keeps warnings, errors and dismissal available while focus mode silences other notifications", () => {
+	setFocusModeInitialized();
+	setFocusModeEnabledRef(true);
+	try {
+		for (const notify of [toast, toast.success, toast.info]) {
+			expect(notify("quiet")).toBe("focus-mode-suppressed");
+		}
+		expect(native).not.toHaveBeenCalled();
+		toast.dismiss("previous");
+		expect(native.close).toHaveBeenCalledWith("previous");
+		toast.warning("Webcam unavailable", { duration: Infinity });
+		expect(native).toHaveBeenCalledWith(
+			"Webcam unavailable",
+			expect.objectContaining({ variant: "warning", timeout: 0 }),
+		);
+		toast.error("Failed to save recording");
+		expect(native).toHaveBeenCalledTimes(2);
+	} finally {
+		setFocusModeEnabledRef(false);
+	}
+	toast("visible");
+	expect(native).toHaveBeenCalledTimes(3);
+});
+
+it("hides queued announcements without dismissing them or hiding degraded output", () => {
+	const onDismiss = vi.fn();
+	native
+		.mockReturnValueOnce("announcement")
+		.mockReturnValueOnce("export")
+		.mockReturnValueOnce("error");
+	toast("Update", { id: "live-announcement:one", onDismiss });
+	toast.warning("Missing captions");
+	toast.error("Save failed");
+	const [, options] = native.mock.calls[0] as unknown as [unknown, { onClose: () => void }];
+	try {
+		applyFocusMode(true);
+		expect(native.close).toHaveBeenCalledExactlyOnceWith("announcement");
+	} finally {
+		applyFocusMode(false);
+	}
+	options.onClose();
+	expect(onDismiss).not.toHaveBeenCalled();
+	toast("Update", { id: "live-announcement:one", onDismiss });
+	expect(native.update).not.toHaveBeenCalled();
+});
+it("keeps a named toast when its progress was replaced by an error", () => {
+	toast.info("Exporting", { id: "job" });
+	toast.error("Export failed", { id: "job" });
+	try {
+		applyFocusMode(true);
+		expect(native.close).not.toHaveBeenCalled();
+	} finally {
+		applyFocusMode(false);
+	}
+});
+
+it("copies error details without a success notification in Focus mode", async () => {
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	vi.stubGlobal("navigator", { clipboard: { writeText } });
+	applyFocusMode(true);
+	try {
+		toast.error("Export failed");
+		errorPresentation().action?.props.onPress();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(writeText).toHaveBeenCalledWith("Export failed");
+		expect(native).toHaveBeenCalledOnce();
+		expect(native.success).not.toHaveBeenCalled();
+	} finally {
+		applyFocusMode(false);
+	}
 });
 
 it("shortens a long filename for display but reports and copies the original", async () => {

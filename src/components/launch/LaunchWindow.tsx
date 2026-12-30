@@ -1,6 +1,9 @@
 import { Spinner } from "@heroui/react";
+import { BellIcon } from "@solar-icons/react/linear/bell";
+import { BellOffIcon } from "@solar-icons/react/linear/bell-off";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
+	ArrowClockwise,
 	House,
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
@@ -23,6 +26,7 @@ import { FloatingWebcamPreviewView } from "./FloatingWebcamPreviewView";
 import { canToggleFloatingWebcamPreview } from "./floatingWebcamPreview";
 import { HudTooltip } from "./HudTooltip";
 import { useCameraPermission } from "./hooks/useCameraPermission";
+import { useFocusMode } from "./hooks/useFocusMode";
 import { useHudBarDrag } from "./hooks/useHudBarDrag";
 import { useHudStateTransition } from "./hooks/useHudStateTransition";
 import { useLaunchHudInteractionState } from "./hooks/useLaunchHudInteractionState";
@@ -92,6 +96,20 @@ function LaunchWindowContent() {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
 	const { openId } = useLaunchPopoverCoordinator();
+	const { readFailed, focusModeEnabled, focusModeSupported, focusModeLoading, toggleFocusMode } =
+		useFocusMode();
+	let focusModeLabel = focusModeEnabled
+		? t("recording.disableFocusMode")
+		: t("recording.enableFocusMode");
+	let focusModeIcon = focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />;
+	if (!focusModeSupported) focusModeLabel = t("recording.focusModeUnavailable");
+	else if (readFailed) {
+		focusModeLabel = t("recording.retryFocusMode");
+		focusModeIcon = <ArrowClockwise size={18} />;
+	} else if (focusModeEnabled === undefined) {
+		focusModeLabel = t("recording.loadingFocusMode");
+		focusModeIcon = <Spinner size="sm" />;
+	}
 	const [discarding, setDiscarding] = useState(false);
 
 	const {
@@ -353,8 +371,32 @@ function LaunchWindowContent() {
 			return false;
 		}
 	}, [cancelRecordingStart]);
+	const focusModeToggle = (
+		<Button
+			variant="ghost"
+			size="icon"
+			iconSize="lg"
+			id="focus-mode-toggle"
+			title={focusModeLabel}
+			aria-label={focusModeLabel}
+			aria-pressed={focusModeEnabled}
+			aria-busy={focusModeLoading}
+			disabled={
+				!focusModeSupported ||
+				focusModeLoading ||
+				countdownActive ||
+				restarting ||
+				discarding
+			}
+			className={`${styles.hudAction} ${focusModeEnabled && focusModeSupported ? "text-accent" : ""}`}
+			onClick={() => void toggleFocusMode()}
+		>
+			{focusModeIcon}
+		</Button>
+	);
 	const recordingControls = (
 		<RecordingControls
+			focusModeToggle={focusModeToggle}
 			busy={restarting || discarding}
 			paused={paused}
 			elapsed={elapsed}
@@ -575,6 +617,8 @@ function LaunchWindowContent() {
 				}
 			/>
 
+			{focusModeToggle}
+
 			<CountdownPopover
 				countdownDelay={countdownDelay}
 				onSelectDelay={setCountdownDelay}
@@ -655,6 +699,7 @@ function LaunchWindowContent() {
 							>
 								<Spinner size="sm" />
 								{captureT("finishingRecording", "Finishing recording…")}
+								{focusModeToggle}
 							</div>
 						) : recording || restarting ? (
 							recordingControls

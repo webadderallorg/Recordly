@@ -108,7 +108,7 @@ export function useProjectSaveActions({
 		const id = currentProjectSnapshot?.projectId ?? lastSavedSnapshot?.projectId;
 		for (const barrier of autosaveBarriers.current.values()) {
 			if (barrier.projectId === id && !barrier.retry) {
-				toast.info(
+				toast.warning(
 					translate(
 						"notifications.checkpointPending",
 						"An agent edit is in progress. Save again when it finishes.",

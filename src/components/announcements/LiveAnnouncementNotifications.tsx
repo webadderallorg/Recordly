@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { toast } from "@/components/ui/toast";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { SUPPRESSED_TOAST, toast } from "@/components/ui/toast";
 import { BUNDLED_ANNOUNCEMENT_FEED } from "@/content/announcements";
 import { useI18n } from "@/contexts/I18nContext";
 import { runAnnouncementAction } from "@/lib/announcementActions";
@@ -11,28 +11,42 @@ import {
 } from "@/lib/announcementState";
 import type { AnnouncementAudience } from "@/lib/announcements";
 import { parseAnnouncementFeed, selectAnnouncements } from "@/lib/announcements";
+import { shouldDeferAnnouncements } from "@/lib/focusMode";
+import { subscribeToFocusMode } from "@/lib/focusModeSync";
 
 const DEFAULT_NOTIFICATION_DURATION_SECONDS = 10;
 const MAX_NOTIFICATIONS_PER_LOAD = 5;
 
 export function LiveAnnouncementNotifications({ audience }: { audience: AnnouncementAudience }) {
 	const { t } = useI18n();
-	const shownThisSessionRef = useRef(new Set<string>());
+	const deferred = useSyncExternalStore(
+		subscribeToFocusMode,
+		shouldDeferAnnouncements,
+		shouldDeferAnnouncements,
+	);
+	const session = useRef(new Map<string, "shown" | "interrupted">());
 
 	useEffect(() => {
+		if (deferred) return;
 		let cancelled = false;
 
 		const showNotifications = async () => {
-			const dismissedIds = new Set(readDismissedAnnouncementIds());
-			const impressionCounts = readAnnouncementImpressionCounts();
 			const [appVersion, remoteFeed] = await Promise.all([
 				window.electronAPI.getAppVersion().catch(() => "0.0.0"),
 				window.electronAPI.getAnnouncements().catch(() => null),
 			]);
-			if (cancelled) {
+
+			if (cancelled || shouldDeferAnnouncements()) {
 				return;
 			}
 
+			const dismissedIds = new Set(readDismissedAnnouncementIds());
+			const impressionCounts = readAnnouncementImpressionCounts();
+			// Resume the interrupted impression without spending another one. Only adjust
+			// the selection snapshot, so expiry, audience and dismissals still apply.
+			for (const [id, status] of session.current) {
+				if (status === "interrupted" && impressionCounts[id] > 0) impressionCounts[id]--;
+			}
 			const notifications = selectAnnouncements({
 				bundled: BUNDLED_ANNOUNCEMENT_FEED.announcements,
 				remote: parseAnnouncementFeed(remoteFeed).announcements,
@@ -45,19 +59,16 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				.slice(0, MAX_NOTIFICATIONS_PER_LOAD);
 
 			for (const announcement of notifications) {
-				if (shownThisSessionRef.current.has(announcement.id)) {
-					continue;
-				}
+				const previous = session.current.get(announcement.id);
+				if (previous === "shown") continue;
 
-				shownThisSessionRef.current.add(announcement.id);
-				recordAnnouncementImpression(announcement.id);
 				const dismiss = () => dismissAnnouncements([announcement.id]);
 				const controls = {
 					action: announcement.controls?.action !== false,
 				};
 				const action = announcement.action;
 
-				toast(
+				const key = toast(
 					<span className="cursor-text select-text font-semibold">
 						{announcement.title}
 					</span>,
@@ -74,6 +85,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 							(announcement.displayDurationSeconds ??
 								DEFAULT_NOTIFICATION_DURATION_SECONDS) * 1_000,
 						onDismiss: dismiss,
+						onSilenced: () => session.current.set(announcement.id, "interrupted"),
 						action:
 							action && controls.action
 								? {
@@ -103,6 +115,9 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 								: undefined,
 					},
 				);
+				if (key === SUPPRESSED_TOAST) return;
+				session.current.set(announcement.id, "shown");
+				if (!previous) recordAnnouncementImpression(announcement.id);
 			}
 		};
 
@@ -110,7 +125,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 		return () => {
 			cancelled = true;
 		};
-	}, [audience, t]);
+	}, [audience, deferred, t]);
 
 	return null;
 }

@@ -1,10 +1,12 @@
 import { Button, Tooltip } from "@heroui/react";
+import type { ReactNode } from "react";
 import { PauseIcon, PlayIcon, Trash } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import { useScopedT } from "@/contexts/I18nContext";
 import styles from "./LaunchWindow.module.css";
 
 interface RecordingControlsProps {
+	focusModeToggle?: ReactNode;
 	paused: boolean;
 	busy?: boolean;
 	elapsed: number;
@@ -15,6 +17,7 @@ interface RecordingControlsProps {
 }
 
 export function RecordingControls({
+	focusModeToggle,
 	paused,
 	busy = false,
 	elapsed,
@@ -83,6 +86,7 @@ export function RecordingControls({
 				</Button>
 				<Tooltip.Content>{captureT("discardRecording")}</Tooltip.Content>
 			</Tooltip>
+			{focusModeToggle}
 		</div>
 	);
 }

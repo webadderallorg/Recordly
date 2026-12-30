@@ -1,7 +1,9 @@
 import type { Span } from "dnd-timeline";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate } from "@/i18n/runtime";
+import { shouldDeferAnnouncements } from "@/lib/focusMode";
+import { subscribeToFocusMode } from "@/lib/focusModeSync";
 import type { ZoomPresentationOptions } from "../timeline/core/zoomPresentation";
 import {
 	buildManualRecordingZoomRegions,
@@ -73,8 +75,17 @@ type Controls = {
 
 export function useAutoApplyZooms(input: Input & Controls) {
 	const checked = useRef(new Set<string>());
-	const [batch, setBatch] = useState<{ source: string; ids: string[] } | null>(null);
-	const { sourcePath, isSavedProject, setEnabled, removeZooms } = input;
+	const deferred = useSyncExternalStore(
+		subscribeToFocusMode,
+		shouldDeferAnnouncements,
+		shouldDeferAnnouncements,
+	);
+	const [batch, setBatch] = useState<{
+		source: string;
+		ids: string[];
+		regions?: ZoomRegion[];
+	} | null>(null);
+	const { sourcePath, isSavedProject, setEnabled, removeZooms, zoomRegions, enabled } = input;
 	useEffect(() => {
 		if (!sourcePath || checked.current.has(sourcePath)) return;
 		// Latch per source through StrictMode, undo, preference changes and autosaves.
@@ -85,10 +96,22 @@ export function useAutoApplyZooms(input: Input & Controls) {
 	useEffect(() => {
 		if (!batch) return;
 		// Only fresh takes create batches. A saved timeline can reuse both the path and zoom IDs.
-		if (isSavedProject || batch.source !== sourcePath) {
+		// Timeline edits replace the regions array. Never offer a delayed action
+		// that would remove zooms the user has since edited.
+		if (
+			isSavedProject ||
+			!enabled ||
+			batch.source !== sourcePath ||
+			(batch.regions && batch.regions !== zoomRegions)
+		) {
 			setBatch(null);
 			return;
 		}
+		if (!batch.regions) {
+			setBatch({ ...batch, regions: zoomRegions });
+			return;
+		}
+		if (deferred) return;
 		let active = true;
 		const count = batch.ids.length;
 		const message =
@@ -122,5 +145,14 @@ export function useAutoApplyZooms(input: Input & Controls) {
 			active = false;
 			toast.dismiss(id);
 		};
-	}, [batch, sourcePath, isSavedProject, setEnabled, removeZooms]);
+	}, [
+		batch,
+		sourcePath,
+		isSavedProject,
+		setEnabled,
+		removeZooms,
+		deferred,
+		zoomRegions,
+		enabled,
+	]);
 }

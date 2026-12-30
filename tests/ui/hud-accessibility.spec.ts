@@ -51,6 +51,8 @@ test("the same status region announces recording, pause and finalization", async
 			getSelectedSource: async () => ({ id: "screen:1:0", name: "Built-in display" }),
 			getCountdownDelay: async () => ({ success: true, delay: 0 }),
 			isNativeWindowsCaptureAvailable: async () => ({ available: true }),
+			getFocusModeStatus: async () => ({ success: true, enabled: false, supported: true }),
+			setFocusMode: async (enabled: boolean) => ({ success: true, enabled, supported: true }),
 			startNativeScreenRecording: async () => ({ success: true }),
 			pauseNativeScreenRecording: async () => ({ success: true }),
 			resumeNativeScreenRecording: async () => ({ success: true }),
@@ -74,11 +76,27 @@ test("the same status region announces recording, pause and finalization", async
 	await expect(announcement).toHaveText("Recording");
 	const controls = page.getByRole("group", { name: "Recording controls", exact: true });
 	await expect(controls.getByRole("timer")).toHaveAttribute("aria-live", "off");
+	const focus = controls.getByRole("button", { name: "Enable focus mode", exact: true });
+	await focus.focus();
+	await page.keyboard.press("Space");
+	await expect(controls.getByRole("button", { name: "Disable focus mode" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
 	await controls.getByRole("button", { name: "Pause", exact: true }).click();
 	await expect(announcement).toHaveText("PAUSED");
+	await controls.getByRole("button", { name: "Disable focus mode" }).click();
+	await expect(focus).toHaveAttribute("aria-pressed", "false");
 	await controls.getByRole("button", { name: "Resume", exact: true }).click();
 	await expect(announcement).toHaveText("Recording");
 	await controls.getByRole("button", { name: "Stop", exact: true }).click();
+	await expect(announcement).toHaveText("Finishing recording…");
+	await page.getByRole("button", { name: "Enable focus mode" }).click();
+	await expect(page.getByRole("button", { name: "Disable focus mode" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(controls).toHaveCount(0);
 	await expect(announcement).toHaveText("Finishing recording…");
 	await page.evaluate(() => window.dispatchEvent(new Event("test-release-native-stop")));
 });

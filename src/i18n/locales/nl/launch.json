@@ -56,6 +56,12 @@
 		"stop": "Stoppen",
 		"cancel": "Annuleren",
 		"more": "Meer",
+		"enableFocusMode": "Focusmodus inschakelen",
+		"disableFocusMode": "Focusmodus uitschakelen",
+		"focusModeUnavailable": "Focusmodus is niet beschikbaar op dit platform",
+		"loadingFocusMode": "Focusmodus controleren…",
+		"retryFocusMode": "Focusmodus opnieuw controleren",
+		"focusModeError": "Focusmodus kon niet worden gewijzigd",
 		"update": {
 			"update": "Bijwerken",
 			"updated": "Bijgewerkt",
