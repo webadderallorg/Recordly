@@ -70,14 +70,26 @@ describe("planFillerCuts", () => {
 
 describe("fillerTerms", () => {
 	it("offers drawn-out and non-English hesitations the transcript contains", () => {
-		const words = ["Umm,", "hmm.", "Äh", "えっと", "umbrella", "like"].map((text, index) => ({
-			text,
-			startMs: index * 100,
-			endMs: index * 100 + 100,
-		}));
+		const words = ["Umm,", "hmm.", "Äh", "えっと", "umbrella", "like", "嗯"].map(
+			(text, index) => ({
+				text,
+				startMs: index * 100,
+				endMs: index * 100 + 100,
+			}),
+		);
 		const cues: CaptionCue[] = [{ id: "a", startMs: 0, endMs: 600, text: "", words }];
-		expect(fillerTerms(cues)).toEqual(["um", "uh", "er", "ah", "umm", "hmm", "äh", "えっと"]);
-		expect(planFillerCuts(cues)).toHaveLength(4);
+		expect(fillerTerms(cues)).toEqual([
+			"um",
+			"uh",
+			"er",
+			"ah",
+			"umm",
+			"hmm",
+			"äh",
+			"えっと",
+			"嗯",
+		]);
+		expect(planFillerCuts(cues)).toHaveLength(5);
 	});
 });
 

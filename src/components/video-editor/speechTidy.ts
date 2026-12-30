@@ -41,7 +41,7 @@ export const FILLER_WORDS: readonly string[] = ["um", "uh", "er", "ah"];
 // Drawn-out and non-English hesitations. Some are real words elsewhere, which is why
 // each term found in a transcript still has to be switched on before it is cut.
 const FILLER_PATTERN =
-	/^(?:u+m+|u+h+|u+h+m+|e+r+m+|h+m+|m+h?m+|äh+|äh+m+|eh+|eh+m+|em+|euh+|euh+m+|hum+|mh+m+|えーと|えっと|うーん|음+|어어+|ãh+|humm+|э{2,}|э-э+|м-м+|ı{2,}|ee+|ừm+|ờm+|呃+|嗯嗯+)$/u;
+	/^(?:u+m+|u+h+|u+h+m+|e+r+m+|h+m+|m+h?m+|äh+|äh+m+|eh+|eh+m+|em+|euh+|euh+m+|hum+|mh+m+|えーと|えっと|うーん|음+|어어+|ãh+|humm+|э{2,}|э-э+|м-м+|ı{2,}|ee+|ừm+|ờm+|呃+|嗯+)$/u;
 
 function fillerTerm(text: string) {
 	return text
