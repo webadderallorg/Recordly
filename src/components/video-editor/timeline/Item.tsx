@@ -118,10 +118,11 @@ export default function Item({
 	const te = useScopedT("editing");
 	const tSettings = useScopedT("settings");
 	const { locale } = useI18n();
-	const formatNumber = (value: number) =>
-		new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 }).format(
-			value,
-		);
+	const numberFormat = useMemo(
+		() => new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 }),
+		[locale],
+	);
+	const formatNumber = (value: number) => numberFormat.format(value);
 	const zoomLabel = `${formatNumber(ZOOM_FACTORS[zoomDepth] ?? zoomDepth)}×`;
 	const timeline = useTimelineContext();
 	const presentation = useTimelinePresentation();
@@ -359,13 +360,19 @@ export default function Item({
 	const zoomTitle = tSettings("sections.zoom", "Zoom");
 	const zoomModeLabel = zoomMode === "manual" ? te("manual", "Manual") : te("auto", "Auto");
 	const zoomSummary = `${zoomTitle} · ${zoomLabel} ${zoomModeLabel} · ${timeLabel}`;
-	const durationLabel = new Intl.NumberFormat(locale, {
-		style: "unit",
-		unit: "second",
-		unitDisplay: "narrow",
-		minimumFractionDigits: variant === "clip" ? 1 : 0,
-		maximumFractionDigits: 2,
-	}).format(Math.max(0, span.end - span.start) / 1000);
+	const minimumDurationDigits = variant === "clip" ? 1 : 0;
+	const durationFormat = useMemo(
+		() =>
+			new Intl.NumberFormat(locale, {
+				style: "unit",
+				unit: "second",
+				unitDisplay: "narrow",
+				minimumFractionDigits: minimumDurationDigits,
+				maximumFractionDigits: 2,
+			}),
+		[locale, minimumDurationDigits],
+	);
+	const durationLabel = durationFormat.format(Math.max(0, span.end - span.start) / 1000);
 
 	if (isLoading) {
 		return (
