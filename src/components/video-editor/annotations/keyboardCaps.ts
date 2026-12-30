@@ -1,7 +1,7 @@
 // Shared design coordinates keep the faces, gaps and legends proportional at any export size.
 const gap = 70;
 const faceHeight = 408;
-const trayHeight = 592;
+const groupHeight = 592;
 const modifiers = new Map([
 	["⇪", { name: "caps lock", symbol: "⇪", width: 872 }],
 	["⌘", { name: "command", symbol: "⌘", width: 668 }],
@@ -33,9 +33,9 @@ export function drawKeyboard(
 				modifier?.width ?? Math.max(438, Math.min(1060, ctx.measureText(key).width + 140)),
 		};
 	});
-	const trayWidth = caps.reduce((w, cap) => w + cap.width + gap, gap);
-	const scale = Math.min(width / trayWidth, height / trayHeight);
-	ctx.translate(x, y + height - trayHeight * scale);
+	const groupWidth = caps.reduce((w, cap) => w + cap.width + gap, gap);
+	const scale = Math.min(width / groupWidth, height / groupHeight);
+	ctx.translate(x, y + height - groupHeight * scale);
 	ctx.scale(scale, scale);
 	const gradient = (top: string, bottom: string, length = faceHeight) => {
 		const g = ctx.createLinearGradient(0, 0, 0, length);
@@ -49,10 +49,6 @@ export function drawKeyboard(
 		ctx.fillStyle = fill;
 		ctx.fill();
 	};
-	box(trayWidth, trayHeight, 100, gradient("#1f1f1f", "#191919", trayHeight));
-	ctx.lineWidth = 5;
-	ctx.strokeStyle = "#ffffff10";
-	ctx.stroke();
 	ctx.translate(gap, gap);
 	ctx.textBaseline = "alphabetic";
 	for (const { key, modifier, width: w } of caps) {
