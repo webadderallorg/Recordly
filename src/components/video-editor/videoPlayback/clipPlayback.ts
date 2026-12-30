@@ -2,6 +2,7 @@ import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
 import {
 	type ClipRegion,
 	findClipAtTimelineTime,
+	getClipSourceEndMs,
 	getClipSourceStartMs,
 	getTimelineDurationMs,
 	sortClipRegions,
@@ -18,6 +19,31 @@ export function findPreviewClipAtTimelineTime(
 	return last && Math.abs(timeMs - last.endMs) < 1e-7 ? last : null;
 }
 
+const playbackKey = (clip: ClipRegion | null) =>
+	clip
+		? JSON.stringify([
+				clip.id,
+				clip.startMs,
+				clip.endMs,
+				getClipSourceStartMs(clip),
+				getClipSourceEndMs(clip),
+				clip.speed,
+			])
+		: null;
+
+export type EndpointFrame = { playbackKey: string; sourceSeconds: number };
+
+// The selected picture belongs to the final clip, even when another clip is hovered.
+export function endpointFrameAt(
+	frame: EndpointFrame | undefined,
+	timeMs: number,
+	clips: ClipRegion[],
+) {
+	if (!frame || Math.abs(timeMs - getTimelineDurationMs(clips, 0)) > 1e-7) return;
+	const clip = findPreviewClipAtTimelineTime(timeMs, clips);
+	if (playbackKey(clip) === frame.playbackKey) return frame.sourceSeconds;
+}
+
 /** Timeline time advances at 1x; only the source media uses the clip's speed. */
 export function createClipPlayback({
 	video,
@@ -26,33 +52,39 @@ export function createClipPlayback({
 	onPlaying,
 	onError,
 	onSourceSeek,
+	onEndpointFrameChange,
 }: {
 	video: HTMLVideoElement;
 	getClips: () => ClipRegion[];
 	onTime: (timelineSeconds: number, sourceSeconds: number | null) => void;
 	onPlaying: (playing: boolean) => void;
 	onError: (error: unknown) => void;
+	onEndpointFrameChange?: (frame: EndpointFrame | undefined) => void;
 	onSourceSeek?: (reason: "cut" | "seek") => void;
 }) {
 	let timeMs = 0;
 	let playing = false;
 	let pinnedMs: number | null = null;
+	let endpointFrame: EndpointFrame | undefined;
 	let waitingForFrame = false;
 	let hoverTarget: number | null = null;
 	let request: number | null = null;
 	let lastTick = 0;
 	let activeClip: ClipRegion | null = null;
 	let activePlaybackKey: string | null = null;
-	const playbackKey = (clip: ClipRegion | null) =>
-		clip
-			? JSON.stringify([
-					clip.id,
-					clip.startMs,
-					clip.endMs,
-					getClipSourceStartMs(clip),
-					clip.speed,
-				])
-			: null;
+	const setEndpointFrame = (frame?: EndpointFrame) => {
+		if (endpointFrame === frame) return;
+		endpointFrame = frame;
+		onEndpointFrameChange?.(frame);
+	};
+	const validateEndpointFrame = () => {
+		if (
+			endpointFrame &&
+			endpointFrameAt(endpointFrame, pinnedMs ?? timeMs, getClips()) === undefined
+		)
+			setEndpointFrame();
+		return endpointFrame?.sourceSeconds;
+	};
 	let playRequest = 0;
 	const duration = () => getTimelineDurationMs(getClips(), 0);
 	const readSourceTime = () => {
@@ -98,9 +130,17 @@ export function createClipPlayback({
 		const clip = findPreviewClipAtTimelineTime(timeMs, clips);
 		const nextPlaybackKey = playbackKey(clip);
 		const mappingChanged = nextPlaybackKey !== activePlaybackKey;
-		const sourceMs = clip
-			? getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed
-			: null;
+		// Retiming can round the displayed duration up or down by a fraction
+		// of a millisecond. Respect the original exclusive source boundary.
+		const atEnd = clip && timeMs >= clip.endMs - 1e-7;
+		const selectedFrame = atEnd && pinnedMs === null ? validateEndpointFrame() : undefined;
+		const seekInsideEnd = atEnd && selectedFrame === undefined;
+		let sourceMs: number | null = null;
+		if (clip) {
+			sourceMs = getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed;
+			if (seekInsideEnd) sourceMs = getClipSourceEndMs(clip);
+			if (selectedFrame !== undefined) sourceMs = selectedFrame * 1000;
+		}
 		if (clip && sourceMs !== null) {
 			enablePitchPreservingPlayback(video);
 			try {
@@ -113,8 +153,7 @@ export function createClipPlayback({
 			if (seek || mappingChanged) {
 				// Clip out-points are exclusive. At the final timeline endpoint,
 				// request a frame inside the clip, not EOF or the following footage.
-				const atEnd = timeMs >= clip.endMs - 1e-7;
-				const targetMs = atEnd
+				const targetMs = seekInsideEnd
 					? Math.max(getClipSourceStartMs(clip), sourceMs - 0.001)
 					: sourceMs;
 				const target = Math.max(
@@ -126,7 +165,7 @@ export function createClipPlayback({
 						// Chromium truncates seeks to microseconds. Round fractional
 						// frame times first so a seek to 44/30 doesn't land one
 						// microsecond before the frame's presentation timestamp.
-						atEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
+						seekInsideEnd ? targetMs / 1000 : Math.round(targetMs * 1000) / 1_000_000,
 					),
 				);
 				// Assigning currentTime even to its current value starts another
@@ -197,6 +236,9 @@ export function createClipPlayback({
 		}
 	}
 	return {
+		get endpointFrameSeconds() {
+			return validateEndpointFrame();
+		},
 		get isPreviewing() {
 			return pinnedMs !== null;
 		},
@@ -212,6 +254,7 @@ export function createClipPlayback({
 		play: async () => {
 			if (playing || getClips().length === 0) return;
 			endHover(true);
+			setEndpointFrame();
 			// Include media progress since the last RAF, including reaching a cut/EOF.
 			// Preserve an explicit seek to the timeline endpoint so Play restarts it.
 			if (timeMs < duration()) readSourceTime();
@@ -226,9 +269,18 @@ export function createClipPlayback({
 			if (playing) request = requestAnimationFrame(tick);
 		},
 		pause,
-		seek: (seconds: number) => {
+		seek: (seconds: number, selectedFrameSeconds?: number) => {
 			endHover(false);
 			timeMs = Math.max(0, Math.min(duration(), seconds * 1000));
+			const key =
+				selectedFrameSeconds === undefined
+					? null
+					: playbackKey(findPreviewClipAtTimelineTime(timeMs, getClips()));
+			setEndpointFrame(
+				key && selectedFrameSeconds !== undefined
+					? { playbackKey: key, sourceSeconds: selectedFrameSeconds }
+					: undefined,
+			);
 			lastTick = performance.now();
 			sync(true);
 		},
@@ -238,6 +290,7 @@ export function createClipPlayback({
 			// progress since the previous RAF instead of seeking backward to it.
 			if (playing) readSourceTime();
 			timeMs = Math.min(timeMs, duration());
+			validateEndpointFrame();
 			const nextClip = findPreviewClipAtTimelineTime(timeMs, getClips());
 			if (playbackKey(nextClip) === activePlaybackKey) {
 				activeClip = nextClip ? { ...nextClip } : null;
@@ -248,6 +301,7 @@ export function createClipPlayback({
 		},
 		dispose() {
 			endHover(false);
+			setEndpointFrame();
 			pause();
 		},
 	};

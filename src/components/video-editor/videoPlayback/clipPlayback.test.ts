@@ -390,6 +390,95 @@ describe("clip timeline playback", () => {
 		expect(video.currentTime).toBeGreaterThan(6.999);
 	});
 
+	it("holds an explicitly stepped frame across hover and clears it on ordinary seeks", () => {
+		const { playback, video } = setup([
+			{ id: "fast", startMs: 0, endMs: 63, sourceStartMs: 0, sourceEndMs: 1015, speed: 16 },
+		]);
+		playback.seek(0.063, 242 / 240);
+		expect(video.currentTime).toBeCloseTo(242 / 240, 6);
+		playback.preview(0.02);
+		expect(video.currentTime).toBeCloseTo(0.32);
+		playback.preview(null);
+		expect(video.currentTime).toBeCloseTo(242 / 240, 6);
+		playback.seek(0.063);
+		expect(playback.endpointFrameSeconds).toBeUndefined();
+		expect(video.currentTime).toBeCloseTo(1.014999, 8);
+	});
+
+	it.each([
+		true,
+		false,
+	])("drops a reordered endpoint on hover restore (refresh first: %s)", (refreshFirst) => {
+		const clips = [
+			{ id: "early", startMs: 0, endMs: 1000, sourceStartMs: 3000, speed: 1 },
+			{
+				id: "a",
+				startMs: 1000,
+				endMs: 1063,
+				sourceStartMs: 10000,
+				sourceEndMs: 11015,
+				speed: 16,
+			},
+			{ id: "b", startMs: 1063, endMs: 1126, sourceStartMs: 0, sourceEndMs: 1015, speed: 16 },
+		];
+		const { playback, video } = setup(clips);
+		playback.seek(1.126, 242 / 240);
+		playback.preview(0.1);
+		const [, a, b] = clips;
+		clips[1] = { ...b, startMs: 1000, endMs: 1063 };
+		clips[2] = { ...a, startMs: 1063, endMs: 1126 };
+		if (refreshFirst) playback.refresh();
+		playback.preview(null);
+		if (!refreshFirst) playback.refresh();
+		expect(playback.endpointFrameSeconds).toBeUndefined();
+		expect(video.currentTime).toBeCloseTo(11.014999, 8);
+	});
+
+	it("retains a pinned frame when only the hovered mapping or endpoint mute changes", () => {
+		const clips: ClipRegion[] = [
+			{ id: "early", startMs: 0, endMs: 1000, sourceStartMs: 3000, speed: 1 },
+			{
+				id: "fast",
+				startMs: 1000,
+				endMs: 1063,
+				sourceStartMs: 0,
+				sourceEndMs: 1015,
+				speed: 16,
+			},
+		];
+		const { playback, video } = setup(clips);
+		playback.seek(1.063, 242 / 240);
+		playback.preview(0.1);
+		clips[0].sourceStartMs = 4000;
+		clips[1].muted = true;
+		playback.refresh();
+		expect(playback.endpointFrameSeconds).toBe(242 / 240);
+		playback.preview(null);
+		expect(video.currentTime).toBeCloseTo(242 / 240, 6);
+		clips[1].sourceStartMs = 5000;
+		expect(playback.endpointFrameSeconds).toBeUndefined();
+	});
+
+	it("keeps the preview inside the exact out-point when retiming rounds up", () => {
+		const clip = {
+			id: "a",
+			startMs: 0,
+			endMs: 500,
+			sourceStartMs: 0,
+			sourceEndMs: 999,
+			speed: 2,
+		};
+		const { playback, video, onTime } = setup([clip]);
+		playback.seek(0.5);
+		expect(video.currentTime).toBeCloseTo(0.998999, 8);
+		expect(onTime).toHaveBeenLastCalledWith(0.5, 0.999);
+
+		// Changing only the source trim can leave the rounded timeline length unchanged.
+		clip.sourceEndMs = 1000;
+		playback.refresh();
+		expect(video.currentTime).toBeCloseTo(0.999999, 8);
+	});
+
 	it("keeps real gaps black, chooses the next clip at cuts, and holds only the final endpoint", () => {
 		const clips = [
 			{ id: "a", startMs: 0, endMs: 1000, speed: 1 },

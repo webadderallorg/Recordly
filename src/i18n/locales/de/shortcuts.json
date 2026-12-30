@@ -17,6 +17,12 @@
 		"zoomTimeline": "Zeitleiste zoomen",
 		"openExportMenu": "Exportmenü öffnen",
 		"trimStart": "Anfang bis zum Abspielkopf kürzen",
-		"trimEnd": "Ende bis zum Abspielkopf kürzen"
+		"trimEnd": "Ende bis zum Abspielkopf kürzen",
+		"stepBackFrame": "1 Bild zurück",
+		"stepAheadFrame": "1 Bild vor",
+		"stepBackSecond": "1 Sekunde zurück",
+		"stepAheadSecond": "1 Sekunde vor",
+		"jumpPrevious": "Zum vorherigen Clipanfang, Zoomanfang oder Keyframe springen",
+		"jumpNext": "Zum nächsten Clipanfang, Zoomanfang oder Keyframe springen"
 	}
 }

@@ -17,6 +17,12 @@
 		"zoomTimeline": "縮放時間軸",
 		"openExportMenu": "開啟匯出選單",
 		"trimStart": "將開頭剪到播放頭",
-		"trimEnd": "將結尾剪到播放頭"
+		"trimEnd": "將結尾剪到播放頭",
+		"stepBackFrame": "後退 1 格",
+		"stepAheadFrame": "前進 1 格",
+		"stepBackSecond": "後退 1 秒",
+		"stepAheadSecond": "前進 1 秒",
+		"jumpPrevious": "跳至上一個片段起點、縮放起點或關鍵影格",
+		"jumpNext": "跳至下一個片段起點、縮放起點或關鍵影格"
 	}
 }

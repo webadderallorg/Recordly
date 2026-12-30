@@ -225,7 +225,10 @@
 		"panTimeline": "Pan Timeline",
 		"zoomTimeline": "Zoom Timeline",
 		"cycleAnnotations": "Cycle Annotations",
-		"tab": "Tab"
+		"tab": "Tab",
+		"stepFrame": "Step 1 Frame",
+		"stepSecond": "Step 1 Second",
+		"jumpKeyframe": "Jump to Clip Start, Zoom Start, or Keyframe"
 	},
 	"actions": {
 		"saveAgain": "Save Again",

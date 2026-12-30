@@ -225,7 +225,10 @@
 		"panTimeline": "Zaman Çizelgesini Kaydır",
 		"zoomTimeline": "Zaman Çizelgesini Yakınlaştır",
 		"cycleAnnotations": "Açıklamalar Arasında Geç",
-		"tab": "Sekme"
+		"tab": "Sekme",
+		"stepFrame": "1 Kare Git",
+		"stepSecond": "1 Saniye Git",
+		"jumpKeyframe": "Klip başlangıcına, yakınlaştırma başlangıcına veya anahtar kareye git"
 	},
 	"actions": {
 		"saveAgain": "Tekrar Kaydet",

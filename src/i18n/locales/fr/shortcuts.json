@@ -17,6 +17,12 @@
 		"zoomTimeline": "Zoomer la timeline",
 		"openExportMenu": "Ouvrir le menu d’exportation",
 		"trimStart": "Rogner le début jusqu’à la tête de lecture",
-		"trimEnd": "Rogner la fin jusqu’à la tête de lecture"
+		"trimEnd": "Rogner la fin jusqu’à la tête de lecture",
+		"stepBackFrame": "Reculer d’une image",
+		"stepAheadFrame": "Avancer d’une image",
+		"stepBackSecond": "Reculer d’une seconde",
+		"stepAheadSecond": "Avancer d’une seconde",
+		"jumpPrevious": "Aller au début de clip, au début de zoom ou à l’image clé qui précède",
+		"jumpNext": "Aller au début de clip, au début de zoom ou à l’image clé qui suit"
 	}
 }

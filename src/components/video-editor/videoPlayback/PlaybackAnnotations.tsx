@@ -107,8 +107,20 @@ export function PlaybackAnnotations({
 				onAnnotationPositionChange?.(selected.id, bounds.position);
 			else onAnnotationBoundsChange?.(selected.id, bounds, selectedAreaIndex);
 		};
-		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
+		// Local crop and keyframe controls get first refusal. Nudge visible annotations
+		// before frame stepping at window level, leaving deletion priority unchanged.
+		const handleArrow = (event: KeyboardEvent) => {
+			if (event.key.startsWith("Arrow")) handleKeyDown(event);
+		};
+		const handleOtherKey = (event: KeyboardEvent) => {
+			if (!event.key.startsWith("Arrow")) handleKeyDown(event);
+		};
+		document.addEventListener("keydown", handleArrow);
+		window.addEventListener("keydown", handleOtherKey);
+		return () => {
+			document.removeEventListener("keydown", handleArrow);
+			window.removeEventListener("keydown", handleOtherKey);
+		};
 	}, [
 		selectedBase,
 		selected,

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mapTimelineTimeToSourceTime } from "../types";
-import { createClipPlayback, findPreviewClipAtTimelineTime } from "./clipPlayback";
+import {
+	type createClipPlayback,
+	type EndpointFrame,
+	endpointFrameAt,
+	findPreviewClipAtTimelineTime,
+} from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
 import type { createPreviewRenderLoop } from "./previewRenderLoop";
 import { PreviewVideoSource } from "./previewVideoSource";
@@ -33,7 +38,13 @@ export function usePreviewMediaState(
 
 	const videoReady = usePreviewVideoReady(videoRef, videoPath);
 
-	const currentTime = mapTimelineTimeToSourceTime(timelineTime * 1000, clipRegions) / 1000;
+	const [endpointFrame, setEndpointFrame] = useState<EndpointFrame | undefined>(undefined);
+	const selectedSource =
+		hoverTime === null
+			? endpointFrameAt(endpointFrame, timelineTime * 1000, clipRegions)
+			: undefined;
+	const currentTime =
+		selectedSource ?? mapTimelineTimeToSourceTime(timelineTime * 1000, clipRegions) / 1000;
 
 	const isGap = !findPreviewClipAtTimelineTime(timelineTime * 1000, clipRegions);
 
@@ -51,6 +62,12 @@ export function usePreviewMediaState(
 	}, [onError, timelineTime]);
 
 	const currentTimeRef = useRef(0);
+
+	useEffect(() => {
+		// Once attached, the transport writes the exact decoder clock in onTime.
+		// A passive render may already be behind a newer seek to the same endpoint.
+		if (!clipPlaybackRef.current || isGap) currentTimeRef.current = currentTime * 1000;
+	}, [currentTime, isGap]);
 
 	useEffect(() => {
 		clipRegionsRef.current = clipRegions;
@@ -91,6 +108,7 @@ export function usePreviewMediaState(
 	return {
 		timelineTime,
 		setHoverTime,
+		setEndpointFrame,
 		videoRef,
 		previewVideoSourceRef,
 		attachVideo,

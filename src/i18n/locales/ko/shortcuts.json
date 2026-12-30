@@ -17,6 +17,12 @@
 		"zoomTimeline": "타임라인 확대/축소",
 		"openExportMenu": "내보내기 메뉴 열기",
 		"trimStart": "시작점부터 재생 헤드까지 자르기",
-		"trimEnd": "재생 헤드부터 끝점까지 자르기"
+		"trimEnd": "재생 헤드부터 끝점까지 자르기",
+		"stepBackFrame": "1프레임 뒤로",
+		"stepAheadFrame": "1프레임 앞으로",
+		"stepBackSecond": "1초 뒤로",
+		"stepAheadSecond": "1초 앞으로",
+		"jumpPrevious": "이전 클립 시작점, 확대/축소 시작점 또는 키프레임으로 이동",
+		"jumpNext": "다음 클립 시작점, 확대/축소 시작점 또는 키프레임으로 이동"
 	}
 }

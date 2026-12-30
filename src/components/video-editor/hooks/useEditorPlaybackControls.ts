@@ -1,7 +1,8 @@
-import { type RefObject, useCallback } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
 import type { ClipRegion, ZoomRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { resolveAdjacentFrameTarget } from "../videoPlayback/frameStepping";
 
 interface UseEditorPlaybackControlsParams {
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
@@ -12,6 +13,8 @@ interface UseEditorPlaybackControlsParams {
 	zoomRegions: readonly ZoomRegion[];
 	timelinePlayheadTime: number;
 	timelineDuration: number;
+	sourceFrameTimestamps?: ArrayLike<number> | null;
+	sourceFrameRate?: number | null;
 }
 
 export function useEditorPlaybackControls({
@@ -23,7 +26,15 @@ export function useEditorPlaybackControls({
 	zoomRegions,
 	timelinePlayheadTime,
 	timelineDuration,
+	sourceFrameTimestamps,
+	sourceFrameRate,
 }: UseEditorPlaybackControlsParams) {
+	const lastSeekTargetRef = useRef(timelinePlayheadTime);
+
+	useEffect(() => {
+		lastSeekTargetRef.current = timelinePlayheadTime;
+	}, [timelinePlayheadTime]);
+
 	const getActivePlayback = useCallback(() => videoPlaybackRef.current, [videoPlaybackRef]);
 
 	const startPlayback = useCallback(() => {
@@ -49,13 +60,18 @@ export function useEditorPlaybackControls({
 	}, [getActivePlayback, startPlayback]);
 
 	const handleSeek = useCallback(
-		(time: number, options: { pause?: boolean } = {}) => {
+		(time: number, options: { pause?: boolean; endpointFrameSeconds?: number } = {}) => {
 			const playback = getActivePlayback();
 			const video = playback?.video;
 			if (!video) return;
 
 			if (options.pause) playback.pause();
-			playback.seekTimeline(time);
+			const accepted =
+				options.endpointFrameSeconds === undefined
+					? playback.seekTimeline(time)
+					: playback.seekTimeline(time, options.endpointFrameSeconds);
+			if (!accepted) return;
+			lastSeekTargetRef.current = time;
 			onPreviewSeek();
 		},
 		[getActivePlayback, onPreviewSeek],
@@ -74,7 +90,7 @@ export function useEditorPlaybackControls({
 	const handlePreviewSkip = useCallback(
 		(direction: "backward" | "forward") => {
 			const forward = direction === "forward";
-			const currentMs = timelinePlayheadTime * 1000;
+			const currentMs = lastSeekTargetRef.current * 1000;
 			const durationMs = timelineDuration * 1000;
 			const points = [
 				...clipRegions.map((clip) => clip.startMs),
@@ -90,7 +106,51 @@ export function useEditorPlaybackControls({
 			}
 			handleSeek(targetMs / 1000);
 		},
-		[clipRegions, handleSeek, timelineDuration, timelinePlayheadTime, timelineRef, zoomRegions],
+		[clipRegions, handleSeek, timelineDuration, timelineRef, zoomRegions],
+	);
+
+	const stepFrame = useCallback(
+		(direction: "backward" | "forward", fpsOverride?: number) => {
+			const hasExplicitFps =
+				typeof fpsOverride === "number" && Number.isFinite(fpsOverride) && fpsOverride > 0;
+			const target = resolveAdjacentFrameTarget({
+				endpointFrameSeconds: getActivePlayback()?.endpointFrameSeconds,
+				currentTimeSeconds: lastSeekTargetRef.current,
+				direction,
+				timelineDurationSeconds: timelineDuration,
+				clipRegions,
+				sourceFrameTimestampsSeconds: hasExplicitFps ? null : sourceFrameTimestamps,
+				fallbackFps: hasExplicitFps ? fpsOverride : sourceFrameRate,
+			});
+			handleSeek(target.time, {
+				pause: true,
+				endpointFrameSeconds: target.endpointFrameSeconds,
+			});
+		},
+		[
+			clipRegions,
+			getActivePlayback,
+			handleSeek,
+			sourceFrameRate,
+			sourceFrameTimestamps,
+			timelineDuration,
+		],
+	);
+
+	const stepFrameForward = useCallback((fps?: number) => stepFrame("forward", fps), [stepFrame]);
+
+	const stepFrameBackward = useCallback(
+		(fps?: number) => stepFrame("backward", fps),
+		[stepFrame],
+	);
+
+	const stepTimeSeconds = useCallback(
+		(seconds: number) => {
+			const baseTime = lastSeekTargetRef.current;
+			const targetTime = Math.max(0, Math.min(timelineDuration, baseTime + seconds));
+			handleSeek(targetTime, { pause: true });
+		},
+		[handleSeek, timelineDuration],
 	);
 
 	return {
@@ -100,5 +160,8 @@ export function useEditorPlaybackControls({
 		handleTimelineSeek,
 		handleTimelineHover,
 		handlePreviewSkip,
+		stepFrameBackward,
+		stepFrameForward,
+		stepTimeSeconds,
 	};
 }

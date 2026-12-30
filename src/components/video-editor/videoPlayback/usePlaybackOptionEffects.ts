@@ -77,8 +77,6 @@ export type usePlaybackOptionEffectsInput = Pick<
 	| "cursorClickBounceDuration"
 	| "cursorSwayRef"
 	| "cursorSway"
-	| "currentTime"
-	| "currentTimeRef"
 >;
 export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 	const {
@@ -155,8 +153,6 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		cursorClickBounceDuration,
 		cursorSwayRef,
 		cursorSway,
-		currentTime,
-		currentTimeRef,
 	} = input;
 
 	useEffect(() => {
@@ -365,9 +361,5 @@ export function usePlaybackOptionEffects(input: usePlaybackOptionEffectsInput) {
 		requestPausedFrameRefresh();
 	}, [cursorSway, requestPausedFrameRefresh, cursorSwayRef]);
 
-	useEffect(() => {
-		const timeMs = currentTime * 1000;
-		currentTimeRef.current = timeMs;
-	}, [currentTime, currentTimeRef]);
 	return {};
 }

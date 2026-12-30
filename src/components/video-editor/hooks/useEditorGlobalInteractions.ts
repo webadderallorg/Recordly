@@ -17,6 +17,10 @@ type Input = {
 	handleUndo: () => void;
 	handleRedo: () => void;
 	startPlayback: () => void;
+	stepFrameBackward?: () => void;
+	stepFrameForward?: () => void;
+	stepTimeSeconds?: (seconds: number) => void;
+	handlePreviewSkip?: (direction: "backward" | "forward") => void;
 };
 
 export function useEditorGlobalInteractions({
@@ -27,6 +31,10 @@ export function useEditorGlobalInteractions({
 	handleUndo,
 	handleRedo,
 	startPlayback,
+	stepFrameBackward,
+	stepFrameForward,
+	stepTimeSeconds,
+	handlePreviewSkip,
 }: Input) {
 	const heldPlaybackKey = useRef<string | null>(null);
 
@@ -46,6 +54,45 @@ export function useEditorGlobalInteractions({
 		const releasePlaybackKey = () => {
 			heldPlaybackKey.current = null;
 		};
+		const isEditable = (target: HTMLElement | null) =>
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLTextAreaElement ||
+			target instanceof HTMLSelectElement ||
+			target?.isContentEditable;
+
+		// Run after focused controls and annotation nudges have handled their own arrows.
+		const handleStepKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey)
+				return;
+			const target = event.target as HTMLElement | null;
+			if (
+				isEditable(target) ||
+				target?.closest?.(
+					'[data-recording-library], [data-inline-crop], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="slider"], [role="tab"], [role="radiogroup"]',
+				)
+			)
+				return;
+			const left = event.key === "ArrowLeft";
+			const right = event.key === "ArrowRight";
+			if (event.altKey || event.shiftKey) {
+				if ((!left && !right) || (event.altKey && event.shiftKey)) return;
+				if (event.altKey && handlePreviewSkip) {
+					event.preventDefault();
+					handlePreviewSkip(left ? "backward" : "forward");
+				} else if (event.shiftKey && stepTimeSeconds) {
+					event.preventDefault();
+					stepTimeSeconds(left ? -1 : 1);
+				}
+				return;
+			}
+			if ((left || event.key === ",") && stepFrameBackward) {
+				event.preventDefault();
+				stepFrameBackward();
+			} else if ((right || event.key === ".") && stepFrameForward) {
+				event.preventDefault();
+				stepFrameForward();
+			}
+		};
 		const handleKeyDown = (event: KeyboardEvent) => {
 			if (heldPlaybackKey.current === keyIdentity(event)) {
 				consumePlaybackKey(event);
@@ -54,11 +101,7 @@ export function useEditorGlobalInteractions({
 			if (event.defaultPrevented || event.isComposing) return;
 			const target = event.target as HTMLElement | null;
 			if (target?.closest?.("[data-recording-library], [data-inline-crop]")) return;
-			const editable =
-				target instanceof HTMLInputElement ||
-				target instanceof HTMLTextAreaElement ||
-				target instanceof HTMLSelectElement ||
-				target?.isContentEditable;
+			const editable = isEditable(target);
 			const key = event.key.toLowerCase();
 
 			const undo = matchesShortcut(event, UNDO_SHORTCUT, isMac);
@@ -96,14 +139,27 @@ export function useEditorGlobalInteractions({
 			else playback.pause();
 		};
 		window.addEventListener("keydown", handleKeyDown, { capture: true });
+		window.addEventListener("keydown", handleStepKeyDown);
 		window.addEventListener("keyup", handleKeyUp, { capture: true });
 		window.addEventListener("blur", releasePlaybackKey);
 		return () => {
 			window.removeEventListener("keydown", handleKeyDown, { capture: true });
+			window.removeEventListener("keydown", handleStepKeyDown);
 			window.removeEventListener("keyup", handleKeyUp, { capture: true });
 			window.removeEventListener("blur", releasePlaybackKey);
 		};
-	}, [shortcuts, isMac, handleUndo, handleRedo, startPlayback, videoPlaybackRef]);
+	}, [
+		shortcuts,
+		isMac,
+		handleUndo,
+		handleRedo,
+		startPlayback,
+		videoPlaybackRef,
+		stepFrameBackward,
+		stepFrameForward,
+		stepTimeSeconds,
+		handlePreviewSkip,
+	]);
 
 	useEffect(() => {
 		if (

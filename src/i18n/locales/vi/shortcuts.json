@@ -17,6 +17,12 @@
 		"zoomTimeline": "Thu phóng dòng thời gian",
 		"openExportMenu": "Mở menu xuất",
 		"trimStart": "Cắt từ đầu đến đầu phát",
-		"trimEnd": "Cắt từ đầu phát đến cuối"
+		"trimEnd": "Cắt từ đầu phát đến cuối",
+		"stepBackFrame": "Lùi 1 khung hình",
+		"stepAheadFrame": "Tiến 1 khung hình",
+		"stepBackSecond": "Lùi 1 giây",
+		"stepAheadSecond": "Tiến 1 giây",
+		"jumpPrevious": "Lùi đến đầu đoạn phim, điểm bắt đầu thu phóng hoặc khung hình chính trước đó",
+		"jumpNext": "Tiến đến đầu đoạn phim, điểm bắt đầu thu phóng hoặc khung hình chính tiếp theo"
 	}
 }

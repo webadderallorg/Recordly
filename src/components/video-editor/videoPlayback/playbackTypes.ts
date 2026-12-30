@@ -152,7 +152,9 @@ export interface VideoPlaybackRef {
 	readonly isHoverPreviewing: boolean;
 	readonly composedFrame: ComposedPreviewFrame | null;
 	readonly originalVideoDimensions?: VideoPlaybackProps["originalVideoDimensions"];
-	seekTimeline: (time: number) => void;
+	/** Returns false until the transport is installed and can accept a seek. */
+	seekTimeline: (time: number, endpointFrameSeconds?: number) => boolean;
+	readonly endpointFrameSeconds?: number;
 	previewTimeline: (time: number | null) => void;
 	video: HTMLVideoElement | null;
 	app: Application | null;

@@ -1,12 +1,110 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	DEFAULT_SHORTCUTS,
+	FIXED_SHORTCUTS,
 	findConflict,
 	matchesShortcut,
 	mergeWithDefaults,
 	OPEN_EXPORT_MENU_SHORTCUT,
+	SHORTCUT_ACTIONS,
+	type ShortcutsConfig,
 	serializeShortcuts,
 } from "./shortcuts";
+
+describe("shortcuts configuration and mergeWithDefaults", () => {
+	it("preserves valid saved shortcuts", () => {
+		const saved: Partial<ShortcutsConfig> = {
+			splitClip: { key: "x" },
+		};
+		const merged = mergeWithDefaults(saved);
+		expect(merged.splitClip).toEqual({ key: "x" });
+		expect(merged.addZoom).toEqual(DEFAULT_SHORTCUTS.addZoom);
+	});
+
+	it("rejects saved shortcuts that conflict with FIXED_SHORTCUTS", () => {
+		const saved: Partial<ShortcutsConfig> = {
+			// Comma is a fixed shortcut for Step Backward 1 Frame
+			splitClip: { key: "," },
+			// Period is a fixed shortcut for Step Forward 1 Frame
+			addAnnotation: { key: "." },
+		};
+		const merged = mergeWithDefaults(saved);
+		expect(merged.splitClip).toEqual(DEFAULT_SHORTCUTS.splitClip);
+		expect(merged.addAnnotation).toEqual(DEFAULT_SHORTCUTS.addAnnotation);
+	});
+
+	it("avoids duplicate bindings when a rejected saved shortcut's default is already taken", () => {
+		const merged = mergeWithDefaults({
+			addZoom: { key: "b", ctrl: true },
+			splitClip: { key: "," },
+		});
+		expect(merged.addZoom).toEqual({ key: "b", ctrl: true });
+		expect(merged.splitClip).not.toEqual({ key: "b", ctrl: true });
+		expect(findConflict(merged.splitClip, "splitClip", merged)).toBeNull();
+		expect(findConflict(merged.addZoom, "addZoom", merged)).toBeNull();
+	});
+
+	it("skips Undo and Redo when repairing a reserved shortcut with occupied Z variants", () => {
+		const merged = mergeWithDefaults({
+			addZoom: { key: "," },
+			splitClip: { key: "z" },
+			trimStart: { key: "z", shift: true },
+			trimEnd: { key: "z", alt: true },
+			addAnnotation: { key: "z", alt: true, shift: true },
+		});
+		for (const shift of [false, true]) {
+			expect(findConflict({ key: "z", ctrl: true, shift }, "addZoom", merged)).toEqual({
+				type: "fixed",
+				label: shift ? "Redo" : "Undo",
+			});
+		}
+		expect(findConflict(merged.addZoom, "addZoom", merged)).toBeNull();
+	});
+
+	it("preserves all saved variants when a rejected shortcut needs a different key", () => {
+		const saved = {
+			addZoom: { key: "b" },
+			splitClip: { key: "arrowleft" },
+			trimStart: { key: "b", shift: true },
+			trimEnd: { key: "b", alt: true },
+			addAnnotation: { key: "b", shift: true, alt: true },
+			addKeyframe: { key: "b", ctrl: true },
+			deleteSelected: { key: "b", ctrl: true, shift: true },
+			duplicateSelected: { key: "b", ctrl: true, alt: true },
+			playPause: { key: "b", ctrl: true, shift: true, alt: true },
+		};
+		const merged = mergeWithDefaults(saved);
+		for (const action of SHORTCUT_ACTIONS) {
+			expect(findConflict(merged[action], action, merged)).toBeNull();
+			if (action !== "splitClip") expect(merged[action]).toEqual(saved[action]);
+		}
+	});
+
+	it("repairs rejected trimStart and trimEnd bindings without colliding with accepted shortcuts", () => {
+		const merged = mergeWithDefaults({
+			addZoom: { key: "q" },
+			trimStart: { key: "," },
+			addAnnotation: { key: "w" },
+			trimEnd: { key: "." },
+		});
+		expect(merged.addZoom).toEqual({ key: "q" });
+		expect(merged.trimStart).toEqual({ key: "q", shift: true });
+		expect(merged.addAnnotation).toEqual({ key: "w" });
+		expect(merged.trimEnd).toEqual({ key: "w", shift: true });
+		expect(findConflict(merged.trimStart, "trimStart", merged)).toBeNull();
+		expect(findConflict(merged.trimEnd, "trimEnd", merged)).toBeNull();
+	});
+
+	it("contains frame stepping and timeline jump in FIXED_SHORTCUTS", () => {
+		const labels = FIXED_SHORTCUTS.map((s) => s.label);
+		expect(labels).toContain("Step Backward 1 Frame");
+		expect(labels).toContain("Step Forward 1 Frame");
+		expect(labels).toContain("Step Backward 1s");
+		expect(labels).toContain("Step Forward 1s");
+		expect(labels).toContain("Jump to Previous Clip Start, Zoom Start, or Keyframe");
+		expect(labels).toContain("Jump to Next Clip Start, Zoom Start, or Keyframe");
+	});
+});
 
 describe("split shortcut migration", () => {
 	it("updates an existing saved C default to the primary-modifier B binding", () => {
