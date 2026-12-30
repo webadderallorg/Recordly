@@ -32,9 +32,9 @@ export function createIOSRecorderAdapter(
 ) {
 	let camera: ReturnType<typeof prepareIOSWebcam> | undefined;
 	let closingCamera: Promise<string | null> | undefined;
-	function closeCamera(discard = false) {
+	function closeCamera(reason: "save" | "discard" | "release" = "release") {
 		if (!camera) return;
-		closingCamera = camera.close(discard);
+		closingCamera = camera.close(reason);
 		camera = undefined;
 	}
 	let snapshot = EMPTY_IOS_SNAPSHOT;
@@ -48,14 +48,11 @@ export function createIOSRecorderAdapter(
 		snapshot = next;
 		if (camera) {
 			if (next.sessionId !== camera.sessionId) closeCamera();
-			else if (next.discarding) closeCamera(true);
+			else if (next.discarding) closeCamera("discard");
 			else if (next.phase === "recording") camera.begin(next.elapsedMs);
 			else if (["stopping", "finalising", "completed", "interrupted"].includes(next.phase)) {
-				// A native interruption or tray action can finish the take without a HUD click.
-				void stop(camera.sessionId).catch(() => {
-					// Main reports cancellation or failure through the authoritative snapshot.
-				});
-				closeCamera();
+				// Quit, tray stop and interruption all need the writer flushed before main hands off.
+				closeCamera("save");
 			} else if (["cancelled", "failed", "recoveryAvailable"].includes(next.phase))
 				closeCamera();
 		}
@@ -79,13 +76,9 @@ export function createIOSRecorderAdapter(
 		return promise;
 	};
 	function stop(id: string) {
-		const companion = camera?.sessionId === id ? camera : undefined;
-		return once(`stop:${id}`, async () => {
-			const committed = await requireAPI().stop(id);
-			if (companion) {
-				if (camera === companion) closeCamera();
-				await companion.attach(committed);
-			}
+		return once(`stop:${id}`, () => {
+			const committed = requireAPI().stop(id);
+			if (camera?.sessionId === id) closeCamera("save");
 			return committed;
 		});
 	}

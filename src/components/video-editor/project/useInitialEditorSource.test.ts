@@ -5,7 +5,6 @@ const effects = vi.hoisted(() => [] as (() => unknown)[]);
 vi.mock("react", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react")>()),
 	useEffect: (callback: () => unknown) => effects.push(callback),
-	useLayoutEffect: (callback: () => unknown) => callback(),
 	useRef: (current: unknown) => ({ current }),
 }));
 afterEach(() => {
@@ -14,7 +13,6 @@ afterEach(() => {
 });
 function setup(saved = false, importedMediaPath?: string) {
 	const api = {
-		onRecordingSessionChanged: vi.fn(),
 		loadCurrentProjectFile: vi.fn(async () =>
 			saved
 				? {
@@ -48,11 +46,7 @@ function setup(saved = false, importedMediaPath?: string) {
 		setWebcam: vi.fn(),
 		setResolvedWebcamVideoUrl: vi.fn(),
 	};
-	const timeline = {
-		setSourceAudioFallbackRefreshKey: vi.fn(),
-		setCursorTelemetry: vi.fn(),
-		setCursorTelemetrySourcePath: vi.fn(),
-	};
+	const timeline = { setCursorTelemetry: vi.fn(), setCursorTelemetrySourcePath: vi.fn() };
 	const pending = { current: null as string | null };
 	const applyLoadedProject = vi.fn(async () => true);
 	const presentation = vi.fn();
@@ -72,7 +66,6 @@ function setup(saved = false, importedMediaPath?: string) {
 		restoringPreferencesRef,
 	} as unknown as Parameters<typeof useInitialEditorSource>[0]);
 	effects[0]();
-	effects[1]();
 	return {
 		project,
 		appearance,
@@ -120,49 +113,22 @@ it("ignores an active recording unrelated to the requested raw video", async () 
 	expect(s.appearance.setDeviceDefaults).not.toHaveBeenCalled();
 });
 
-it("keeps the latest matching iOS webcam while resolving media and before the source rerenders", async () => {
-	const s = setup();
-	const update = s.api.onRecordingSessionChanged.mock.calls[0][0];
-	const session = {
-		videoPath: "/source.mov",
-		webcamPath: "/source-webcam.mov",
-		timeOffsetMs: 90,
-		captureMetadata: metadata,
-	};
-	s.api.getLocalMediaUrl.mockImplementationOnce(async () => {
-		update({ ...session, timeOffsetMs: 40 });
-		update(session);
-		update({ ...session, videoPath: "/unrelated.mov", webcamPath: "/wrong.mov" });
-		return { success: true, url: "media-url" };
+it.each([
+	["/source.mov", metadata, true],
+	["/other.mov", metadata, false],
+	["/source.mov", undefined, false],
+] as const)("restores only the matching phone webcam when importing %s (case %#)", async (videoPath, captureMetadata, enabled) => {
+	const s = setup(false, "/source.mov");
+	s.api.getCurrentRecordingSession.mockResolvedValueOnce({
+		success: true,
+		session: { videoPath, captureMetadata, webcamPath: "/source-webcam.mov", timeOffsetMs: 94 },
 	});
 	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
-	expect(s.appearance.setWebcam.mock.lastCall?.[0]({})).toMatchObject({
-		enabled: true,
-		sourcePath: "/source-webcam.mov",
-		timeOffsetMs: 90,
+	expect(s.appearance.setWebcam.mock.lastCall?.[0]({ hideAfterMs: 1 })).toMatchObject({
+		enabled,
+		sourcePath: enabled ? "/source-webcam.mov" : null,
+		timeOffsetMs: enabled ? 94 : 0,
 		loop: false,
-	});
-	update({ ...session, timeOffsetMs: 120 });
-	expect(s.appearance.setWebcam.mock.lastCall?.[0]({})).toMatchObject({ timeOffsetMs: 120 });
-});
-
-it("preserves a webcam removal while the initial iOS session read is in flight", async () => {
-	const s = setup();
-	const update = s.api.onRecordingSessionChanged.mock.calls[0][0];
-	const session = {
-		videoPath: "/source.mov",
-		webcamPath: "/source-webcam.mov",
-		timeOffsetMs: 80,
-		captureMetadata: metadata,
-	};
-	s.api.getCurrentRecordingSession.mockImplementationOnce(async () => {
-		update({ ...session, webcamPath: null, timeOffsetMs: 0 });
-		return { success: true, session };
-	});
-	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
-	expect(s.appearance.setWebcam.mock.lastCall?.[0]({})).toMatchObject({
-		enabled: false,
-		sourcePath: null,
-		timeOffsetMs: 0,
+		hideAfterMs: undefined,
 	});
 });

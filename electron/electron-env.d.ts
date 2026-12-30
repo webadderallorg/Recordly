@@ -413,6 +413,7 @@ interface Window {
 		openRecordingFileStream: (
 			fileName: string,
 			mimeType: string,
+			timeOffsetMs?: number,
 		) => Promise<{
 			success: boolean;
 			streamId?: string;

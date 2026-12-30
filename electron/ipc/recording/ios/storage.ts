@@ -46,6 +46,7 @@ export const IOS_ARTIFACT_NAMES = [
 	"recording.pending.mov",
 	"recording.mov",
 	"diagnostics.json",
+	"webcam.json",
 ] as const;
 export async function availableIOSStorageBytes(directory: string): Promise<number> {
 	const s = await fs.statfs(directory, { bigint: true });

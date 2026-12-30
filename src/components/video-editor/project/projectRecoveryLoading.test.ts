@@ -440,7 +440,12 @@ it("restores iOS defaults after clearing the previous source on a raw media impo
 			setCurrentVideoPath: vi.fn().mockResolvedValue({ success: true }),
 			getCurrentRecordingSession: vi.fn().mockResolvedValue({
 				success: true,
-				session: { videoPath, captureMetadata: iosCaptureMetadata },
+				session: {
+					videoPath,
+					captureMetadata: iosCaptureMetadata,
+					webcamPath: "/recordings/take-webcam.webm",
+					timeOffsetMs: 65,
+				},
 			}),
 		},
 	});
@@ -465,6 +470,12 @@ it("restores iOS defaults after clearing the previous source on a raw media impo
 	expect(reset).toHaveBeenCalledOnce();
 	expect(project.setCaptureMetadata).toHaveBeenLastCalledWith(iosCaptureMetadata);
 	expect(appearance.setDeviceDefaults).toHaveBeenCalledWith(true);
+	expect(appearance.setWebcam.mock.lastCall?.[0]({})).toMatchObject({
+		enabled: true,
+		sourcePath: "/recordings/take-webcam.webm",
+		timeOffsetMs: 65,
+		loop: false,
+	});
 	expect(applySessionPresentation).toHaveBeenCalledWith(
 		expect.objectContaining({ captureMetadata: iosCaptureMetadata }),
 	);

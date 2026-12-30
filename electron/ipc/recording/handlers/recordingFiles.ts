@@ -9,6 +9,7 @@ import type { CursorTelemetryPoint } from "../../types";
 import { getRecordingsDir } from "../../utils";
 import { validateRecordedVideo } from "../diagnostics";
 import { validateIOSStorage } from "../ios/storage";
+import { beginIOSWebcam, settleIOSWebcam } from "../ios/webcam";
 import { finalizeStoredVideo } from "../mac";
 import {
 	finalizeKeepingPath,
@@ -51,7 +52,8 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 
 	ipcMain.handle(
 		"open-recording-file-stream",
-		async (event, fileName: unknown, mimeType: unknown) => {
+		async (event, fileName: unknown, mimeType: unknown, timeOffsetMs: unknown = 0) => {
+			let webcam: string | undefined;
 			try {
 				trust(event);
 				if (
@@ -78,14 +80,23 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 				recordingStreams.closeWhenOwnerGoes(sender, (closed) => {
 					void Promise.all(
 						closed.map(async (item) => {
-							if (!item.bytesWritten) {
-								await fs.rm(item.path, { force: true });
-								return;
+							let webcamOutput: string | undefined;
+							try {
+								if (!item.bytesWritten) {
+									await fs.rm(item.path, { force: true });
+									return;
+								}
+								const recoveredPath = await finishStream(item.path);
+								await rememberApprovedLocalReadPath(recoveredPath);
+								if (path.basename(item.path).startsWith("ios-")) {
+									await validateRecordedVideo(recoveredPath);
+									webcamOutput = recoveredPath;
+								}
+								if (item.cursorSamples?.length)
+									await persistCursorSnapshot(recoveredPath, item.cursorSamples);
+							} finally {
+								await settleIOSWebcam(item.path, webcamOutput);
 							}
-							const recoveredPath = await finishStream(item.path);
-							await rememberApprovedLocalReadPath(recoveredPath);
-							if (item.cursorSamples?.length)
-								await persistCursorSnapshot(recoveredPath, item.cursorSamples);
 						}),
 					).catch((error) =>
 						console.error("Could not finalize interrupted recording", error),
@@ -103,8 +114,9 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 							sender.id,
 						);
 						if (!storage) throw new Error("Invalid iOS webcam session");
+						webcam = beginIOSWebcam(storage, timeOffsetMs);
 						await validateIOSStorage(storage);
-						filePath = path.join(storage.directory, fileName);
+						filePath = webcam;
 					} else {
 						const recordingsDir = await fs.realpath(await getRecordingsDir());
 						filePath = resolveRecordedVideoStoragePath(recordingsDir, fileName);
@@ -124,6 +136,7 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 				}
 				return { success: true, streamId, path: filePath };
 			} catch (error) {
+				if (webcam) await settleIOSWebcam(webcam);
 				return { success: false, error: String(error) };
 			}
 		},
@@ -152,15 +165,21 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 		try {
 			trust(event);
 			if (typeof streamId !== "string") throw new Error("Invalid recording stream");
-			const closed = await recordingStreams.close(streamId, event.sender.id);
-			if (!closed.bytesWritten) {
-				await fs.rm(closed.path, { force: true });
-				return { success: false, message: "No video frames were captured." };
+			const source = recordingStreams.ownedPath(streamId, event.sender.id);
+			let output: string | undefined;
+			try {
+				const closed = await recordingStreams.close(streamId, event.sender.id);
+				if (!closed.bytesWritten) {
+					await fs.rm(closed.path, { force: true });
+					return { success: false, message: "No video frames were captured." };
+				}
+				const saved = await finishStream(closed.path);
+				const result = await finalizeRecordingFile(saved, closed.cursorSamples);
+				if (result.success) output = saved;
+				return result;
+			} finally {
+				await settleIOSWebcam(source, output);
 			}
-			return await finalizeRecordingFile(
-				await finishStream(closed.path),
-				closed.cursorSamples,
-			);
 		} catch (error) {
 			return {
 				success: false,
@@ -175,7 +194,12 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 		try {
 			trust(event);
 			if (typeof streamId !== "string") throw new Error("Invalid recording stream");
-			await recordingStreams.discard(streamId, event.sender.id);
+			const source = recordingStreams.ownedPath(streamId, event.sender.id);
+			try {
+				await recordingStreams.discard(streamId, event.sender.id);
+			} finally {
+				await settleIOSWebcam(source);
+			}
 			return { success: true };
 		} catch (error) {
 			return { success: false, error: String(error) };

@@ -1,6 +1,10 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
-import { applyFreshDeviceDefaults, matchingRecordingSession } from "./recordingCapture";
-import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react";
+import {
+	applyFreshDeviceDefaults,
+	matchingRecordingSession,
+	restoreRecordingWebcam,
+} from "./recordingCapture";
+import { type MutableRefObject, useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
 import { beginAppOperation, setDiagnosticView } from "@/lib/feedback/diagnostics";
@@ -52,11 +56,6 @@ export function useInitialEditorSource({
 	restoringPreferencesRef,
 }: Input) {
 	const initialLoadStartedRef = useRef(false);
-	const activeSourceRef = useRef(videoSourcePath);
-	const pendingDeviceUpdates = useRef<Map<string, RendererRecordingSessionData> | null>(null);
-	useLayoutEffect(() => {
-		activeSourceRef.current = videoSourcePath;
-	}, [videoSourcePath]);
 
 	useEffect(() => {
 		// This effect owns launch-time hydration. Several of the callbacks it uses
@@ -225,55 +224,33 @@ export function useInitialEditorSource({
 					return;
 				}
 				operation.step("restore-recording-session");
-				// Webcam finalization can publish a newer session before either IPC read resolves.
-				if (!importedMediaPath) pendingDeviceUpdates.current = new Map();
 				const sessionResult = importedMediaPath
 					? null
 					: await window.electronAPI.getCurrentRecordingSession?.();
 				if (sessionResult?.success && sessionResult.session?.videoPath) {
 					const sourcePath = fromFileUrl(sessionResult.session.videoPath);
 					const sourceUrl = await resolveVideoUrl(sourcePath);
-					const device =
-						sessionResult.session.captureMetadata?.sourceKind === "ios-device";
-					const latest = device
-						? pendingDeviceUpdates.current?.get(sourcePath)
-						: undefined;
-					const session = latest ?? sessionResult.session;
-					// Receive further updates immediately, even before React commits the new path.
-					if (device) activeSourceRef.current = sourcePath;
 					project.setVideoSourcePath(sourcePath);
 					project.setCaptureMetadata(undefined);
 					project.setVideoPath(sourceUrl);
 					project.setCurrentProjectPath(null);
 					project.setLastSavedSnapshot(null);
 					resetSourceScopedEditorState();
-					applySessionPresentation(session);
+					applySessionPresentation(sessionResult.session);
 					const preferences = loadEditorPreferences();
-					const captureSourceKind = session.captureSourceKind ?? null;
+					const captureSourceKind = sessionResult.session.captureSourceKind ?? null;
 					appearance.setPadding(getPaddingPreference(preferences, captureSourceKind));
 					if (isWindowsWindowRecording(captureSourceKind)) {
 						restoringPreferencesRef.current = true;
 						appearance.setBorderRadius(preferences.windowBorderRadius);
 					}
-					applyFreshDeviceDefaults(session.captureMetadata, {
+					applyFreshDeviceDefaults(sessionResult.session.captureMetadata, {
 						project,
 						appearance,
 						timeline,
 						restoringPreferencesRef,
 					});
-					appearance.setWebcam((previous) => ({
-						...previous,
-						hideAfterMs: undefined,
-						visibleRanges: undefined,
-						enabled: Boolean(session.webcamPath),
-						sourcePath: session.webcamPath ?? null,
-						loop: shouldLoopWebcamSource(
-							sourcePath,
-							session.webcamPath ?? null,
-							session.timeOffsetMs,
-						),
-						timeOffsetMs: session.timeOffsetMs ?? DEFAULT_WEBCAM_TIME_OFFSET_MS,
-					}));
+					restoreRecordingWebcam(appearance, sourcePath, sessionResult.session);
 					operation.finish("succeeded");
 					return;
 				}
@@ -310,21 +287,19 @@ export function useInitialEditorSource({
 					restoringPreferencesRef,
 				});
 				applySessionPresentation(importedSession?.captureMetadata ? importedSession : null);
-				appearance.setWebcam((previous) => ({
-					...previous,
-					hideAfterMs: undefined,
-					visibleRanges: undefined,
-					enabled: false,
-					sourcePath: null,
-					loop: false,
-					timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-				}));
+				restoreRecordingWebcam(
+					appearance,
+					sourcePath,
+					importedSession?.captureMetadata?.sourceKind === "ios-device" &&
+						importedSession.webcamPath
+						? importedSession
+						: null,
+				);
 				operation.finish("succeeded");
 			} catch (error) {
 				operation.finish("failed");
 				project.setError(`Error loading video: ${String(error)}`);
 			} finally {
-				pendingDeviceUpdates.current = null;
 				project.setLoading(false);
 			}
 		}
@@ -344,11 +319,7 @@ export function useInitialEditorSource({
 		return window.electronAPI.onRecordingSessionChanged((session) => {
 			const sessionSourcePath = session?.videoPath ? fromFileUrl(session.videoPath) : null;
 			const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
-			if (!session || !sessionSourcePath) return;
-			if (session.captureMetadata?.sourceKind === "ios-device") {
-				pendingDeviceUpdates.current?.set(sessionSourcePath, session);
-			}
-			if (sessionSourcePath !== activeSourceRef.current) return;
+			if (!session || sessionSourcePath !== videoSourcePath) return;
 			appearance.setWebcam((previous) => {
 				// Recording finalization republishes the same webcam when audio sidecars finish.
 				const sameWebcam = webcamPath !== null && webcamPath === previous.sourcePath;
@@ -373,7 +344,7 @@ export function useInitialEditorSource({
 			});
 			timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
 		});
-	}, [appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);
+	}, [videoSourcePath, appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);
 
 	useEffect(() => {
 		let cancelled = false;

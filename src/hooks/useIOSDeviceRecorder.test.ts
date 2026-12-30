@@ -1,5 +1,5 @@
-import { toast } from "@/components/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "@/components/ui/toast";
 import type { CommittedIOSRecording, IOSCaptureSnapshot } from "../shared/iosCapture";
 import type { IOSCaptureAPI } from "../shared/iosCaptureAPI";
 import type { IOSWebcam } from "./iosWebcam";
@@ -9,6 +9,7 @@ import {
 	startIOSRecordingAfterCountdown,
 	subscribeIOSPreview,
 } from "./useIOSDeviceRecorder";
+
 vi.mock("@/components/ui/toast", () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 export const phone = {
 	sourceType: "ios-device" as const,
@@ -284,26 +285,19 @@ describe("iOS webcam companion", () => {
 		expect(h.api.stop).toHaveBeenCalledOnce();
 		expect(h.camera.beginWebcamCapture).toHaveBeenCalledOnce();
 		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
-		expect(h.setCurrentRecordingSession).toHaveBeenCalledExactlyOnceWith(
-			{
-				videoPath: h.recording.videoPath,
-				webcamPath: h.webcamPath,
-				timeOffsetMs: 240,
-				hideOverlayCursorByDefault: true,
-				captureMetadata: h.recording.captureMetadata,
-			},
-			{ supplemental: true },
-		);
+		expect(h.camera.webcamWriter.current.prepare).toHaveBeenCalledExactlyOnceWith(240);
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
 	});
 
 	it("starts a prepared camera even if stop immediately follows the first frame", async () => {
+		vi.spyOn(Date, "now").mockReturnValue(1000);
 		const h = paired();
 		await h.adapter.startPrepared();
 		h.phase("recording");
 		h.phase("stopping");
 		await h.adapter.stop();
 		expect(h.camera.beginWebcamCapture).toHaveBeenCalledBefore(h.camera.stopWebcamRecorder);
-		expect(h.setCurrentRecordingSession).toHaveBeenCalledOnce();
+		expect(h.camera.webcamWriter.current.prepare).toHaveBeenCalledExactlyOnceWith(0);
 	});
 
 	it("warns about a committed take that ended before confirmation without filming after Stop", async () => {
@@ -316,19 +310,35 @@ describe("iOS webcam companion", () => {
 		expect(toast.warning).toHaveBeenCalledWith("Webcam unavailable");
 	});
 
-	it("saves the camera on a native interruption without a HUD stop and waits for both files", async () => {
+	it.each([
+		"finalising",
+		"stopping",
+		"recoveryAvailable",
+	] as const)("flushes once on %s without requesting a second native stop", async (phase) => {
 		const h = paired();
-		const webcam = Promise.withResolvers<string>();
-		h.camera.stopWebcamRecorder.mockReturnValue(webcam.promise);
+		await h.adapter.startPrepared();
+		h.phase("recording", 40);
+		h.phase(phase);
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		h.adapter.closeCamera();
+		await Promise.resolve();
+		expect(h.camera.webcamWriter.current.cancel).not.toHaveBeenCalled();
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		expect(h.api.stop).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("flushes the writer while the native stop is waiting for the webcam", async () => {
+		const h = paired();
+		const saved = Promise.withResolvers<CommittedIOSRecording>();
+		h.api.stop.mockReturnValue(saved.promise);
 		await h.adapter.startPrepared();
 		h.phase("recording");
+		const stop = h.adapter.stop();
 		await Promise.resolve();
-		h.phase("finalising");
-		h.phase("interrupted");
-		await vi.waitFor(() => expect(h.api.stop).toHaveBeenCalledWith("session"));
-		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
-		webcam.resolve(h.webcamPath);
-		await vi.waitFor(() => expect(h.setCurrentRecordingSession).toHaveBeenCalledOnce());
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		saved.resolve(h.recording);
+		expect(await stop).toBe(h.recording);
 	});
 
 	it("does not start a late camera or republish an older file when capture ends during camera preparation", async () => {

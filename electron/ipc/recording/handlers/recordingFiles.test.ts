@@ -29,6 +29,7 @@ vi.mock("../webmDuration", () => ({ finishWebmRecording: mocks.finish }));
 vi.mock("../../cursor/telemetry", () => ({ persistCursorSnapshot: vi.fn() }));
 
 import { persistCursorSnapshot } from "../../cursor/telemetry";
+import { waitForIOSWebcams } from "../ios/webcam";
 import { RecordingFileStreams } from "../recordingFileStreams";
 import { registerRecordingFiles } from "./recordingFiles";
 
@@ -250,7 +251,7 @@ it.each([
 		directory,
 		journalPath: path.join(directory, "capture-journal.json"),
 	});
-	const opened = await ipc.get("open-recording-file-stream")!(owner, fileName, "video/webm");
+	const opened = await ipc.get("open-recording-file-stream")!(owner, fileName, "video/webm", 215);
 	expect(opened).toMatchObject({ success: true, path: path.join(directory, fileName) });
 	expect(mocks.claimWebcamStorage).toHaveBeenCalledWith(fileName, 7);
 	await ipc.get("append-recording-file-stream")!(owner, opened.streamId, data());
@@ -259,9 +260,18 @@ it.each([
 			await fs.rename(source, target);
 			return target;
 		});
-	await expect(
-		ipc.get("close-recording-file-stream")!(owner, opened.streamId),
-	).resolves.toMatchObject({ success: true, path: target });
+	const quitting = waitForIOSWebcams();
+	if (extension === "mp4") sender.emit("destroyed");
+	else
+		await expect(
+			ipc.get("close-recording-file-stream")!(owner, opened.streamId),
+		).resolves.toMatchObject({ success: true, path: target });
+	expect(await quitting).toBe(true);
+	expect(JSON.parse(await fs.readFile(path.join(directory, "webcam.json"), "utf8"))).toEqual({
+		sessionId,
+		fileName: path.basename(target),
+		timeOffsetMs: 215,
+	});
 	expect(await fs.readFile(target, "utf8")).toBe("captured webcam bytes");
 	expect(mocks.approve).toHaveBeenCalledWith(target);
 	expect(mocks.validate).toHaveBeenCalledWith(target);

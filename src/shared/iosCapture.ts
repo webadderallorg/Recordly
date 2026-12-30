@@ -124,6 +124,8 @@ export interface CaptureMetadata {
 }
 
 export interface CommittedIOSRecording {
+	webcamPath?: string;
+	timeOffsetMs?: number;
 	sessionId: IOSSessionId;
 	videoPath: string;
 	hideOverlayCursorByDefault: true;
@@ -660,6 +662,7 @@ export function parseIOSCaptureSnapshot(value: unknown): IOSCaptureSnapshot {
 			"format",
 			"mode",
 			"elapsedMs",
+			"discarding",
 			"acceptedVideoSamples",
 			"warningCodes",
 			"error",
@@ -700,6 +703,7 @@ export function parseIOSCaptureSnapshot(value: unknown): IOSCaptureSnapshot {
 	if (input.mode !== null && input.mode !== "passthrough" && input.mode !== "h264-encode")
 		fail("mode");
 	finite(input.elapsedMs, "elapsedMs");
+	if (input.discarding !== undefined && typeof input.discarding !== "boolean") fail("discarding");
 	integer(input.acceptedVideoSamples, "acceptedVideoSamples");
 	if (!Array.isArray(input.warningCodes) || input.warningCodes.length > 64) fail("warningCodes");
 	for (const code of input.warningCodes) token(code, "warningCode");
@@ -756,11 +760,20 @@ export function parseCommittedIOSRecording(value: unknown): CommittedIOSRecordin
 	const input = record(value, "committed recording");
 	exact(
 		input,
-		["sessionId", "videoPath", "hideOverlayCursorByDefault", "captureMetadata"],
+		[
+			"sessionId",
+			"videoPath",
+			"hideOverlayCursorByDefault",
+			"captureMetadata",
+			"webcamPath",
+			"timeOffsetMs",
+		],
 		"committed recording",
 	);
 	uuid(input.sessionId, "sessionId");
 	string(input.videoPath, "videoPath", 4096);
+	if (input.webcamPath !== undefined) string(input.webcamPath, "webcamPath", 4096);
+	if (input.timeOffsetMs !== undefined) finite(input.timeOffsetMs, "timeOffsetMs");
 	if (input.hideOverlayCursorByDefault !== true) fail("hideOverlayCursorByDefault");
 	parseCaptureMetadata(input.captureMetadata);
 	return value as CommittedIOSRecording;

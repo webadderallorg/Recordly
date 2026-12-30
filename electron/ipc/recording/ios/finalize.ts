@@ -24,6 +24,7 @@ import {
 	updateIOSJournal,
 	type IOSSessionStorage,
 } from "./storage";
+import { pendingIOSWebcam, readIOSWebcam, trackIOSWebcamWrite, waitForIOSWebcams } from "./webcam";
 export type { IOSMediaInspection } from "../../../../src/shared/iosCapture";
 export interface IOSFinalizeDependencies {
 	inspectMedia: (filePath: string) => Promise<IOSMediaInspection>;
@@ -429,7 +430,10 @@ async function commitIOSResult(
 			result.stopReason,
 		),
 	});
+	const webcam = pendingIOSWebcam(storage);
+	const timedOut = webcam && !(await waitForIOSWebcams([webcam]));
 	const committed: CommittedIOSRecording = {
+		...(await readIOSWebcam(storage)),
 		sessionId: storage.sessionId,
 		videoPath: output,
 		hideOverlayCursorByDefault: true,
@@ -437,10 +441,17 @@ async function commitIOSResult(
 	};
 	if (!alreadyCommitted) {
 		await deps.checkpoint?.("before-manifest");
-		await (deps.persistManifest ?? persistRecordingSessionManifest)({
-			...committed,
-			webcamPath: null,
-		});
+		const persist = deps.persistManifest ?? persistRecordingSessionManifest;
+		await persist({ webcamPath: null, ...committed });
+		if (webcam && timedOut && !committed.webcamPath) {
+			// A slow remux must not block the phone movie. Preserve the association for reopen.
+			trackIOSWebcamWrite(
+				webcam.then(async () => {
+					const saved = await readIOSWebcam(storage);
+					if (saved) await persist({ ...committed, ...saved });
+				}),
+			);
+		}
 		await updateIOSJournal(storage, {
 			state: "committed",
 			committedFile: finalName,

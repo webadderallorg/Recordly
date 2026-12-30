@@ -115,15 +115,19 @@ describe("recorder webcam sidecar", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("uses the iOS session identifier for the companion stream instead of a desktop timestamp", async () => {
+	it.each([
+		0, 240,
+	])("opens the iOS companion stream with the session identifier and %i ms offset", async (offset) => {
 		const webcam = createWebcam();
 		const sessionId = "12345678-1234-4123-8123-123456789abc";
 		await webcam.prepareWebcamRecorder(sessionId);
 		webcam.beginWebcamCapture();
+		await webcam.webcamWriter.current?.prepare(offset);
 		await webcam.stopWebcamRecorder();
 		expect(openRecordingFileStream).toHaveBeenCalledWith(
 			`ios-${sessionId}-webcam.webm`,
 			expect.stringMatching(/^video\/webm/),
+			offset,
 		);
 	});
 

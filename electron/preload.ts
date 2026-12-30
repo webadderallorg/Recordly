@@ -778,8 +778,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	stopFfmpegRecording: () => {
 		return invokeWithDiagnostics("stop-ffmpeg-recording");
 	},
-	openRecordingFileStream: (fileName: string, mimeType: string) =>
-		invokeWithDiagnostics("open-recording-file-stream", fileName, mimeType),
+	openRecordingFileStream: (fileName: string, mimeType: string, timeOffsetMs?: number) =>
+		invokeWithDiagnostics("open-recording-file-stream", fileName, mimeType, timeOffsetMs),
 	appendRecordingFileStream: (streamId: string, chunk: ArrayBuffer) =>
 		ipcRenderer.invoke("append-recording-file-stream", streamId, chunk),
 	closeRecordingFileStream: (streamId: string, durationMs?: number) =>

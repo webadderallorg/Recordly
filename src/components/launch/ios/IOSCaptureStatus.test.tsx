@@ -53,6 +53,26 @@ describe("device recording UI", () => {
 		expect(html).toContain("Phone");
 		expect(html).toContain("ios.desktop");
 	});
+	it("lets a refreshed phone be selected again after preparation failed", () => {
+		const html = renderToStaticMarkup(
+			<IOSDevicePanel
+				snapshot={{
+					...EMPTY_IOS_SNAPSHOT,
+					phase: "idle",
+					sessionId: "retry",
+					source,
+					devices: [source],
+				}}
+				previewUrl={null}
+				onSelectDevice={() => undefined}
+				onRetry={() => undefined}
+				onRelease={() => undefined}
+			/>,
+		);
+		expect(html).not.toContain('aria-current="true"');
+		expect(html.match(/<button/g)).toHaveLength(2);
+		expect(html).not.toContain("disabled");
+	});
 	it("keeps duplicate device names distinguishable and fits observed preview aspect", () => {
 		const html = renderToStaticMarkup(
 			<IOSDevicePanel

@@ -710,3 +710,20 @@ it("reveals a recovered movie without hiding the controls for a new take", async
 	await invoke("ios-capture:stop", event(h.main), ready.sessionId);
 	expect(h.editor.reload).toHaveBeenCalledOnce();
 });
+
+it("approves both tracks before delivering a recovered phone take with its webcam", async () => {
+	const h = await register();
+	const sessionId = "12345678-1234-4123-8123-123456789abc";
+	const result = {
+		...recording(sessionId, "recovered-interruption"),
+		webcamPath: path.join(mocks.root, `ios-${sessionId}`, `ios-${sessionId}-webcam.webm`),
+		timeOffsetMs: 186,
+	};
+	mocks.recover.mockResolvedValueOnce(result);
+	h.createEditor.mockImplementationOnce(() => {
+		expect(mocks.approveRead.mock.calls).toEqual([[result.videoPath], [result.webcamPath]]);
+	});
+	await invoke("ios-capture:recover", event(h.main), { sessionId, mode: "video-only" });
+	expect(h.createEditor).toHaveBeenCalledOnce();
+	expect(mocks.session).toEqual(result);
+});

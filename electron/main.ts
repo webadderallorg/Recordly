@@ -3,6 +3,7 @@ import {
 	interruptIOSCapture,
 	shutdownIOSCapture,
 } from "./ipc/register/iosCapture";
+import { hasPendingIOSWebcams } from "./ipc/recording/ios/webcam";
 import { getRecordingLease } from "./ipc/recording/recordingLease";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -1351,7 +1352,11 @@ function createSourceSelectorWindowWrapper() {
 // On macOS, applications and their menu bar stay active until the user quits
 // explicitly with Cmd + Q.
 app.on("before-quit", (event) => {
-	if (iosQuitState !== "ready" && getIOSCaptureController()?.getSnapshot().sessionId) {
+	if (
+		iosQuitState === "waiting" ||
+		(iosQuitState === "idle" &&
+			(getIOSCaptureController()?.getSnapshot().sessionId || hasPendingIOSWebcams()))
+	) {
 		event.preventDefault();
 		if (iosQuitState === "idle") {
 			iosQuitState = "waiting";

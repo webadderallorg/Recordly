@@ -23,7 +23,7 @@ export function IOSDevicePanel({
 	onRelease: () => void;
 }) {
 	const t = useScopedT("launch");
-	const { busy, canRelease, errorKey, statusKey, warningKeys } =
+	const { busy, canRecord, canRelease, errorKey, statusKey, warningKeys } =
 		getIOSCapturePresentation(snapshot);
 	const failed = errorKey || actionFailed || snapshot.phase === "failed";
 	const devices =
@@ -34,6 +34,7 @@ export function IOSDevicePanel({
 		<section aria-label={t("ios.category")} className="flex min-w-0 flex-col gap-0.5">
 			{devices.map((device, index) => {
 				const selected = device.id === snapshot.source?.id;
+				const current = selected && canRecord && !failed;
 				const duplicate = devices.some(
 					(other) => other.id !== device.id && other.displayName === device.displayName,
 				);
@@ -54,7 +55,7 @@ export function IOSDevicePanel({
 							)}
 						</span>
 						<span className="min-w-0 flex-1 truncate text-left">{name}</span>
-						{selected && !failed && !busy && (
+						{current && (
 							<CheckIcon
 								aria-hidden="true"
 								className="shrink-0 text-accent"
@@ -64,7 +65,7 @@ export function IOSDevicePanel({
 						)}
 					</>
 				);
-				return selected && !failed ? (
+				return current ? (
 					<div
 						key={device.id}
 						aria-current="true"

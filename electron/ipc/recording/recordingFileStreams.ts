@@ -287,6 +287,10 @@ export class RecordingFileStreams {
 		return closed;
 	}
 
+	ownedPath(streamId: string, ownerId: number) {
+		return this.getOwnedStream(streamId, ownerId).path;
+	}
+
 	private getOwnedStream(streamId: string, ownerId: number): RecordingFileStream {
 		const stream = this.streams.get(streamId);
 		if (!stream || stream.ownerId !== ownerId) {

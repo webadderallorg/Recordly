@@ -45,6 +45,7 @@ import {
 	updateIOSJournal,
 	validateIOSStorage,
 } from "../recording/ios/storage";
+import { waitForIOSWebcams } from "../recording/ios/webcam";
 import { getRecordingsDir } from "../utils";
 
 let activeController: IOSCaptureController | undefined;
@@ -73,7 +74,7 @@ export function getIOSCaptureController() {
 	return activeController;
 }
 export async function shutdownIOSCapture() {
-	await activeController?.shutdown();
+	await Promise.all([activeController?.shutdown(), waitForIOSWebcams()]);
 }
 export async function interruptIOSCapture(reason = "system-suspend") {
 	const state = activeController?.getSnapshot();
@@ -113,6 +114,7 @@ export function registerIOSCaptureHandlers(input: {
 		for (;;) {
 			try {
 				await rememberApprovedLocalReadPath(recording.videoPath);
+				if (recording.webcamPath) await rememberApprovedLocalReadPath(recording.webcamPath);
 				// Recovery or an older finalizer may finish after a new take has started.
 				const lease = getRecordingLease();
 				const otherTake =
