@@ -387,11 +387,14 @@ it("keeps explicit saves and Save As from persisting an undecided agent edit", a
 		setIsSavingProjectDialog: vi.fn(),
 	});
 	actions.autosaveBarriers.current.set("attempt", { projectId: "A" });
+	expect(await actions.saveProject(false, options)).toBe(false);
+	expect(toast.warning).not.toHaveBeenCalled();
 	expect(await actions.saveProject(false)).toBe(false);
+	expect(toast.warning).toHaveBeenCalledOnce();
 	await actions.handleProjectSaveDialogSubmit();
 	expect(bridge.saveProjectFile).not.toHaveBeenCalled();
 	expect(bridge.saveProjectFileNamed).not.toHaveBeenCalled();
-	expect(toast.info).toHaveBeenCalled();
+	expect(toast.warning).toHaveBeenCalledTimes(2);
 	actions.autosaveBarriers.current.clear();
 	bridge.saveProjectFile.mockResolvedValue({ success: true });
 	expect(await actions.saveProject(false)).toBe(true);
