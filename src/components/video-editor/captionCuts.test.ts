@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { captionsAfterCuts } from "./captionCuts";
+import { mergeCues } from "./captionOps";
 import { chooseVariant } from "./captionTracks";
 import { normalizeProjectCaptions } from "./projectCaptionsNormalization";
 import type { CaptionCue } from "./types";
@@ -38,6 +39,26 @@ describe("caption languages after cuts", () => {
 			expect(translations[0]?.words?.length ?? 0).toBe(0);
 			expect(translations[1]?.words).toMatchObject(cue.alternates?.[0].words);
 		}
+	});
+
+	it.each(["original", "fr"])("preserves both tracks' timings when merging in %s", (language) => {
+		const fragments = captionsAfterCuts([chooseVariant(cue, language)!], cuts);
+		const { normalizedAutoCaptions } = normalizeProjectCaptions({ autoCaptions: fragments });
+		for (const parts of [fragments, normalizedAutoCaptions]) {
+			const [merged] = mergeCues(parts, parts[1].id, parts[0].id);
+			expect(chooseVariant(merged, "original")).toMatchObject({
+				text: "start",
+				words: cue.words,
+			});
+			expect(chooseVariant(merged, "fr")).toMatchObject(cue.alternates![0]);
+		}
+	});
+
+	it("keeps the text-only fallback for an untimed translation with speech", () => {
+		const parts = captionsAfterCuts([cue], cuts);
+		parts[0].alternates = [{ language: "fr", text: "la" }];
+		const [merged] = mergeCues(parts, parts[0].id, parts[1].id);
+		expect(merged.alternates).toEqual([{ language: "fr", text: "la suite" }]);
 	});
 
 	it("discards saved fragments with no speech in any language", () => {
