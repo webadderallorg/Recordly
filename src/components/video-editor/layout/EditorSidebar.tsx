@@ -171,7 +171,9 @@ export function EditorSidebar({
 									{settingsPanelProps.selectedAnnotationId
 										? selectedAnnotation?.type === "blur"
 											? uiText("editing.mask", "Mask")
-											: t("timeline.annotation.label", "Annotation")
+											: selectedAnnotation?.type === "shortcut"
+												? t("timeline.shortcuts", "Shortcuts")
+												: t("timeline.annotation.label", "Annotation")
 										: (sections.find((section) => section.id === activeSection)
 												?.label ??
 											t(

@@ -1,4 +1,7 @@
 {
+	"addShortcut": "新增快捷鍵",
+	"importShortcuts": "新增已錄製的快捷鍵",
+	"shortcuts": "快捷鍵",
 	"zoom": {
 		"selectedOne": "已選取 1 個縮放片段",
 		"selectedCount": "已選取 {{count}} 個縮放片段",

@@ -548,6 +548,8 @@
 		"marketingConsent": "Envíame las últimas novedades, promociones y ofertas de Recordly por correo."
 	},
 	"application": {
+		"captureCommands": "Grabar atajos y teclas de navegación",
+		"commandsHint": "Guarda los atajos y las teclas como Esc, Intro, Tab y las flechas en todas las aplicaciones durante la grabación. Requiere permisos previos. No se guarda el texto escrito.",
 		"restart": "Reinicia Recordly para cargar las preferencias de la aplicación.",
 		"updateFailed": "No se pudieron actualizar las preferencias de la aplicación. Inténtalo de nuevo.",
 		"loading": "Cargando preferencias de la aplicación…",

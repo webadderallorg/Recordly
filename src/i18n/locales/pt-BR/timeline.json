@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Adicionar atalho",
+	"importShortcuts": "Adicionar atalhos gravados",
+	"shortcuts": "Atalhos",
 	"zoom": {
 		"selectedOne": "1 zoom selecionado",
 		"selectedCount": "{{count}} zooms selecionados",

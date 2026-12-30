@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "快捷鍵",
+		"keycapStyle": "鍵帽樣式",
+		"keyboard": "鍵盤",
+		"flat": "平面",
+		"raised": "立體",
+		"deleteShortcut": "刪除快捷鍵",
 		"settings": "註解設定",
 		"active": "啟用",
 		"text": "文字",
