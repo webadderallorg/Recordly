@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { dismissAnnouncements } from "@/lib/announcementState";
 import { applyFocusMode } from "@/lib/focusModeSync";
 import { LiveAnnouncementNotifications } from "./LiveAnnouncementNotifications";
 
@@ -12,10 +13,10 @@ vi.mock("@heroui/react", () => ({ toast: native }));
 vi.mock("@/components/feedback/ErrorReportButton", () => ({ ErrorReportButton: () => null }));
 vi.mock("@/components/ui/button", () => ({ Button: () => null }));
 vi.mock("@/contexts/I18nContext", () => ({ useI18n: () => ({ t: () => "" }) }));
+let session: { current: unknown } | undefined;
 vi.mock("react", async (original) => {
 	const react = await original<typeof import("react")>();
 	// Re-render the same mounted notification feed as Focus mode changes.
-	let session: { current: unknown };
 	return {
 		...react,
 		useRef: (initial: unknown) => {
@@ -26,9 +27,16 @@ vi.mock("react", async (original) => {
 		useEffect: (run: () => void) => run(),
 	};
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	session = undefined;
+	vi.clearAllMocks();
+	vi.unstubAllGlobals();
+});
 
-it("resumes an interrupted one-impression notification but never a dismissed one", async () => {
+it.each([
+	"on close",
+	"during recovery",
+])("resumes an interrupted notification unless dismissed %s", async (when) => {
 	const settings = new Map<string, unknown>();
 	const getAnnouncements = vi.fn(async () => ({
 		announcements: [
@@ -64,9 +72,13 @@ it("resumes an interrupted one-impression notification but never a dismissed one
 	await render(false);
 	expect(native).toHaveBeenCalledTimes(2);
 	expect(settings.get("announcementImpressionCounts")).toEqual({ one: 1 });
-	native.mock.calls[1][1].onClose();
-	expect(settings.get("dismissedAnnouncementIds")).toEqual(["one"]);
+	if (when === "on close") native.mock.calls[1][1].onClose();
 	await render(true);
-	await render(false);
+	if (when === "during recovery") native.mock.calls[1][1].onClose();
+	const recovery = render(false);
+	// An earlier action can finish while the recovery feed is still loading.
+	if (when === "during recovery") dismissAnnouncements(["one"]);
+	await recovery;
+	expect(settings.get("dismissedAnnouncementIds")).toEqual(["one"]);
 	expect(native).toHaveBeenCalledTimes(2);
 });

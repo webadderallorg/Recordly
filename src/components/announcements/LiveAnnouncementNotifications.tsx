@@ -31,8 +31,6 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 		let cancelled = false;
 
 		const showNotifications = async () => {
-			const dismissedIds = new Set(readDismissedAnnouncementIds());
-			const impressionCounts = readAnnouncementImpressionCounts();
 			const [appVersion, remoteFeed] = await Promise.all([
 				window.electronAPI.getAppVersion().catch(() => "0.0.0"),
 				window.electronAPI.getAnnouncements().catch(() => null),
@@ -42,6 +40,8 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				return;
 			}
 
+			const dismissedIds = new Set(readDismissedAnnouncementIds());
+			const impressionCounts = readAnnouncementImpressionCounts();
 			// Resume the interrupted impression without spending another one. Only adjust
 			// the selection snapshot, so expiry, audience and dismissals still apply.
 			for (const [id, status] of session.current) {
