@@ -1,4 +1,7 @@
 #include "../src/audio_output_hotplug.h"
+#include "../src/loopback_failure.h"
+#include <sstream>
+#include <thread>
 #include <utility>
 
 struct Monitor {
@@ -59,5 +62,22 @@ int main() {
     if (attempts != std::vector<std::string>{"left", "left"}) return 9;
     if (!open("", "") || !open("default", "Speakers") || !open("right", "USB Speaker")) return 10;
     if (attempts != std::vector<std::string>{"left", "left", "default", "default", "right"}) return 11;
+    // An unplugged endpoint can fail both a resume retry and the capture worker.
+    LoopbackFailureReporter failure;
+    const std::string marker = "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
+    std::ostringstream retries, worker;
+    failure.reset(true);
+    std::thread capture([&] { failure.report(worker); });
+    for (int retry = 0; retry < 3000; ++retry) failure.report(retries);
+    capture.join();
+    if (retries.str() + worker.str() != marker) return 12;
+
+    std::ostringstream next;
+    failure.reset(false);
+    failure.report(next);
+    if (!next.str().empty()) return 13;
+    failure.reset(true);
+    failure.report(next);
+    if (next.str() != marker) return 14;
     return 0;
 }

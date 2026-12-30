@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loopback_failure.h"
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -53,6 +54,7 @@ private:
     std::thread thread_;
     std::atomic<bool> capturing_{false};
     std::atomic<bool> paused_{false};
+    LoopbackFailureReporter loopbackFailure_;
     HANDLE outputFile_ = INVALID_HANDLE_VALUE;
     std::atomic<uint64_t> totalDataBytes_{0};
     std::atomic<uint64_t> framesWritten_{0};

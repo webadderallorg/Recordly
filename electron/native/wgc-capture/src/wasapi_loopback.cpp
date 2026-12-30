@@ -276,6 +276,7 @@ bool WasapiCapture::start() {
         return false;
     }
 
+    loopbackFailure_.reset((streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0);
     capturing_ = true;
     paused_ = false;
     thread_ = std::thread(&WasapiCapture::captureThread, this);
@@ -295,9 +296,7 @@ bool WasapiCapture::resume() {
     const int64_t pauseStartQpcHns = pauseStartQpcHns_.load();
     HRESULT hr = audioClient_ ? audioClient_->Start() : E_FAIL;
     if (FAILED(hr)) {
-        if ((streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0) {
-            std::cerr << "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
-        }
+        loopbackFailure_.report(std::cerr);
         return false;
     }
     if (pauseStartQpcHns > 0 && resumedQpcHns > pauseStartQpcHns) {
@@ -621,8 +620,6 @@ void WasapiCapture::captureThread() {
 
     // A normal stop clears capturing_ before joining. Keep it set on failure so
     // stop() can still join this worker and finalize any partial WAV.
-    if (capturing_ && (streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0) {
-        std::cerr << "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
-    }
+    if (capturing_) loopbackFailure_.report(std::cerr);
     CoUninitialize();
 }
