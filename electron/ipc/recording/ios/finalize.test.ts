@@ -1,10 +1,11 @@
+import { IOSRecoveryRegistry } from "./recovery";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import type { NativeCaptureResult } from "../../../../src/shared/iosCapture";
-import { allocateIOSSessionStorage, readIOSJournal } from "./storage";
+import { allocateIOSSessionStorage, readIOSJournal, updateIOSJournal } from "./storage";
 import {
 	buildAudioAlignment,
 	finalizeIOSRecording,
@@ -419,4 +420,25 @@ it("rejects an already-aborted signal before resolving or spawning an executable
 	await expect(
 		runIOSFFmpeg([], { binary: "/nonexistent-ffmpeg", signal: controller.signal }),
 	).rejects.toThrow("FFMPEG_ABORTED");
+});
+
+it.each([
+	[48000, 1, "recoverable-av"],
+	[44100, 1, "recoverable-video"],
+	[48000, 2, "recoverable-video"],
+] as const)("checks recovery against the native audio format (%i Hz, %i channels)", async (sampleRate, channels, status) => {
+	const f = await audioFixture();
+	await updateIOSJournal(f.storage, { state: "interrupted", nativeResult: f.nativeResult });
+	const registry = new IOSRecoveryRegistry(
+		{
+			inspectMedia: async (file) => {
+				const media = await f.inspectMedia(file);
+				return media.audio
+					? { ...media, audio: { ...media.audio, sampleRate, channels } }
+					: media;
+			},
+		},
+		true,
+	);
+	expect((await registry.scan(path.dirname(f.storage.directory)))[0]?.status).toBe(status);
 });

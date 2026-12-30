@@ -39,3 +39,16 @@ extension CaptureClockTests {
         XCTAssertEqual(CMTimeAdd(first, CMSampleBufferGetDuration(mapped)).seconds, end.seconds, accuracy: 0.000001)
     }
 }
+
+extension CaptureClockTests {
+    func testOffsetDeviceAudioCrossesHostRecordingBoundary() throws {
+        let boundary = CMTime(value: 110, timescale: 1)
+        let offset = CMTime(value: 10, timescale: 1)
+        for seconds in [99.99, 100, 100.01] {
+            let source = try syntheticAudioSample(at: seconds)
+            let mapped = try CaptureClock.retime(source) { CMTimeAdd($0, offset) }
+            XCTAssertLessThan(CMSampleBufferGetPresentationTimeStamp(source), boundary)
+            XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(mapped) >= boundary, seconds >= 100)
+        }
+    }
+}

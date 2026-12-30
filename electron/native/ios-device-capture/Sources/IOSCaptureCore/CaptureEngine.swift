@@ -171,12 +171,12 @@ public final class CaptureEngine: NSObject, @unchecked Sendable, AVCaptureVideoD
             do {
                 guard CMSampleBufferGetNumSamples(sampleBuffer) > 0 else { return }
                 guard output === videoOutput || output === deviceAudioOutput || output === micOutput, let clock = output === micOutput ? micClock : clock else { return }
-                let sample = try VideoFormatPolicy.normalizeRawGeometry(clock.map(sampleBuffer))
+                let hostSample = try VideoFormatPolicy.normalizeRawGeometry(clock.map(sampleBuffer))
                 if output === videoOutput {
                     delivered += 1
                     if phase == "preparing" {
-                        let rawPixelFormat = CMSampleBufferGetImageBuffer(sample).map(CVPixelBufferGetPixelFormatType)
-                        let supportsPassthrough = CMSampleBufferGetFormatDescription(sample).map(VideoFormatPolicy.supportsPassthrough) ?? false
+                        let rawPixelFormat = CMSampleBufferGetImageBuffer(hostSample).map(CVPixelBufferGetPixelFormatType)
+                        let supportsPassthrough = CMSampleBufferGetFormatDescription(hostSample).map(VideoFormatPolicy.supportsPassthrough) ?? false
                         switch try rawVideoNegotiation.observe(rawPixelFormat: rawPixelFormat, supportsPassthrough: supportsPassthrough, availablePixelFormats: videoOutput?.availableVideoPixelFormatTypes ?? []) {
                         case .requestRaw(let pixelFormat):
                             guard let videoOutput else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
@@ -189,34 +189,34 @@ public final class CaptureEngine: NSObject, @unchecked Sendable, AVCaptureVideoD
                             break
                         }
 
-                        let (observed, selectedMode) = try VideoFormatPolicy.inspect(sample)
-                        if selectedMode == "passthrough", !VideoFormatPolicy.isSync(sample) { return }
-                        try MediaInspector.validateFirstSample(sample)
+                        let (observed, selectedMode) = try VideoFormatPolicy.inspect(hostSample)
+                        if selectedMode == "passthrough", !VideoFormatPolicy.isSync(hostSample) { return }
+                        try MediaInspector.validateFirstSample(hostSample)
                         let preflightURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
-                        _ = try VideoWriter(url: preflightURL, format: observed, mode: selectedMode, description: CMSampleBufferGetFormatDescription(sample)!, boundary: .zero, recommended: Self.recommendedVideoSettings(mode: selectedMode, output: videoOutput))
+                        _ = try VideoWriter(url: preflightURL, format: observed, mode: selectedMode, description: CMSampleBufferGetFormatDescription(hostSample)!, boundary: .zero, recommended: Self.recommendedVideoSettings(mode: selectedMode, output: videoOutput))
                         try? FileManager.default.removeItem(at: preflightURL)
-                        format = observed; mode = selectedMode; descriptionHint = CMSampleBufferGetFormatDescription(sample)
+                        format = observed; mode = selectedMode; descriptionHint = CMSampleBufferGetFormatDescription(hostSample)
                         deadline?.cancel(); phase = "ready"
                         event("prepared", ["source": source!, "options": options, "format": try jsonObject(observed), "mode": selectedMode], request: prepareRequest)
                     }
                     if let format, ["ready", "starting", "recording"].contains(phase) {
-                        let (observed, _) = try VideoFormatPolicy.inspect(sample)
+                        let (observed, _) = try VideoFormatPolicy.inspect(hostSample)
                         guard observed.fingerprint == format.fingerprint else { throw CaptureFailure("FORMAT_CHANGED") }
                         preview.submit(sampleBuffer, generation: generation)
                     }
-                    if ["starting", "recording"].contains(phase), let video, try video.append(sample), phase == "starting" {
+                    if ["starting", "recording"].contains(phase), let video, try video.append(hostSample), phase == "starting" {
                         deadline?.cancel(); phase = "recording"; try checkpoint(reason: nil)
                         event("recordingStarted", ["firstHostTime": try jsonObject(NativeTime(video.firstHostTime!)), "acceptedVideoSamples": video.sampleCount], request: startRequest)
                     }
-                } else if ["starting", "recording"].contains(phase), let storage, let armHostTime, CMSampleBufferGetPresentationTimeStamp(sample) >= armHostTime {
+                } else if ["starting", "recording"].contains(phase), let storage, let armHostTime, CMSampleBufferGetPresentationTimeStamp(hostSample) >= armHostTime {
                     if output === deviceAudioOutput {
-                        if deviceAudio == nil { deviceAudio = try AudioWriter(url: storage.file("device-audio.mov", creating: true), firstSample: sample) }
-                        try deviceAudio?.append(sample)
+                        if deviceAudio == nil { deviceAudio = try AudioWriter(url: storage.file("device-audio.mov", creating: true), firstSample: hostSample) }
+                        try deviceAudio?.append(hostSample)
                     } else if output === micOutput {
-                        if microphone == nil { microphone = try AudioWriter(url: storage.file("microphone.mov", creating: true), firstSample: sample) }
-                        try microphone?.append(sample)
+                        if microphone == nil { microphone = try AudioWriter(url: storage.file("microphone.mov", creating: true), firstSample: hostSample) }
+                        try microphone?.append(hostSample)
                     }
-                    if deviceAudio?.sampleCount == CMSampleBufferGetNumSamples(sample) || microphone?.sampleCount == CMSampleBufferGetNumSamples(sample) { try checkpoint(reason: nil) }
+                    if deviceAudio?.sampleCount == CMSampleBufferGetNumSamples(hostSample) || microphone?.sampleCount == CMSampleBufferGetNumSamples(hostSample) { try checkpoint(reason: nil) }
                 }
             } catch { interrupt((error as? CaptureFailure)?.code ?? "WRITER_FAILED") }
         }

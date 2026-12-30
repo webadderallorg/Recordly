@@ -213,7 +213,52 @@ export function validateIOSVideoInspection(
 		throw new Error("VIDEO_DURATION_MISMATCH");
 	return durationMs;
 }
-export async function readIOSNativeTiming(
+export async function inspectIOSAudioTracks(
+	storage: IOSSessionStorage,
+	result: NativeCaptureResult,
+	deps: IOSFinalizeDependencies,
+) {
+	const artifacts = [result.deviceAudio, result.microphone].filter(
+		(a): a is NonNullable<typeof a> => Boolean(a),
+	);
+	const audio: {
+		path: string;
+		offsetMs: number;
+		channels: number;
+		kind?: "device-audio" | "microphone";
+	}[] = [];
+	if (artifacts.length) {
+		const timing = await readIOSNativeTiming(storage, result);
+		const kinds = new Set(timing.streams.map((s) => s.mediaKind));
+		if (kinds.size !== timing.streams.length) throw new Error("INVALID_TIMING");
+		for (const a of artifacts) {
+			const expected = a.mediaKind === "device-audio" ? "device-audio.mov" : "microphone.mov";
+			if (a.relativeName !== expected) throw new Error("INVALID_NATIVE_RESULT");
+			const stream = timing.streams.find((s) => s.mediaKind === a.mediaKind);
+			if (!stream || nativeTimeDifferenceMs(stream.firstHostTime, a.firstHostTime) !== 0)
+				throw new Error("CLOCK_MAPPING_UNAVAILABLE");
+			const p = await resolveIOSArtifact(storage, expected);
+			const inspection = await deps.inspectMedia(p);
+			const f = a.mediaFormat as IOSAudioFormat;
+			if (
+				!inspection.decodable ||
+				!inspection.audio ||
+				inspection.audio.channels !== f.channels ||
+				inspection.audio.sampleRate !== f.sampleRate ||
+				nativeTimeDifferenceMs(inspection.duration, zero) <= 0
+			)
+				throw new Error("INVALID_AUDIO");
+			audio.push({
+				path: p,
+				offsetMs: nativeTimeDifferenceMs(stream.firstHostTime, result.video.firstHostTime),
+				channels: f.channels,
+				kind: a.mediaKind as "device-audio" | "microphone",
+			});
+		}
+	}
+	return audio;
+}
+async function readIOSNativeTiming(
 	storage: IOSSessionStorage,
 	result: NativeCaptureResult,
 ): Promise<NativeTiming> {
@@ -296,44 +341,7 @@ async function finalize(
 		nativeTimeDifferenceMs(result.video.duration, zero),
 	);
 	await deps.checkpoint?.("native-validated");
-	const artifacts = [result.deviceAudio, result.microphone].filter(
-		(a): a is NonNullable<typeof a> => Boolean(a),
-	);
-	const audio: {
-		path: string;
-		offsetMs: number;
-		channels: number;
-		kind?: "device-audio" | "microphone";
-	}[] = [];
-	if (artifacts.length) {
-		const timing = await readIOSNativeTiming(storage, result);
-		const kinds = new Set(timing.streams.map((s) => s.mediaKind));
-		if (kinds.size !== timing.streams.length) throw new Error("INVALID_TIMING");
-		for (const a of artifacts) {
-			const expected = a.mediaKind === "device-audio" ? "device-audio.mov" : "microphone.mov";
-			if (a.relativeName !== expected) throw new Error("INVALID_NATIVE_RESULT");
-			const stream = timing.streams.find((s) => s.mediaKind === a.mediaKind);
-			if (!stream || nativeTimeDifferenceMs(stream.firstHostTime, a.firstHostTime) !== 0)
-				throw new Error("CLOCK_MAPPING_UNAVAILABLE");
-			const p = await resolveIOSArtifact(storage, expected);
-			const inspection = await deps.inspectMedia(p);
-			const f = a.mediaFormat as IOSAudioFormat;
-			if (
-				!inspection.decodable ||
-				!inspection.audio ||
-				inspection.audio.channels !== f.channels ||
-				inspection.audio.sampleRate !== f.sampleRate ||
-				nativeTimeDifferenceMs(inspection.duration, zero) <= 0
-			)
-				throw new Error("INVALID_AUDIO");
-			audio.push({
-				path: p,
-				offsetMs: nativeTimeDifferenceMs(stream.firstHostTime, result.video.firstHostTime),
-				channels: f.channels,
-				kind: a.mediaKind as "device-audio" | "microphone",
-			});
-		}
-	}
+	const audio = await inspectIOSAudioTracks(storage, result, deps);
 	const finalName = audio.length ? "recording.mov" : "source-video.mov";
 	if (journal.state === "committed" && journal.committedFile !== finalName)
 		throw new Error("ALREADY_COMMITTED");

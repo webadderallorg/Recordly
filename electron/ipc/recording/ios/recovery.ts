@@ -11,7 +11,7 @@ import {
 import {
 	finalizeIOSRecording,
 	finalizeRecoveredIOSVideo,
-	readIOSNativeTiming,
+	inspectIOSAudioTracks,
 	validateIOSVideoInspection,
 	type IOSFinalizeDependencies,
 } from "./finalize";
@@ -140,17 +140,8 @@ export class IOSRecoveryRegistry {
 					reasonCode = "TIMING_UNAVAILABLE";
 					try {
 						if (!result) throw new Error("TIMING_UNAVAILABLE");
-						await readIOSNativeTiming(storage, result);
-						const artifacts = [result.deviceAudio, result.microphone].filter((a) =>
-							Boolean(a),
-						);
-						if (artifacts.length) {
-							for (const artifact of artifacts) {
-								const p = await resolveIOSArtifact(storage, artifact!.relativeName);
-								const inspected = await this.deps.inspectMedia(p);
-								if (!inspected.decodable || !inspected.audio)
-									throw new Error("INVALID_AUDIO");
-							}
+						const audio = await inspectIOSAudioTracks(storage, result, this.deps);
+						if (audio.length) {
 							status = "recoverable-av";
 							reasonCode = "INTERRUPTED";
 						}
