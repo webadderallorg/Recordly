@@ -188,15 +188,29 @@ impl CursorHistory {
 #[derive(Clone, Copy, Default)]
 pub struct RecordedCursor {
     visible: Option<bool>,
+    last_visible: Option<(i64, CursorSnapshot)>,
     position: (f64, f64),
 }
 
 impl RecordedCursor {
+    /// Compositors may stop sending cursor events while the pointer is still.
+    /// Follow encoded video time, without inventing samples before a position
+    /// is known, while hidden, or across gaps in video delivery.
+    #[must_use]
+    pub fn stationary_sample(&mut self, pts_ns: i64) -> Option<RawSample> {
+        let (last_pts, cursor) = self.last_visible?;
+        if pts_ns.saturating_sub(last_pts) < 500_000_000 {
+            return None;
+        }
+        self.sample(pts_ns, Some(cursor))
+    }
+
     #[must_use]
     pub fn sample(&mut self, pts_ns: i64, cursor: Option<CursorSnapshot>) -> Option<RawSample> {
         let visible = cursor.is_some();
         let visibility_changed = self.visible != Some(visible);
         self.visible = Some(visible);
+        self.last_visible = cursor.map(|snapshot| (pts_ns, snapshot));
         if let Some(cursor) = cursor {
             self.position = cursor.position;
         } else if !visibility_changed {
@@ -368,6 +382,31 @@ mod tests {
         assert_eq!(samples[1].time_ms, 1000);
         assert_eq!(samples[1].cursor_type.as_deref(), Some("text"));
         assert_eq!(samples[1].mouse_button, Some(1));
+    }
+
+    #[test]
+    fn covers_stationary_visible_cursor_on_the_video_clock() {
+        let mut recorded = RecordedCursor::default();
+        assert!(recorded.stationary_sample(0).is_none());
+        let arrow = CursorSnapshot {
+            position: (0.25, 0.75),
+            cursor_type: "arrow",
+        };
+        let mut raw = vec![recorded.sample(0, Some(arrow)).unwrap()];
+        for tick in 1..100 {
+            raw.extend(recorded.stationary_sample(tick * 100_000_000));
+        }
+        raw.push(recorded.sample(10_000_000_000, None).unwrap());
+        assert!(recorded.stationary_sample(11_000_000_000).is_none());
+        let samples = resolve_samples(&raw, 0, 0, 0);
+        assert_eq!(samples.len(), 21);
+        for (index, sample) in samples.iter().enumerate().take(20).skip(1) {
+            assert_eq!(sample.time_ms, index as u64 * 500);
+            assert_eq!((sample.cx, sample.cy), arrow.position);
+            assert_eq!(sample.cursor_type.as_deref(), Some("arrow"));
+            assert_eq!(sample.cursor_visible, None);
+            assert_eq!(sample.interaction_type, None);
+        }
     }
 
     #[test]

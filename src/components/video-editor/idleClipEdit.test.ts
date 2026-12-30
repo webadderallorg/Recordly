@@ -102,6 +102,18 @@ describe("detectIdleRanges", () => {
 		]);
 	});
 
+	it("recognizes a still portal cursor up to a visibility change only with coverage", () => {
+		const position = { cx: 0.25, cy: 0.75 };
+		const start = { ...position, timeMs: 0, cursorVisible: true };
+		const end = { ...position, timeMs: 10_000, cursorVisible: false };
+		const coverage = Array.from({ length: 19 }, (_, i) => ({
+			...position,
+			timeMs: (i + 1) * 500,
+		}));
+		expect(detectIdleRanges([start, ...coverage, end])).toEqual([{ startMs: 0, endMs: 9500 }]);
+		expect(detectIdleRanges([start, end])).toEqual([]);
+	});
+
 	it("does not treat telemetry gaps or missing tails as idle", () => {
 		const still = () => [0.5, 0.5] as [number, number];
 		const before = track(4000, still);
