@@ -41,7 +41,7 @@ it("queries the exact native handle via a bounded system PowerShell process", as
 		expect.objectContaining({
 			env: expect.objectContaining({ RECORDLY_WINDOW_ID: "9007199254740993" }),
 			windowsHide: true,
-			timeout: 5000,
+			timeout: 15_000,
 		}),
 	);
 });

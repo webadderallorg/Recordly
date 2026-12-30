@@ -45,7 +45,8 @@ export async function confirmWindowsDisplayAffinity(
 			["-NoProfile", "-NonInteractive", "-Command", script],
 			{
 				env: { ...process.env, RECORDLY_WINDOW_ID: id.toString() },
-				timeout: 5000,
+				// Allow a cold PowerShell launch and Add-Type compilation on slower PCs.
+				timeout: 15_000,
 				maxBuffer: 16 * 1024,
 				windowsHide: true,
 			},
