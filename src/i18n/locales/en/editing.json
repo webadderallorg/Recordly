@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Extensions are no longer available",
 	"gradients": "Gradients",
 	"createCustomGradient": "Create custom gradient",
+	"matchFrame": "Match current frame",
+	"frameUnavailable": "Could not read the current frame",
 	"customGradient": "Custom gradient",
 	"gradientPreview": "Gradient preview",
 	"color": "Color",

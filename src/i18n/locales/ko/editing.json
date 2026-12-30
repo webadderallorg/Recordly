@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "확장 프로그램을 더 이상 사용할 수 없습니다",
 	"gradients": "그라데이션",
 	"createCustomGradient": "사용자 지정 그라데이션 만들기",
+	"matchFrame": "현재 프레임에 맞추기",
+	"frameUnavailable": "현재 프레임을 읽지 못했습니다",
 	"customGradient": "사용자 지정 그라데이션",
 	"gradientPreview": "그라데이션 미리보기",
 	"color": "색상",

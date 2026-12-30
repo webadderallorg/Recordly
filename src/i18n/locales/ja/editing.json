@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "拡張機能は利用できなくなりました",
 	"gradients": "グラデーション",
 	"createCustomGradient": "カスタムグラデーションを作成",
+	"matchFrame": "現在のフレームに合わせる",
+	"frameUnavailable": "現在のフレームを読み取れませんでした",
 	"customGradient": "カスタムグラデーション",
 	"gradientPreview": "グラデーションのプレビュー",
 	"color": "色",

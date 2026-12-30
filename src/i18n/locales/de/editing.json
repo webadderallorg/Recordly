@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Erweiterungen sind nicht mehr verfügbar",
 	"gradients": "Farbverläufe",
 	"createCustomGradient": "Eigenen Farbverlauf erstellen",
+	"matchFrame": "Aktuelles Bild abgleichen",
+	"frameUnavailable": "Das aktuelle Bild konnte nicht gelesen werden",
 	"customGradient": "Eigener Farbverlauf",
 	"gradientPreview": "Farbverlaufvorschau",
 	"color": "Farbe",

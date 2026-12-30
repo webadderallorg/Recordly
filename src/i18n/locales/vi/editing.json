@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "Tiện ích mở rộng đã ngừng hoạt động",
 	"gradients": "Màu chuyển sắc",
 	"createCustomGradient": "Tạo màu chuyển sắc tùy chỉnh",
+	"matchFrame": "Khớp với khung hình hiện tại",
+	"frameUnavailable": "Không thể đọc khung hình hiện tại",
 	"customGradient": "Màu chuyển sắc tùy chỉnh",
 	"gradientPreview": "Xem trước màu chuyển sắc",
 	"color": "Màu",

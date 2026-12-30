@@ -16,6 +16,8 @@
 	"extensionsAreNoLongerAvailable": "扩展功能已不可用",
 	"gradients": "渐变",
 	"createCustomGradient": "创建自定义渐变",
+	"matchFrame": "匹配当前帧",
+	"frameUnavailable": "无法读取当前帧",
 	"customGradient": "自定义渐变",
 	"gradientPreview": "渐变预览",
 	"color": "颜色",
