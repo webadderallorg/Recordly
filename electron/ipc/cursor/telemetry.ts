@@ -373,6 +373,10 @@ export function projectScreenPoint(screenPoint?: { x: number; y: number }) {
 		if (!selectedWindowBounds) return null;
 	}
 
+	// A drawing point is cached once projected. Wait for window geometry instead
+	// of baking the display fallback used by live cursor sampling into its path.
+	if (screenPoint && isWindowSource && !selectedWindowBounds) return null;
+
 	// Areas are fixed rectangles, so they normalize like a window that never moves.
 	const windowBounds = isWindowSource ? selectedWindowBounds : getSourceArea(selectedSource);
 	if (windowBounds) {

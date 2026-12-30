@@ -32,11 +32,7 @@ function convertSession(active: OverlaySession, closeAtMs: number) {
 		{
 			displayOrigin: active.origin,
 			displaySize: active.size,
-			normalizePoint: (point) =>
-				projectScreenPoint(point) ?? {
-					cx: (point.x - active.origin.x) / active.size.width,
-					cy: (point.y - active.origin.y) / active.size.height,
-				},
+			normalizePoint: projectScreenPoint,
 			toElapsedMs: getCursorCaptureElapsedMs,
 			closeAtMs,
 		},

@@ -91,6 +91,37 @@ describe("convertOverlayStrokes", () => {
 		expect(result[0].width).toBeCloseTo(6 / 500);
 	});
 
+	it("retries pending geometry without overwriting earlier valid points", () => {
+		const history: ProjectedStroke[] = [];
+		const missing = context({ normalizePoint: () => null });
+		const window = context({
+			normalizePoint: ({ x, y }: { x: number; y: number }) => ({
+				cx: (x - 100) / 500,
+				cy: (y - 50) / 500,
+			}),
+		});
+		const first = { ...raw, points: [[50, 100]], pointTimes: [11000] };
+		expect(convertOverlayStrokes([first], missing, history)).toEqual([]);
+		const [projected] = convertOverlayStrokes([first], window, history);
+		expect(projected.points).toEqual([[0.1, 0.2]]);
+		expect(projected.width).toBeCloseTo(0.012);
+		const next = {
+			...first,
+			points: [...first.points, [1000, 500]],
+			pointTimes: [11000, 11200],
+		};
+		const [pending] = convertOverlayStrokes([next], missing, history);
+		expect(pending.points).toEqual(projected.points);
+		expect(pending.pointTimesMs).toEqual([1000]);
+		const [complete] = convertOverlayStrokes([next], context(), history);
+		expect(complete.points).toEqual([
+			[0.1, 0.2],
+			[0.5, 0.5],
+		]);
+		expect(complete.pointTimesMs).toEqual([1000, 1200]);
+		expect(complete.width).toBeCloseTo(0.012);
+	});
+
 	it("projects only newly appended points after a window moves and resizes", () => {
 		const history: ProjectedStroke[] = [];
 		const capture = (origin: number, width: number) =>

@@ -101,6 +101,17 @@ describe("Windows window cursor coordinates", () => {
 		setActiveCursorSamples([]);
 	});
 
+	it.each(["darwin", "win32"])("waits for %s window bounds before projecting drawings", (os) => {
+		Object.defineProperty(process, "platform", { value: os });
+		setWindowsNativeCaptureActive(false);
+		const point = { x: 150, y: 100 };
+		expect(projectScreenPoint(point)).toBeNull();
+		setSelectedWindowBounds({ x: 100, y: 50, width: 500, height: 500 });
+		expect(projectScreenPoint(point)).toEqual({ cx: 0.1, cy: 0.1 });
+		setSelectedWindowBounds(null);
+		expect(projectScreenPoint(point)).toBeNull();
+	});
+
 	it("uses the encoded frame after the source shrinks", () => {
 		setSelectedWindowBounds({
 			x: 112,

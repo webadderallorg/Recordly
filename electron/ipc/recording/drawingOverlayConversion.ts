@@ -17,7 +17,7 @@ interface ConversionContext {
 	displayOrigin: { x: number; y: number };
 	displaySize: { width: number; height: number };
 	/** Maps a screen point to frame-relative coordinates without clipping. */
-	normalizePoint: (point: { x: number; y: number }) => { cx: number; cy: number };
+	normalizePoint: (point: { x: number; y: number }) => { cx: number; cy: number } | null;
 	/** Maps a wall-clock time to milliseconds since the recording started. */
 	toElapsedMs: (atMs: number) => number;
 	/** Wall-clock time used to close strokes that are still on screen. */
@@ -34,17 +34,16 @@ export interface ProjectedStroke {
 function projectBrush(
 	stroke: Partial<OverlayStroke>,
 	{ displayOrigin, displaySize, normalizePoint }: ConversionContext,
-): ProjectedStroke {
+): ProjectedStroke | null {
 	// Measure spans rather than single pixels to limit DPI rounding error.
 	const dx = Math.max(1, displaySize.width / 2);
 	const dy = Math.max(1, displaySize.height / 2);
 	const origin = normalizePoint(displayOrigin);
-	const xScale =
-		Math.abs(normalizePoint({ x: displayOrigin.x + dx, y: displayOrigin.y }).cx - origin.cx) /
-		dx;
-	const yScale =
-		Math.abs(normalizePoint({ x: displayOrigin.x, y: displayOrigin.y + dy }).cy - origin.cy) /
-		dy;
+	const horizontal = normalizePoint({ x: displayOrigin.x + dx, y: displayOrigin.y });
+	const vertical = normalizePoint({ x: displayOrigin.x, y: displayOrigin.y + dy });
+	if (!origin || !horizontal || !vertical) return null;
+	const xScale = Math.abs(horizontal.cx - origin.cx) / dx;
+	const yScale = Math.abs(vertical.cy - origin.cy) / dy;
 	const width = Number(stroke.width);
 	// Conservatively include the round cap, shadow and arrowhead before rejecting
 	// wholly unrelated marks. The canvas performs exact clipping.
@@ -78,12 +77,18 @@ export function convertOverlayStrokes(
 		// The page only appends strokes and points, even on undo. Index the
 		// original arrays before filtering or resampling so old points stay put
 		// when the captured window moves or resizes between snapshots.
-		history[index] ??= projectBrush(stroke, context);
+		if (!history[index]) {
+			const brush = projectBrush(stroke, context);
+			if (!brush) return [];
+			history[index] = brush;
+		}
 		const { points, width, paddingX, paddingY } = history[index];
 		for (let i = points.length; i < stroke.points.length; i++) {
 			const [x, y] = stroke.points[i];
-			const { cx, cy } = normalizePoint({ x: displayOrigin.x + x, y: displayOrigin.y + y });
-			points.push([cx, cy]);
+			const point = normalizePoint({ x: displayOrigin.x + x, y: displayOrigin.y + y });
+			// Retry the unprojected suffix on the next snapshot after a failed bounds refresh.
+			if (!point) break;
+			points.push([point.cx, point.cy]);
 		}
 		if (
 			points.every(([x]) => x < -paddingX) ||
