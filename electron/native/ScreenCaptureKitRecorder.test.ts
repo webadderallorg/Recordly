@@ -142,7 +142,7 @@ describe("ScreenCaptureKitRecorder window capture", () => {
 		);
 		expect(migration).toContain("self.cropUpdatePending || self.windowCropDisplayId");
 		expect(recorderSource).toMatch(
-			/stream === self.stream, !cropUpdatePending.*CMTimeCompare\(sampleBuffer.presentationTimeStamp, cropAppliedAt\) < 0.*handleSampleBuffer/s,
+			/stream === self.stream.*guard !cropUpdatePending.*CMTimeCompare\(sampleBuffer.presentationTimeStamp, cropAppliedAt\) < 0.*handleSampleBuffer/s,
 		);
 	});
 

@@ -754,7 +754,14 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		if outputType != .screen {
 			deliverAudioSampleBuffer(sampleBuffer, of: outputType, from: stream)
 		} else {
-			guard isRecording, stream === self.stream, !cropUpdatePending else { return }
+			guard isRecording, stream === self.stream else { return }
+			// Recovery needs proof the replacement is delivering frames, even when
+			// minimization prevents a pending crop from being applied. Never write them.
+			if !streamHasVideo, sessionStarted, sampleBuffer.isValid,
+			   isPaused || (trackedWindowId != nil && frameCount > 0), isCompleteVideoFrame(sampleBuffer) {
+				streamHasVideo = true
+			}
+			guard !cropUpdatePending else { return }
 			// A callback queued before the OS acknowledged the new crop can arrive late.
 			if let cropAppliedAt, CMTimeCompare(sampleBuffer.presentationTimeStamp, cropAppliedAt) < 0 { return }
 			handleSampleBuffer(sampleBuffer, of: outputType)
@@ -794,10 +801,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			.compactMap({ $0 }).first(where: { $0.status == .failed }) {
 			interruptCapture(failedWriter.error ?? unfinalizedWriterError(status: failedWriter.status))
 			return
-		}
-		// A healthy replacement can be producing frames that visibility rules hold back.
-		if outputType == .screen, isPaused || (trackedWindowId != nil && frameCount > 0), isCompleteVideoFrame(sampleBuffer) {
-			streamHasVideo = true
 		}
 
 		if outputType == .screen {

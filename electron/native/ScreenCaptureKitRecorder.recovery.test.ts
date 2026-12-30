@@ -15,6 +15,10 @@ it.skipIf(process.platform !== "darwin")(
 				new URL("./ScreenCaptureKitRecorder.swift", import.meta.url),
 				"utf8",
 			);
+			const frameCallback = source.slice(
+				source.indexOf("\tfunc stream(_ stream: SCStream, didOutputSampleBuffer"),
+				source.indexOf("\tprivate func deliverAudioSampleBuffer("),
+			);
 			const methods = source
 				.slice(
 					source.indexOf("\tfunc stream(_ stream: SCStream, didStopWithError"),
@@ -32,6 +36,12 @@ let SCStreamErrorDomain = "SCStreamErrorDomain"
 struct SCStreamError { enum Code: Int { case userStopped = -3817, userDeclined = -3801 } }
 struct SCContentFilter {}
 struct SCStreamConfiguration {}
+struct CMSampleBuffer {
+    var isValid = true
+    var complete = true
+    var presentationTimeStamp = 1
+}
+func CMTimeCompare(_ lhs: Int, _ rhs: Int) -> Int { lhs - rhs }
 enum SCStreamOutputType: Int { case screen, audio, microphone }
 final class SCStream {
     let mode: String
@@ -50,7 +60,7 @@ final class SCStream {
         guard let delegate else { return }
         await withCheckedContinuation { continuation in
             delegate.queue.async {
-                if delegate.isRecording, delegate.stream === self { delegate.streamHasVideo = true }
+                delegate.stream(self, didOutputSampleBuffer: CMSampleBuffer(), of: .screen)
                 continuation.resume()
             }
         }
@@ -72,6 +82,20 @@ final class Harness {
     var recoveryTask: Task<Void, Never>?
     var streamFailure: Error?
     var streamHasVideo = false
+    var isPaused = false
+    var sessionStarted = true
+    var frameCount = 2
+    var trackedWindowId: UInt32?
+    var cropUpdatePending = false
+    var cropAppliedAt: Int?
+    var writtenFrames = 0
+    func isCompleteVideoFrame(_ frame: CMSampleBuffer) -> Bool { frame.complete }
+    func handleSampleBuffer(_ frame: CMSampleBuffer, of type: SCStreamOutputType) {
+        writtenFrames += 1
+        streamHasVideo = true
+    }
+    func deliverAudioSampleBuffer(_ frame: CMSampleBuffer, of type: SCStreamOutputType, from stream: SCStream?) {}
+${frameCallback}
     var modes: [String] = []
     var created: [SCStream] = []
     var failures = 0
@@ -110,6 +134,27 @@ ${methods}
 func check(_ value: Bool, _ message: String) { if !value { fatalError(message) } }
 Task {
     let failure = NSError(domain: "transport", code: 2)
+    // A minimized window can leave a failed crop pending throughout recovery.
+    let held = Harness()
+    held.trackedWindowId = 123
+    held.cropUpdatePending = true
+    let original = await held.begin(["healthy"])
+    held.queue.sync {
+        held.stream(original, didOutputSampleBuffer: CMSampleBuffer(complete: false), of: .screen)
+        check(!held.streamHasVideo, "incomplete frames cannot confirm recovery")
+    }
+    held.stream(original, didStopWithError: failure)
+    await held.waitUntil { count, failures, active, recovering in count == 2 && failures == 0 && active && !recovering }
+    held.queue.sync {
+        check(held.writtenFrames == 0, "pending crop must never reach the writer")
+        held.streamHasVideo = false
+        held.stream(original, didOutputSampleBuffer: CMSampleBuffer(), of: .screen)
+        check(!held.streamHasVideo, "a stale callback cannot confirm recovery")
+        held.cropUpdatePending = false
+        held.stream(held.stream!, didOutputSampleBuffer: CMSampleBuffer(), of: .screen)
+        check(held.writtenFrames == 1, "writing resumes after the crop is safe")
+    }
+    print("held window recovery passed")
     let retry = Harness()
     let initial = await retry.begin(["fail", "fail", "healthy"])
     retry.stream(initial, didStopWithError: failure)
@@ -176,6 +221,7 @@ dispatchMain()
 			const run = spawnSync(executable, [], { encoding: "utf8", timeout: 15_000 });
 			expect(run.status, run.stderr).toBe(0);
 			for (const marker of [
+				"held window recovery passed",
 				"retries and stale callbacks passed",
 				"retry exhaustion passed",
 				"silent replacement retried",
