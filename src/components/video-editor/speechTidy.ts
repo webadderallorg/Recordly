@@ -38,6 +38,25 @@ export const DEAD_AIR_MIN_PAUSE_MS = 1_000;
 export const DEAD_AIR_KEEP_MS = 250;
 /** Whole-word fillers only. "like" is left out because it is usually a real word. */
 export const FILLER_WORDS: readonly string[] = ["um", "uh", "er", "ah"];
+// Drawn-out and non-English hesitations. Some are real words elsewhere, which is why
+// each term found in a transcript still has to be switched on before it is cut.
+const FILLER_PATTERN =
+	/^(?:u+m+|u+h+|u+h+m+|e+r+m+|h+m+|m+h?m+|äh+|äh+m+|eh+|eh+m+|em+|euh+|euh+m+|hum+|mh+m+|えーと|えっと|うーん|음+|어어+|ãh+|humm+|э{2,}|э-э+|м-м+|ı{2,}|ee+|ừm+|ờm+|呃+|嗯+)$/u;
+
+function fillerTerm(text: string) {
+	return text
+		.normalize()
+		.toLowerCase()
+		.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
+}
+
+/** The fillers this transcript actually contains, listed words first. */
+export function fillerTerms(cues: CaptionCue[]): string[] {
+	const spoken = cues.flatMap((cue) =>
+		(chooseVariant(cue, "original")?.words ?? []).map((word) => fillerTerm(word.text)),
+	);
+	return [...new Set([...FILLER_WORDS, ...spoken.filter((term) => FILLER_PATTERN.test(term))])];
+}
 
 /** Silences are the ffmpeg `silencedetect` output. A trailing silence has `endMs: Infinity`. */
 export function planDeadAirCuts(silences: SourceRange[], sourceEndMs: number): SourceRange[] {
@@ -50,13 +69,11 @@ export function planDeadAirCuts(silences: SourceRange[], sourceEndMs: number): S
 
 export function planFillerCuts(
 	cues: CaptionCue[],
-	terms: readonly string[] = FILLER_WORDS,
+	terms: readonly string[] = fillerTerms(cues),
 ): SourceRange[] {
 	return cues.flatMap((cue) =>
 		(chooseVariant(cue, "original")?.words ?? [])
-			.filter((word) =>
-				terms.includes(word.text.toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "")),
-			)
+			.filter((word) => terms.includes(fillerTerm(word.text)))
 			.filter(
 				(word) =>
 					!cue.overlappingSystemSpeech?.some(

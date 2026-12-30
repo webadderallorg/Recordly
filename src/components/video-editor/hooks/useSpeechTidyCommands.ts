@@ -14,7 +14,7 @@ import {
 	applySourceCuts,
 	audioSettingsAfterCuts,
 	captionsAfterCuts,
-	FILLER_WORDS,
+	fillerTerms,
 	planDeadAirCuts,
 	planFillerCuts,
 	type SourceRange,
@@ -146,22 +146,25 @@ export function useSpeechTidyCommands({
 				if (kind === "filler") {
 					// "original" doesn't identify the spoken language. Terms such as German
 					// "er" and Portuguese "um" need explicit opt-in before cutting footage.
-					const choices = FILLER_WORDS.map((term) => ({
-						term,
-						selected: false,
-						ranges: planFillerCuts(autoCaptions, [term]).filter(
-							(word) =>
-								result.intervals?.some(
-									(span) =>
-										span.startMs <= word.startMs && span.endMs >= word.endMs,
-								) &&
-								clipRegions.some(
-									(clip) =>
-										word.startMs < getClipSourceEndMs(clip) &&
-										word.endMs > getClipSourceStartMs(clip),
-								),
-						),
-					})).filter((choice) => choice.ranges.length);
+					const choices = fillerTerms(autoCaptions)
+						.map((term) => ({
+							term,
+							selected: false,
+							ranges: planFillerCuts(autoCaptions, [term]).filter(
+								(word) =>
+									result.intervals?.some(
+										(span) =>
+											span.startMs <= word.startMs &&
+											span.endMs >= word.endMs,
+									) &&
+									clipRegions.some(
+										(clip) =>
+											word.startMs < getClipSourceEndMs(clip) &&
+											word.endMs > getClipSourceStartMs(clip),
+									),
+							),
+						}))
+						.filter((choice) => choice.ranges.length);
 					if (!choices.length) {
 						toast.info(t("editor.tidy.noFiller", "No filler words found."));
 						return;
