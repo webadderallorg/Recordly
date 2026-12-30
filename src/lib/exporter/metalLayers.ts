@@ -1,3 +1,4 @@
+import { shortcutScale } from "@/components/video-editor/annotations/geometry";
 import { isOpaqueHexColor } from "@/components/video-editor/annotations/mask";
 import {
 	activeMasks,
@@ -6,6 +7,7 @@ import {
 	byLayer,
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import {
 	BASE_PREVIEW_WIDTH,
@@ -29,6 +31,7 @@ export async function buildMetalLayers(
 	count: number,
 	check: () => void,
 ) {
+	const viewport = { x: 0, y: 0, width: config.width, height: config.height };
 	const annotations = (config.annotationRegions ?? [])
 		.filter((region) => region.type !== "spotlight" || !region.disabled)
 		.sort(byLayer);
@@ -47,7 +50,7 @@ export async function buildMetalLayers(
 	for (const a of annotations) {
 		check();
 		if (a.type === "blur") continue;
-		const rect = annotationRect(a, mask);
+		const rect = annotationRect(a, a.type === "shortcut" ? viewport : mask);
 		if (rect.width <= 0 || rect.height <= 0) continue;
 		const canvas = await renderAnnotationToCanvas(
 			a,
@@ -146,9 +149,11 @@ export async function buildMetalLayers(
 				crop: config.cropRegion,
 				clips: config.clipRegions,
 			});
-			const rect = annotationRect(a, mask, pose);
+			const shortcut = a.type === "shortcut";
+			const rect = annotationRect(a, shortcut ? viewport : mask, pose);
 			const angle = ((pose?.rotation ?? 0) * Math.PI) / 180;
-			const scale = camera.scale * (pose?.scale ?? 1);
+			const scale =
+				(shortcut ? shortcutScale(camera.scale) : camera.scale) * (pose?.scale ?? 1);
 			if (scale <= 0) continue;
 			const px = rect.width / 2,
 				py = rect.height / 2;
@@ -157,13 +162,13 @@ export async function buildMetalLayers(
 				redactions.length ? 1 : 0,
 				image,
 				pose?.opacity ?? 1,
-				(rect.x + px) * camera.scale + camera.x,
-				(rect.y + py) * camera.scale + camera.y,
+				shortcut ? rect.x + px : (rect.x + px) * camera.scale + camera.x,
+				shortcut ? rect.y + py : (rect.y + py) * camera.scale + camera.y,
 				px,
 				py,
 				Math.cos(angle) / scale,
 				Math.sin(angle) / scale,
-				0,
+				shortcut ? shortcutBlurPx(pose?.opacity ?? 1, rect.height) : 0,
 				0,
 			);
 			draws++;

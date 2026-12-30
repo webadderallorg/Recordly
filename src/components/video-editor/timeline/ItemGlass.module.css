@@ -1,6 +1,7 @@
 .glassGreen,
 .glassRed,
 .glassYellow,
+.glassShortcut,
 .glassAmber,
 .glassBlue,
 .glassCyan,
@@ -68,6 +69,18 @@
 	z-index: 10;
 }
 
+.glassShortcut {
+	--block-fill: #242427;
+	--block-shade: 0 0 0;
+}
+
+.glassShortcut .blockLabel {
+	color: white;
+}
+:global(:root:not(.dark)) .glassShortcut .zoomEndCap {
+	background: white;
+}
+
 .glassYellow {
 	--block-fill: #f5bd35;
 	--block-shade: 146 69 0;
@@ -83,7 +96,7 @@
 	--block-shade: 0 87 44;
 }
 
-:is(.glassBlue, .glassYellow, .glassDarkGreen) {
+:is(.glassBlue, .glassYellow, .glassDarkGreen, .glassShortcut) {
 	position: relative;
 	border-radius: 10px;
 	background-color: var(--block-fill);
@@ -102,11 +115,11 @@
 		inset -1px 0 3px rgb(255 255 255 / 10%);
 }
 
-:is(.glassBlue, .glassYellow, .glassDarkGreen):hover {
+:is(.glassBlue, .glassYellow, .glassDarkGreen, .glassShortcut):hover {
 	background-color: color-mix(in srgb, var(--block-fill) 88%, white);
 }
 
-:is(.glassBlue, .glassYellow, .glassDarkGreen).selected {
+:is(.glassBlue, .glassYellow, .glassDarkGreen, .glassShortcut).selected {
 	border-color: color-mix(in srgb, var(--block-fill) 35%, white);
 	z-index: 10;
 }
@@ -257,6 +270,7 @@
 .glassGreen:hover .zoomEndCap,
 .glassRed:hover .zoomEndCap,
 .glassYellow:hover .zoomEndCap,
+.glassShortcut:hover .zoomEndCap,
 .glassAmber:hover .zoomEndCap,
 .glassBlue:hover .zoomEndCap,
 .glassCyan:hover .zoomEndCap,

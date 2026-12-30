@@ -594,7 +594,7 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 	return clips;
 }
 
-export type AnnotationType = "text" | "image" | "figure" | "blur" | "spotlight";
+export type AnnotationType = "shortcut" | "text" | "image" | "figure" | "blur" | "spotlight";
 /** How a mask hides the source: a soft blur or coarse pixel blocks. */
 export type BlurMode = "blur" | "pixelate";
 export const DEFAULT_SPOTLIGHT_OPACITY = 50;
@@ -655,10 +655,12 @@ export function getDefaultCaptionFontFamily() {
 	return '"SF Pro Text", "SF Pro Display", "Helvetica Neue", sans-serif';
 }
 
+export type ShortcutStyle = "flat" | "raised" | "keyboard";
 export interface AnnotationRegion {
+	shortcutStyle?: ShortcutStyle;
 	maskGroup?: import("./annotations/tracking").MaskGroup;
 	maskTrack?: import("./annotations/tracking").MaskTrack;
-	motion?: import("./annotationMotion").AnnotationMotion;
+	motion?: import("./annotationMotion").TimelineMotion;
 	id: string;
 	startMs: number;
 	endMs: number;

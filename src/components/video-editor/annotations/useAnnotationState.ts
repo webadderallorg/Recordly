@@ -1,6 +1,7 @@
-import { type SetStateAction, useCallback, useReducer } from "react";
-import type { AnnotationRegion } from "../types";
+import { type SetStateAction, useCallback, useMemo, useReducer } from "react";
+import type { AnnotationRegion, ClipRegion } from "../types";
 import { type AnnotationCommand, applyAnnotationCommand } from "./model";
+import { upgradeShortcutDefaults } from "./shortcuts";
 
 type State = { regions: AnnotationRegion[]; selected: string | null };
 type Action =
@@ -29,11 +30,17 @@ export function reduceAnnotations(state: State, action: Action): State {
 	return { regions, selected };
 }
 
-export function useAnnotationState() {
+export function useAnnotationState(clips: ClipRegion[]) {
 	const [state, dispatchAnnotation] = useReducer(reduceAnnotations, {
 		regions: [],
 		selected: null,
 	});
+	// Undo snapshots and already-open projects can predate the shortcut preset.
+	const regions = useMemo(
+		() => upgradeShortcutDefaults(state.regions, clips),
+		[state.regions, clips],
+	);
+	if (regions !== state.regions) dispatchAnnotation({ op: "replace", value: regions });
 	const setAnnotationRegions = useCallback(
 		(value: SetStateAction<AnnotationRegion[]>) => dispatchAnnotation({ op: "replace", value }),
 		[],

@@ -16,6 +16,7 @@ export function destroyFrameRenderer(context: FrameRenderContext): void {
 		if (sprite?.texture) texturesToDestroy.add(sprite.texture);
 	}
 	for (const entry of context.annotations.annotationSprites) {
+		entry.revealBlur?.destroy();
 		texturesToDestroy.add(entry.texture);
 	}
 

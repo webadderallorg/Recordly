@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { getTimeAtClipSeam } from "../../core/clipPresentation";
-import { ZOOM_ROW_ID } from "../../core/constants";
+import { SHORTCUT_ROW_ID, ZOOM_ROW_ID } from "../../core/constants";
 import { isAnnotationTrackRowId, isAudioTrackRowId } from "../../core/rows";
 import { useTimelinePresentation } from "../../core/TimelinePresentation";
 import { getTimelineContentMinHeightPx, getTimelineRowsMinHeightPx } from "../../timelineLayout";
@@ -235,7 +235,8 @@ export default function TimelineCanvas({
 		const annotationRowIds = new Set<string>();
 		const audioRowIds = new Set<string>();
 		for (const item of items) {
-			if (isAnnotationTrackRowId(item.rowId)) annotationRowIds.add(item.rowId);
+			if (item.rowId === SHORTCUT_ROW_ID || isAnnotationTrackRowId(item.rowId))
+				annotationRowIds.add(item.rowId);
 			if (isAudioTrackRowId(item.rowId)) audioRowIds.add(item.rowId);
 		}
 		const sourceAudioRows = showSourceAudioTrack ? sourceAudioTracks.length : 0;

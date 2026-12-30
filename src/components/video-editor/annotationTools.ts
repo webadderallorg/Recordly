@@ -7,4 +7,7 @@ export const annotationTools = {
 	figure: { icon: ArrowRight, label: "annotations.arrow" },
 	spotlight: { icon: SunIcon, label: "annotations.spotlight" },
 	blur: { icon: BoundingBox, label: "annotations.blur" },
-} as const satisfies Record<AnnotationType, { icon: typeof TextT; label: string }>;
+} as const satisfies Record<
+	Exclude<AnnotationType, "shortcut">,
+	{ icon: typeof TextT; label: string }
+>;

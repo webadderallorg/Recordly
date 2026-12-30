@@ -1,5 +1,6 @@
 import { resolveAnnotationMotion } from "../annotationMotion";
 import type { AnnotationRegion, ClipRegion, CropRegion, CursorTelemetryPoint } from "../types";
+import { shortcutExitOpacity } from "./shortcuts";
 import { maskAtTime, maskElapsed } from "./tracking";
 
 export interface SceneTime {
@@ -74,8 +75,10 @@ export function activeMasks(regions: readonly AnnotationRegion[], timeMs: number
 
 export function annotationPose(region: AnnotationRegion, frame: SceneTime) {
 	// Masks stay pinned to source pixels even if old project data includes motion.
-	if (!region.motion || region.type === "blur") return;
-	return resolveAnnotationMotion(
+	if (region.type === "blur") return;
+	const opacity = region.type === "shortcut" ? shortcutExitOpacity(region, frame.timeMs) : 1;
+	if (!region.motion && opacity === 1) return;
+	const pose = resolveAnnotationMotion(
 		region,
 		frame.timeMs,
 		frame.telemetry,
@@ -83,6 +86,8 @@ export function annotationPose(region: AnnotationRegion, frame: SceneTime) {
 		frame.crop,
 		frame.clips,
 	);
+	pose.opacity *= opacity;
+	return pose;
 }
 
 export function evaluateScene(

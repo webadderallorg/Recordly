@@ -752,6 +752,10 @@ async function openProject(projectPath: string, isCurrent: () => boolean, source
 		);
 		project = result.project;
 		recovered = result.recovered;
+		if (recovered && process.env.RECORDLY_SMOKE_EXPORT_PROJECT) {
+			// A background render has no visible recovery toast.
+			console.warn("[render] Using the previous saved version of", normalizedPath);
+		}
 	} catch (error) {
 		return {
 			success: false,
