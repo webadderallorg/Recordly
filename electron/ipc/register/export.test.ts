@@ -51,6 +51,52 @@ afterEach(async () => {
 	);
 });
 
+describe("pending exports after changing temporary folders", () => {
+	it.each([
+		"finalize-exported-video",
+		"discard-exported-temp",
+	])("%s keeps the original file eligible and rejects unowned paths", async (channel) => {
+		const original = await makeTempDir();
+		const next = await makeTempDir();
+		const tempPath = path.join(original, "pending.mp4");
+		const unowned = path.join(original, "other.mp4");
+		const destination = path.join(next, "saved.mp4");
+		const getPath = vi.spyOn(app, "getPath").mockReturnValue(original);
+		await fs.writeFile(tempPath, "video");
+		await fs.writeFile(unowned, "unrelated");
+		registerOwnedExportPath(tempPath);
+		getPath.mockReturnValue(next);
+		vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+			canceled: false,
+			filePath: destination,
+		});
+		vi.mocked(ipcMain.handle).mockClear();
+		registerExportHandlers();
+		const handler = vi.mocked(ipcMain.handle).mock.calls.find(([name]) => name === channel)![1];
+		const event = { sender: {} } as Electron.IpcMainInvokeEvent;
+		const run = (file: string) =>
+			handler(
+				event,
+				channel === "discard-exported-temp"
+					? file
+					: { tempPath: file, fileName: "saved.mp4" },
+			);
+		try {
+			expect(await run(unowned)).toMatchObject({ success: false });
+			expect(
+				await run(original + path.sep + "dir" + path.sep + ".." + path.sep + "pending.mp4"),
+			).toMatchObject({ success: false });
+			expect(await run(tempPath)).toMatchObject({ success: true });
+			expect(await fs.readFile(unowned, "utf8")).toBe("unrelated");
+			await expect(fs.stat(tempPath)).rejects.toMatchObject({ code: "ENOENT" });
+			if (channel === "finalize-exported-video")
+				expect(await fs.readFile(destination, "utf8")).toBe("video");
+		} finally {
+			releaseOwnedExportPath(tempPath);
+		}
+	});
+});
+
 describe("export save dialog names", () => {
 	it("suggests the next available filename without opening a save dialog", async () => {
 		const downloads = await makeTempDir();

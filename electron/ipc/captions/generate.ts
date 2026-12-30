@@ -3,8 +3,9 @@ import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { app } from "electron";
+
 import type { CaptionModelId } from "../../../src/shared/captionModels";
+import { getTempStorageDir } from "../../storageLocations";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { getBundledWhisperExecutableCandidates } from "../paths/binaries";
 import { resolveRecordingSession } from "../project/session";
@@ -335,7 +336,7 @@ async function generateCaptionsForSource(
 	}
 
 	const tempBase = path.join(
-		app.getPath("temp"),
+		await getTempStorageDir(),
 		`recordly-captions-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 	);
 	const wavPath = `${tempBase}.wav`;

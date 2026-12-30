@@ -104,5 +104,7 @@
 	"replacementRecording": "Запись",
 	"relinkRecordingInvalid": "Выберите доступный для чтения видеофайл.",
 	"relinkRecordingTooShort": "Эта запись слишком короткая для сохранённых правок.",
-	"relinkProjectChanged": "Во время поиска записи проект изменился. Повторите попытку."
+	"relinkProjectChanged": "Во время поиска записи проект изменился. Повторите попытку.",
+	"chooseProjectsFolder": "Выберите папку с именем «{{name}}»",
+	"chooseFolder": "Выберите папку"
 }

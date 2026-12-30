@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
 	buildGifOptimizationArgs,
@@ -111,6 +113,19 @@ describe("GIF animation metadata", () => {
 });
 
 describe("bundled FFmpeg GIF compression", () => {
+	it("creates and removes the GIF workspace inside the configured temporary folder", async () => {
+		const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-test-gif-"));
+		const write = vi.spyOn(fs, "writeFile");
+		try {
+			await compressGifBuffer(animation(), { ffmpegPath, tempRoot });
+			const inputPath = String(write.mock.calls[0]?.[0]);
+			expect(path.dirname(path.dirname(inputPath))).toBe(tempRoot);
+			expect(await fs.readdir(tempRoot)).toEqual([]);
+		} finally {
+			write.mockRestore();
+			await fs.rm(tempRoot, { recursive: true, force: true });
+		}
+	});
 	it.each([
 		false,
 		true,

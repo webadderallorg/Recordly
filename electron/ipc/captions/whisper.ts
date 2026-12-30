@@ -1,14 +1,21 @@
 import { createWriteStream, constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type Electron from "electron";
-import {
-	WHISPER_MODEL_DIR,
-	WHISPER_MODEL_DOWNLOAD_URL,
-	WHISPER_SMALL_MODEL_PATH,
-} from "../constants";
+import { getConfiguredCaptionModelsDir, withCaptionModelDownload } from "../../storageLocations";
+import { WHISPER_MODEL_DIR, WHISPER_MODEL_DOWNLOAD_URL } from "../constants";
 import { receiveCaptionDownload } from "./modelDownloadTransport";
+
+/**
+ * Resolved on every call so a folder change applies without a restart. The small
+ * model keeps its own subfolder because Whisper installs are interchangeable.
+ */
+function whisperSmallModelPath() {
+	const root = getConfiguredCaptionModelsDir();
+	return path.join(root ? path.join(root, "whisper") : WHISPER_MODEL_DIR, "ggml-small.bin");
+}
 
 export function sendWhisperModelDownloadProgress(
 	webContents: Electron.WebContents | null | undefined,
@@ -28,12 +35,13 @@ export function sendWhisperModelDownloadProgress(
 }
 
 export async function getWhisperSmallModelStatus() {
+	const modelPath = whisperSmallModelPath();
 	try {
-		await fs.access(WHISPER_SMALL_MODEL_PATH, fsConstants.R_OK);
+		await fs.access(modelPath, fsConstants.R_OK);
 		return {
 			success: true,
 			exists: true,
-			path: WHISPER_SMALL_MODEL_PATH,
+			path: modelPath,
 		};
 	} catch {
 		return {
@@ -78,8 +86,13 @@ export function downloadFileWithProgress(
 export async function downloadWhisperSmallModel(
 	webContents: Electron.WebContents | null | undefined,
 ): Promise<string> {
-	await fs.mkdir(WHISPER_MODEL_DIR, { recursive: true });
-	const tempPath = `${WHISPER_SMALL_MODEL_PATH}.download`;
+	return withCaptionModelDownload(() => installWhisperSmallModel(webContents));
+}
+
+async function installWhisperSmallModel(webContents: Electron.WebContents | null | undefined) {
+	const modelPath = whisperSmallModelPath();
+	await fs.mkdir(path.dirname(modelPath), { recursive: true });
+	const tempPath = `${modelPath}.download`;
 
 	sendWhisperModelDownloadProgress(webContents, {
 		status: "downloading",
@@ -96,13 +109,13 @@ export async function downloadWhisperSmallModel(
 				path: null,
 			});
 		});
-		await fs.rename(tempPath, WHISPER_SMALL_MODEL_PATH);
+		await fs.rename(tempPath, modelPath);
 		sendWhisperModelDownloadProgress(webContents, {
 			status: "downloaded",
 			progress: 100,
-			path: WHISPER_SMALL_MODEL_PATH,
+			path: modelPath,
 		});
-		return WHISPER_SMALL_MODEL_PATH;
+		return modelPath;
 	} catch (error) {
 		await fs.rm(tempPath, { force: true }).catch(() => undefined);
 		sendWhisperModelDownloadProgress(webContents, {
@@ -116,5 +129,5 @@ export async function downloadWhisperSmallModel(
 }
 
 export async function deleteWhisperSmallModel(): Promise<void> {
-	await fs.rm(WHISPER_SMALL_MODEL_PATH, { force: true });
+	await fs.rm(whisperSmallModelPath(), { force: true });
 }

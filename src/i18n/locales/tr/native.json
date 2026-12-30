@@ -104,5 +104,7 @@
 	"replacementRecording": "Kayıt",
 	"relinkRecordingInvalid": "Okunabilir bir video kaydı seçin.",
 	"relinkRecordingTooShort": "Bu kayıt kaydedilen düzenlemeler için çok kısa.",
-	"relinkProjectChanged": "Kayıt aranırken proje değişti. Tekrar deneyin."
+	"relinkProjectChanged": "Kayıt aranırken proje değişti. Tekrar deneyin.",
+	"chooseProjectsFolder": "“{{name}}” adlı bir klasör seçin",
+	"chooseFolder": "Klasör seç"
 }

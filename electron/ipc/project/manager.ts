@@ -11,6 +11,11 @@ import { RECORDINGS_DIR, USER_DATA_PATH } from "../../appPaths";
 import { buildMediaUrl, getMediaServerBaseUrl } from "../../mediaServer";
 import { isSupportedLocalMediaPath } from "../../mediaTypes";
 import {
+	getCacheDir,
+	getConfiguredStorageLocations,
+	getStorageLocation,
+} from "../../storageLocations";
+import {
 	LEGACY_PROJECT_FILE_EXTENSIONS,
 	MAX_RECENT_PROJECTS,
 	PROJECT_FILE_EXTENSION,
@@ -81,16 +86,23 @@ export function isPathInsideDirectory(candidatePath: string, directoryPath: stri
 	const normalizedDirectoryPath = normalizePath(directoryPath);
 	return (
 		normalizedCandidatePath === normalizedDirectoryPath ||
-		normalizedCandidatePath.startsWith(`${normalizedDirectoryPath}${path.sep}`)
+		normalizedCandidatePath.startsWith(
+			normalizedDirectoryPath.endsWith(path.sep)
+				? normalizedDirectoryPath
+				: normalizedDirectoryPath + path.sep,
+		)
 	);
 }
 
 export function isAllowedLocalReadPath(candidatePath: string) {
+	// User-chosen storage folders must stay readable: exports land there, and the
+	// editor reopens them from the media server after a restart.
 	const allowedPrefixes = [
 		RECORDINGS_DIR,
 		USER_DATA_PATH,
 		getAssetRootPath(),
-		app.getPath("temp"),
+		getStorageLocation("temp"),
+		...getConfiguredStorageLocations(),
 	];
 	const normalizedCandidatePath = normalizePath(candidatePath);
 
@@ -255,16 +267,14 @@ export async function getProjectThumbnailPath(projectPath: string) {
 	return projectThumbnailStoragePath(await getProjectStorageKey(projectPath));
 }
 
-const thumbnailDirectory = path.join(USER_DATA_PATH, "project-thumbnails");
-
 export function pruneOrphanProjectThumbnails() {
-	return pruneThumbnailCache(thumbnailDirectory);
+	return pruneThumbnailCache(getCacheDir("project-thumbnails"));
 }
 
 function projectThumbnailStoragePath(key: string, webp = false) {
 	const digest = createHash("sha256").update(key).digest("hex");
 	return path.join(
-		thumbnailDirectory,
+		getCacheDir("project-thumbnails"),
 		webp ? `${digest}.${PROJECT_THUMBNAIL_RENDER_VERSION}.webp` : `${digest}.png`,
 	);
 }
@@ -283,7 +293,7 @@ async function publishComposedThumbnail(projectPath: string, contents: Buffer, s
 				})
 			: undefined);
 	const target = projectThumbnailStoragePath(await getProjectStorageKey(projectPath), webp);
-	await fs.mkdir(thumbnailDirectory, { recursive: true, mode: 0o700 });
+	await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
 	const temporary = `${target}.${randomUUID()}.tmp`;
 	try {
 		await fs.writeFile(temporary, contents, { flag: "wx" });

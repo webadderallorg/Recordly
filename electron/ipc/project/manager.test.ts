@@ -43,6 +43,15 @@ describe("local media path policy", () => {
 		}));
 	});
 
+	it("accepts descendants of a filesystem root but not sibling directories", async () => {
+		const { isPathInsideDirectory } = await import("./manager");
+		expect(isPathInsideDirectory(tempRoot, path.parse(tempRoot).root)).toBe(true);
+		expect(isPathInsideDirectory(userDataPath + "2", userDataPath)).toBe(false);
+		expect(isPathInsideDirectory(path.join(userDataPath, "..", "outside"), userDataPath)).toBe(
+			false,
+		);
+	});
+
 	it.each([
 		".",
 		"instance-sessions/slot-2",

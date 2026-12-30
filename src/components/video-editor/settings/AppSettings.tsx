@@ -20,6 +20,7 @@ import { ShortcutsSettingsSection } from "./ShortcutsSettingsSection";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 import { pickSettingsProps } from "./settingsPanelDefaults";
 import type { useAppSettings } from "./useAppSettings";
+import { StorageLocationsSettings } from "./StorageLocationsSettings";
 import { useSettingsTranslations } from "./useSettingsTranslations";
 
 const APP_LANGUAGE_LABELS: Record<AppLocale, string> = {
@@ -86,6 +87,7 @@ export function AppSettings(props: Props) {
 				advanced
 					? [
 							"general",
+							"storage",
 							"shortcuts",
 							"account",
 							"permissions",
@@ -93,7 +95,7 @@ export function AppSettings(props: Props) {
 							...(showUpdateChannel ? ["updates" as const] : []),
 							...(showDevMotionControls ? ["developer" as const] : []),
 						]
-					: ["general", "shortcuts", "account", "permissions", "motion"]
+					: ["general", "storage", "shortcuts", "account", "permissions", "motion"]
 			}
 		>
 			<SettingsCategory category="account">
@@ -267,6 +269,18 @@ export function AppSettings(props: Props) {
 						onApply={applyMotionPreset}
 						tSettings={tSettings}
 					/>
+				</section>
+			</SettingsCategory>
+			<SettingsCategory category="storage">
+				<section className="flex flex-col gap-4">
+					<SectionLabel>{tSettings("storage.title", "Storage locations")}</SectionLabel>
+					<p className="text-xs leading-relaxed text-muted">
+						{tSettings(
+							"storage.description",
+							"Choose where Recordly saves each kind of file. New files use the folder you pick; existing files stay where they are.",
+						)}
+					</p>
+					<StorageLocationsSettings />
 				</section>
 			</SettingsCategory>
 			<SettingsCategory category="shortcuts">

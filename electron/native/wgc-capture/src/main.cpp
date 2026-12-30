@@ -16,6 +16,7 @@
 #include <deque>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <utility>
 
@@ -255,7 +256,7 @@ static void writeCompanionAudioTimingMetadata(
         startDelayMs = 0;
     }
 
-    std::ofstream metadataFile(audioPath + ".json", std::ios::trunc);
+    std::ofstream metadataFile(std::filesystem::path(utf8ToWide(audioPath + ".json")), std::ios::trunc);
     if (!metadataFile) {
         std::cerr << "WARNING: Failed to write audio timing metadata for " << audioPath << std::endl;
         return;

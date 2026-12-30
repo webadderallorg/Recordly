@@ -667,5 +667,29 @@
 	},
 	"annotation": {
 		"delete": "Açıklamayı Sil"
+	},
+	"storage": {
+		"title": "Depolama konumları",
+		"description": "Recordly’nin her dosya türünü nereye kaydedeceğini seçin. Mevcut dosyalar yerinde kalır.",
+		"recordings": "Kayıtlar",
+		"recordingsDescription": "Ekran kayıtları, sistem sesi, mikrofon parçaları ve imleç verileri.",
+		"projects": "Projeler ve taslaklar",
+		"projectsDescription": "Kayıtlar klasöründeki projeler, önizlemeler ve otomatik kayıtlar.",
+		"projectsLocationWarning": "Bu klasörü değiştirdiğinizde veya sıfırladığınızda kayıt klasörü de değişir. Eski klasördeki kayıtlar diskte kalır ancak artık kitaplıkta görünmez.",
+		"exports": "Dışa aktarılan videolar",
+		"exportsDescription": "MP4 veya GIF olarak dışa aktarırken açılan kayıt klasörü.",
+		"temp": "Geçici dosyalar",
+		"tempDescription": "Kayıt ve dışa aktarma sırasında kullanılan dosyalar. Sistem diskinde yer azsa daha büyük bir disk seçin.",
+		"captionModels": "Altyazı modelleri",
+		"captionModelsDescription": "Otomatik altyazılar için indirilen konuşma tanıma modelleri.",
+		"cache": "Önbellek",
+		"cacheDescription": "Küçük resimler ve önizlemeler burada saklanır. Bu klasörde kayıtlar ve projeler de olabilir. Klasörü boşaltmayın.",
+		"change": "Değiştir…",
+		"open": "Aç",
+		"reset": "Sıfırla",
+		"resetAll": "Tüm varsayılan konumları geri yükle",
+		"usingDefault": "Varsayılan konum kullanılıyor.",
+		"loading": "Klasör konumu yükleniyor…",
+		"loadFailed": "Depolama konumları okunamadı."
 	}
 }

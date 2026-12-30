@@ -18,6 +18,8 @@
 	"saveFailedTitle": "Project could not be saved",
 	"saveFailedMessage": "Saving failed or did not respond. Discard unsaved changes and close?",
 	"welcome": "Welcome to Recordly",
+	"chooseProjectsFolder": "Choose a folder named “{{name}}”",
+	"chooseFolder": "Choose folder",
 	"chooseRecordings": "Choose recordings folder",
 	"saveRecordlyProject": "Save Recordly Project",
 	"recordlyProject": "Recordly Project",

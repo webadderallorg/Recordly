@@ -180,6 +180,8 @@ export function buildGifOptimizationArgs(
 
 export interface GifCompressionOptions {
 	ffmpegPath: string;
+	/** The standalone FFmpeg smoke test runs outside Electron and uses the OS default. */
+	tempRoot?: string;
 	signal?: AbortSignal;
 	/** Bounded to the production deadline; useful for deterministic cancellation tests. */
 	timeoutMs?: number;
@@ -211,7 +213,9 @@ export async function compressGifBuffer(
 	let best = input;
 	try {
 		checkAborted();
-		tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-gif-"));
+		tempDirectory = await fs.mkdtemp(
+			path.join(options.tempRoot ?? os.tmpdir(), "recordly-gif-"),
+		);
 		checkAborted();
 		const inputPath = path.join(tempDirectory, "input.gif");
 		const outputPath = path.join(tempDirectory, "optimized.gif");

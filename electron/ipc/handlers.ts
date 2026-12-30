@@ -20,6 +20,7 @@ import { registerProjectHandlers } from "./register/project";
 import { registerRecordingHandlers } from "./register/recording";
 import { registerSettingsHandlers } from "./register/settings";
 import { registerSourceHandlers } from "./register/sources";
+import { registerStorageLocationHandlers } from "./register/storageLocations";
 import { registerVisionMaskHandlers } from "./register/visionMasks";
 import {
 	selectedSource,
@@ -99,4 +100,5 @@ export function registerIpcHandlers(
 	registerPreviewProxyHandlers();
 	registerProjectHandlers(cancelPendingEditorHide);
 	registerSettingsHandlers();
+	registerStorageLocationHandlers();
 }

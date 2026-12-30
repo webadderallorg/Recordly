@@ -223,8 +223,8 @@ bool WasapiCapture::initializeCommon() {
 bool WasapiCapture::start() {
     if (capturing_) return true;
 
-    outputFile_ = CreateFileA(
-        outputPath_.c_str(), GENERIC_WRITE, 0, nullptr,
+    outputFile_ = CreateFileW(
+        utf8ToWide(outputPath_).c_str(), GENERIC_WRITE, 0, nullptr,
         CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
     if (outputFile_ == INVALID_HANDLE_VALUE) {

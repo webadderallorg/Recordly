@@ -1,4 +1,8 @@
 /// <reference types="vite-plugin-electron/electron-env" />
+type StorageFolderId = import("../src/types/storageFolders").StorageFolderId;
+type StorageFolderMutationResponse =
+	import("../src/types/storageFolders").StorageFolderMutationResponse;
+type StorageFoldersResponse = import("../src/types/storageFolders").StorageFoldersResponse;
 
 declare namespace NodeJS {
 	interface ProcessEnv {
@@ -1409,6 +1413,11 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		getStorageFolders: () => Promise<StorageFoldersResponse>;
+		chooseStorageFolder: (id: StorageFolderId) => Promise<StorageFolderMutationResponse>;
+		openStorageFolder: (id: StorageFolderId) => Promise<StorageFoldersResponse>;
+		resetStorageFolder: (id: StorageFolderId) => Promise<StorageFoldersResponse>;
+		resetAllStorageFolders: () => Promise<StorageFoldersResponse>;
 		getShortcuts: () => Promise<Record<string, unknown> | null>;
 		saveShortcuts: (shortcuts: unknown) => Promise<{ success: boolean; error?: string }>;
 		getEditorStartupView: () => "home" | "editor";

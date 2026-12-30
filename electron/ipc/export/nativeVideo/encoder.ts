@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { app } from "electron";
+import { getTempStorageDir } from "../../../storageLocations";
 import {
 	buildNativeVideoExportArgs,
 	getNativeVideoInputByteSize,
@@ -30,7 +30,7 @@ export async function probeNativeVideoEncoder(
 	{ width, height, encodingMode }: EncoderProbeOptions,
 ) {
 	const outputPath = path.join(
-		app.getPath("temp"),
+		await getTempStorageDir(),
 		`recordly-export-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`,
 	);
 	const args = buildNativeVideoExportArgs(

@@ -667,5 +667,29 @@
 	},
 	"annotation": {
 		"delete": "Xóa chú thích"
+	},
+	"storage": {
+		"title": "Vị trí lưu trữ",
+		"description": "Chọn nơi Recordly lưu từng loại tệp. Các tệp hiện có vẫn ở vị trí cũ.",
+		"recordings": "Bản ghi",
+		"recordingsDescription": "Bản ghi màn hình cùng âm thanh hệ thống, các bản âm thanh micrô và dữ liệu con trỏ.",
+		"projects": "Dự án và bản nháp",
+		"projectsDescription": "Dự án đã lưu, bản xem trước và bản lưu tự động nằm trong thư mục bản ghi.",
+		"projectsLocationWarning": "Khi bạn thay đổi hoặc đặt lại thư mục này, thư mục bản ghi cũng thay đổi. Các bản ghi trong thư mục cũ vẫn còn trên ổ đĩa nhưng không còn xuất hiện trong thư viện.",
+		"exports": "Video đã xuất",
+		"exportsDescription": "Thư mục mở ra trong hộp thoại lưu khi xuất MP4 hoặc GIF.",
+		"temp": "Tệp tạm thời",
+		"tempDescription": "Dữ liệu tạm khi ghi và xuất. Nếu ổ hệ thống sắp đầy, hãy chọn ổ có nhiều dung lượng hơn.",
+		"captionModels": "Mô hình phụ đề",
+		"captionModelsDescription": "Các mô hình nhận dạng giọng nói đã tải xuống để tạo phụ đề tự động.",
+		"cache": "Bộ nhớ đệm",
+		"cacheDescription": "Lưu ảnh thu nhỏ và bản xem trước. Thư mục này cũng có thể chứa bản ghi và dự án. Đừng xóa toàn bộ nội dung thư mục.",
+		"change": "Thay đổi…",
+		"open": "Mở",
+		"reset": "Đặt lại",
+		"resetAll": "Khôi phục tất cả vị trí mặc định",
+		"usingDefault": "Đang dùng vị trí mặc định.",
+		"loading": "Đang tải vị trí thư mục…",
+		"loadFailed": "Không thể đọc các vị trí lưu trữ."
 	}
 }

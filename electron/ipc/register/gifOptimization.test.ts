@@ -7,6 +7,7 @@ vi.mock("../export/gifOptimization", () => ({
 	compressGifBuffer: mocks.compress,
 	MAX_GIF_OPTIMIZATION_BYTES: 512 * 1024 * 1024,
 }));
+vi.mock("../../storageLocations", () => ({ getTempStorageDir: async () => "/configured/scratch" }));
 vi.mock("../ffmpeg/binary", () => ({ getFfmpegBinaryPath: mocks.binary }));
 
 import { registerGifOptimizationHandlers } from "./gifOptimization";
@@ -35,6 +36,7 @@ it("returns encoded bytes using the bundled binary and a cancellation signal", a
 	});
 	expect(mocks.compress).toHaveBeenCalledWith(expect.any(Uint8Array), {
 		ffmpegPath: "/bundled/ffmpeg",
+		tempRoot: "/configured/scratch",
 		signal: expect.any(AbortSignal),
 	});
 	expect(sender.listenerCount("destroyed")).toBe(0);
@@ -66,6 +68,7 @@ it("allows only one active compression per owner and releases the reservation", 
 	);
 	const pending = optimize({ sender }, "first", gif());
 	expect(await optimize({ sender }, "second", gif())).toMatchObject({ success: false });
+	await vi.waitFor(() => expect(mocks.compress).toHaveBeenCalledOnce());
 	finish(new Uint8Array());
 	await pending;
 	expect(await optimize({ sender }, "third", gif())).toMatchObject({ success: true });
@@ -81,6 +84,7 @@ it("bounds concurrent owners", async () => {
 	const first = optimize({ sender }, "first", gif());
 	const second = optimize({ sender: owner(2) }, "second", gif());
 	expect(await optimize({ sender: owner(3) }, "third", gif())).toMatchObject({ success: false });
+	await vi.waitFor(() => expect(finishes).toHaveLength(2));
 	for (const finish of finishes) finish();
 	await Promise.all([first, second]);
 });
