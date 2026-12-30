@@ -90,8 +90,9 @@ async function resetResponse(warnings: string[]) {
 async function applyFolderSelection(id: StorageFolderId, directory: string) {
 	const resolved = path.resolve(directory);
 	if (id === "projects") {
-		// The library always reads `<recordingsDir>/Projects`, so adopt the parent
-		// folder the user actually picked and let the managed name stay in place.
+		// Never silently redirect the selection to a sibling folder.
+		if (path.basename(resolved) !== PROJECTS_DIRECTORY_NAME)
+			throw new Error(nativeT("chooseProjectsFolder", { name: PROJECTS_DIRECTORY_NAME }));
 		await applyRecordingRoot(path.dirname(resolved));
 		return;
 	}
@@ -125,7 +126,10 @@ export function registerStorageLocationHandlers() {
 		try {
 			const folders = await listStorageFolders();
 			const options: Electron.OpenDialogOptions = {
-				title: nativeT("chooseFolder"),
+				title:
+					id === "projects"
+						? nativeT("chooseProjectsFolder", { name: PROJECTS_DIRECTORY_NAME })
+						: nativeT("chooseFolder"),
 				defaultPath: folders[id].path,
 				properties: ["openDirectory", "createDirectory", "promptToCreate"],
 			};
@@ -134,7 +138,7 @@ export function registerStorageLocationHandlers() {
 				? await dialog.showOpenDialog(window, options)
 				: await dialog.showOpenDialog(options);
 			if (result.canceled || !result.filePaths.length)
-				return { success: false, canceled: true, path: folders[id].path };
+				return { success: true, canceled: true, folders };
 
 			const selected = path.resolve(result.filePaths[0]);
 			await applyFolderSelection(id, selected);
@@ -154,7 +158,7 @@ export function registerStorageLocationHandlers() {
 			const folders = await listStorageFolders();
 			await fs.mkdir(folders[id].path, { recursive: true });
 			const message = await shell.openPath(folders[id].path);
-			return message ? { success: false, error: message } : { success: true };
+			return message ? { success: false, error: message } : { success: true, folders };
 		} catch (error) {
 			return { success: false, error: String(error) };
 		}

@@ -7,8 +7,8 @@ import type { Readable, Writable } from "node:stream";
 import { getSystemErrorMap } from "node:util";
 import type { SaveDialogOptions } from "electron";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
-import { getExportsDir, getTempStorageDir } from "../../storageLocations";
 import { nativeT } from "../../nativeI18n";
+import { getExportsDir, getTempStorageDir } from "../../storageLocations";
 import {
 	getAvailableExportPath,
 	getSelectedExportPath,
@@ -391,14 +391,11 @@ async function sanitizeNativeStaticLayoutExportOptions(
 	return sanitized;
 }
 
-function isTempPathSafe(tempPath: string): boolean {
-	const tempRoot = path.resolve(getTempStorageDir());
-	const candidate = path.resolve(tempPath);
-	if (candidate === tempRoot) {
-		return false;
-	}
-	const withSep = tempRoot.endsWith(path.sep) ? tempRoot : tempRoot + path.sep;
-	return candidate.startsWith(withSep);
+// The ownership registry pins the full path created by the export pipeline.
+// A settings change can move the temp root while a render or save is pending.
+// Require the exact absolute path so resolution cannot hide traversal segments.
+function isCanonicalExportPath(file: string) {
+	return path.isAbsolute(file) && file === path.resolve(file);
 }
 
 function getExportSaveDialogDefaultPath(fileName: string, sidecarExtensions: readonly string[]) {
@@ -1222,7 +1219,9 @@ export function registerExportHandlers() {
 				return { success: false, error: "Invalid finalize-exported-video payload" };
 			}
 
-			const finishSave = isTempPathSafe(tempPath) ? reserveExportForSave(tempPath) : null;
+			const finishSave = isCanonicalExportPath(tempPath)
+				? reserveExportForSave(tempPath)
+				: null;
 			if (!finishSave) {
 				operation.finish("blocked");
 				return {
@@ -1365,7 +1364,7 @@ export function registerExportHandlers() {
 		if (typeof tempPath !== "string" || tempPath.length === 0) {
 			return { success: false, error: "Invalid temp path" };
 		}
-		if (!isTempPathSafe(tempPath) || !isOwnedExportPath(tempPath)) {
+		if (!isCanonicalExportPath(tempPath) || !isOwnedExportPath(tempPath)) {
 			return {
 				success: false,
 				error: "Temp path is not an app-managed export temp",

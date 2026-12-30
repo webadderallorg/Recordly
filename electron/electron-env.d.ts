@@ -1414,10 +1414,7 @@ interface Window {
 		}>;
 		getStorageFolders: () => Promise<StorageFoldersResponse>;
 		chooseStorageFolder: (id: StorageFolderId) => Promise<StorageFolderMutationResponse>;
-		openStorageFolder: (id: StorageFolderId) => Promise<{
-			success: boolean;
-			error?: string;
-		}>;
+		openStorageFolder: (id: StorageFolderId) => Promise<StorageFoldersResponse>;
 		resetStorageFolder: (id: StorageFolderId) => Promise<StorageFoldersResponse>;
 		resetAllStorageFolders: () => Promise<StorageFoldersResponse>;
 		getShortcuts: () => Promise<Record<string, unknown> | null>;
