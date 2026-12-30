@@ -14,6 +14,15 @@ public enum PreviewFraming {
         data.append(jpeg); return data
     }
 }
+/// Accessed under PreviewEncoder.lock. A sync frame can only repair earlier drops.
+struct PreviewContinuity {
+    private var lossGeneration: UInt64 = 1
+    private var syncedGeneration: UInt64 = 0
+    var pendingLoss: UInt64? { lossGeneration == syncedGeneration ? nil : lossGeneration }
+    mutating func markLoss() { lossGeneration &+= 1 }
+    mutating func resync(through generation: UInt64) { syncedGeneration = generation }
+}
+
 /// One queued conversion and one partial pipe record. Every descriptor write is nonblocking.
 public final class PreviewEncoder {
     private let queue = DispatchQueue(label: "recordly.ios.preview", qos: .utility)
@@ -22,7 +31,7 @@ public final class PreviewEncoder {
     private var occupied = false
     private var lastSubmission = 0.0
     private var lastEncoding = 0.0
-    private var lostCompressedContinuity = true
+    private var continuity = PreviewContinuity()
     private var sequence: UInt32 = 0
     private var packet: Data?
     private var offset = 0
@@ -31,15 +40,16 @@ public final class PreviewEncoder {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var decoder: VTDecompressionSession?
     public init(fd: Int32 = 3) { self.fd = fd; if fcntl(fd, F_GETFD) >= 0 { _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) } else { closed = true } }
-    public func setEnabled(_ value: Bool) { lock.lock(); enabled = value; if !value { lostCompressedContinuity = true }; lock.unlock() }
+    public func setEnabled(_ value: Bool) { lock.lock(); enabled = value; if !value { continuity.markLoss() }; lock.unlock() }
     public func submit(_ sample: CMSampleBuffer, generation: UInt32) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let compressed = CMSampleBufferGetImageBuffer(sample) == nil
         guard enabled, !occupied, compressed || now - lastSubmission >= 0.2 else {
-            if compressed { lostCompressedContinuity = true }
+            if compressed { continuity.markLoss() }
             lock.unlock(); return
         }
+        let pendingLoss = continuity.pendingLoss
         occupied = true; lastSubmission = now; lock.unlock()
         queue.async { [self] in
             defer { lock.lock(); occupied = false; lock.unlock() }
@@ -49,11 +59,10 @@ public final class PreviewEncoder {
                 let aperture = CMSampleBufferGetFormatDescription(sample).map { CMVideoFormatDescriptionGetCleanAperture($0, originIsAtTopLeft: false) }
                 if let pixels = CMSampleBufferGetImageBuffer(sample) { encode(pixels, generation: generation, aperture: aperture); return }
                 guard let description = CMSampleBufferGetFormatDescription(sample) else { return }
-                lock.lock(); let discontinuity = lostCompressedContinuity; lock.unlock()
-                if discontinuity {
+                if let pendingLoss {
                     guard VideoFormatPolicy.isSync(sample) else { return }
                     if let decoder { VTDecompressionSessionInvalidate(decoder) }; decoder = nil
-                    lock.lock(); lostCompressedContinuity = false; lock.unlock()
+                    lock.lock(); continuity.resync(through: pendingLoss); lock.unlock()
                 }
                 if decoder == nil || !VTDecompressionSessionCanAcceptFormatDescription(decoder!, formatDescription: description) {
                     if let decoder { VTDecompressionSessionInvalidate(decoder) }; decoder = nil

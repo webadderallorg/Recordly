@@ -76,10 +76,11 @@ export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 					return next;
 				},
 			),
-		startPrepared: (expectedSessionId = snapshot.sessionId) =>
+		startPrepared: (expectedSessionId = snapshot.sessionId, isCancelled?: () => boolean) =>
 			once("start", async () => {
 				const next = await requireAPI().getSnapshot();
 				accept(next);
+				if (isCancelled?.()) return;
 				if (next.sessionId !== expectedSessionId) throw new Error("INVALID_REQUEST");
 				if (next.phase !== "ready" || !next.format || !next.mode || !next.sessionId)
 					throw new Error("NO_VIDEO_SAMPLES");

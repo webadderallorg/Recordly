@@ -126,3 +126,20 @@ it("never inspects or registers an excluded active recording", async () => {
 	await expect(registry.resolveDirectory(id)).rejects.toThrow("INVALID_RECOVERY_REQUEST");
 	await expect(registry.discard(id)).rejects.toThrow("INVALID_RECOVERY_REQUEST");
 });
+it("reserves a session for discard before checking its directory and releases it on failure", async () => {
+	const { root, storage } = await fixture();
+	const registry = new IOSRecoveryRegistry({ inspectMedia }, true);
+	await registry.scan(root);
+	vi.spyOn(registry, "resolveDirectory").mockRejectedValueOnce(new Error("Unavailable"));
+	const discard = registry.discard(id);
+	await Promise.all([
+		expect(registry.recover({ sessionId: id, mode: "video-only" })).rejects.toThrow(
+			"RECOVERY_BUSY",
+		),
+		expect(registry.discard(id)).rejects.toThrow("RECOVERY_BUSY"),
+		expect(discard).rejects.toThrow("Unavailable"),
+	]);
+	const recovery = registry.recover({ sessionId: id, mode: "video-only" });
+	await expect(registry.discard(id)).rejects.toThrow("RECOVERY_BUSY");
+	expect((await recovery).videoPath).toBe(path.join(storage.directory, "source-video.mov"));
+});

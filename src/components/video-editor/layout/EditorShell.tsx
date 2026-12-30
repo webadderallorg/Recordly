@@ -403,7 +403,6 @@ export function EditorShell(props: Props) {
 				onSignIn={() => requestSignIn(auth.user ? "reauthenticate" : "account", "pricing")}
 			/>
 			<DashboardSettingsContext.Provider value={dashboardSettingsContent}>
-				<IOSRecordingNotice metadata={project.captureMetadata} />
 				<AppSettingsDialog
 					open={appSettingsOpen}
 					onOpenChange={setAppSettingsOpen}
@@ -552,6 +551,7 @@ export function EditorShell(props: Props) {
 						revealExportedFile={dialogActions.revealExportedFile}
 					/>
 					<EditorAnnouncementBanner />
+					<IOSRecordingNotice metadata={project.captureMetadata} />
 					<div
 						className="relative flex min-h-0 flex-1 flex-col"
 						onPointerDownCapture={(event) => {

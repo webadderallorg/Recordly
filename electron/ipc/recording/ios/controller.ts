@@ -81,6 +81,7 @@ export class IOSCaptureController {
 	private helperEpoch = 0;
 	private preparationRevision = 0;
 	private closingHelper?: Promise<void>;
+	private releasing = false;
 	private cleanupHelper: Array<() => void> = [];
 	private lastEvent = -1;
 	private lease?: RecordingLease;
@@ -166,6 +167,7 @@ export class IOSCaptureController {
 		}, 10_000);
 	}
 	private fail(error: Error) {
+		this.finalizationAbort = undefined;
 		this.preparationRevision++;
 		this.clearTimer();
 		this.prepareWait?.reject(error);
@@ -292,6 +294,7 @@ export class IOSCaptureController {
 	}): Promise<IOSCaptureSnapshot> {
 		this.assertEnabled();
 		if (
+			this.releasing ||
 			this.closingHelper ||
 			["preparing", "starting", "recording", "stopping", "finalising"].includes(
 				this.state.phase,
@@ -319,6 +322,7 @@ export class IOSCaptureController {
 		this.stopReason = "user-stop";
 		this.discardRequested = false;
 		this.finalization = undefined;
+		this.finalizationAbort = undefined;
 		this.committed = undefined;
 		this.terminal = deferred();
 		this.prepareWait = deferred();
@@ -396,6 +400,7 @@ export class IOSCaptureController {
 	}
 	start(sessionId: string): Promise<IOSCaptureSnapshot> {
 		this.assertSession(sessionId);
+		if (this.releasing) return Promise.reject(new Error("RECORDING_BUSY"));
 		if (this.state.phase !== "ready" || !this.helper || !this.storage)
 			return Promise.reject(new Error("INVALID_REQUEST"));
 		this.startWait = deferred();
@@ -460,8 +465,14 @@ export class IOSCaptureController {
 	}
 	async release(sessionId: string): Promise<void> {
 		this.assertSession(sessionId);
-		if (["starting", "recording", "stopping", "finalising"].includes(this.state.phase))
+		if (
+			this.releasing ||
+			["starting", "recording", "stopping", "finalising"].includes(this.state.phase)
+		)
 			throw new Error("RECORDING_BUSY");
+		this.releasing = true;
+		this.startWait?.reject(new Error("INVALID_REQUEST"));
+		this.startWait = undefined;
 		this.preparationRevision++;
 		this.prepareWait?.reject(new Error("INVALID_REQUEST"));
 		this.prepareWait = undefined;
@@ -469,18 +480,22 @@ export class IOSCaptureController {
 		try {
 			if (this.helper) await this.helper.request({ command: "release", sessionId });
 		} finally {
-			await this.closeHelper();
-			this.releaseLease();
-			this.update({
-				phase: "idle",
-				sessionId: null,
-				source: null,
-				options: null,
-				format: null,
-				mode: null,
-				devices: [],
-				microphones: [],
-			});
+			try {
+				await this.closeHelper();
+			} finally {
+				this.releasing = false;
+				this.releaseLease();
+				this.update({
+					phase: "idle",
+					sessionId: null,
+					source: null,
+					options: null,
+					format: null,
+					mode: null,
+					devices: [],
+					microphones: [],
+				});
+			}
 		}
 	}
 	private journalCurrent(patch: Partial<IOSCaptureJournal>) {
@@ -612,12 +627,16 @@ export class IOSCaptureController {
 		const terminal = this.terminal;
 		const abort = new AbortController();
 		this.finalizationAbort = abort;
+		// A helper failure can release the lease while muxing continues. Only the
+		// owning finalizer may change the controller, even if the old movie saves.
+		const ownsSession = () => this.finalizationAbort === abort;
 		this.finalization = (async () => {
 			try {
 				this.update({ phase: "finalising" });
 				if (this.discardRequested) {
 					await this.closeHelper();
 					await this.deps.discard(storage);
+					if (!ownsSession()) return;
 					this.releaseLease();
 					this.update({ phase: "cancelled" });
 					terminal?.reject(new Error("NO_VIDEO_SAMPLES"));
@@ -625,8 +644,9 @@ export class IOSCaptureController {
 				}
 				const recording = await this.deps.finalize(storage, result, abort.signal);
 				if (abort.signal.aborted) throw new Error("FINALIZATION_FAILED");
-				await this.closeHelper();
+				if (ownsSession()) await this.closeHelper();
 				await this.deps.onCommitted(recording);
+				if (!ownsSession()) return;
 				this.committed = recording;
 				this.releaseLease();
 				this.update({
@@ -634,7 +654,7 @@ export class IOSCaptureController {
 				});
 				terminal?.resolve(recording);
 			} catch (error) {
-				this.fail(error as Error);
+				if (ownsSession()) this.fail(error as Error);
 			}
 		})();
 	}

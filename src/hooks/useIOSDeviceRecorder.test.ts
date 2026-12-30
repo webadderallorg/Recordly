@@ -122,6 +122,25 @@ describe("prepared device countdown", () => {
 		});
 		expect(start).not.toHaveBeenCalled();
 	});
+	it("honors cancellation during the final readiness check", async () => {
+		const { adapter, api } = harness();
+		let cancelled = false;
+		api.getSnapshot.mockImplementationOnce(async () => {
+			cancelled = true;
+			return adapter.getSnapshot();
+		});
+		const isCancelled = () => cancelled;
+		await startIOSRecordingAfterCountdown({
+			delay: 3,
+			countdown: async () => ({ success: true }),
+			start: () => adapter.startPrepared("session", isCancelled),
+			isCancelled,
+			setActive: vi.fn(),
+		});
+		expect(api.getSnapshot).toHaveBeenCalledOnce();
+		expect(api.start).not.toHaveBeenCalled();
+		expect(adapter.getSnapshot().phase).toBe("ready");
+	});
 	it("does not start a replacement main session after a source change", async () => {
 		const { adapter, api } = harness();
 		api.getSnapshot.mockResolvedValue({ ...adapter.getSnapshot(), sessionId: "replacement" });

@@ -1,9 +1,9 @@
-import { DeviceFrameOverlay } from "../deviceFrameOverlay";
-import { translate } from "@/i18n/runtime";
-import { toast } from "@/components/ui/toast";
 import { Rectangle } from "pixi.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { toast } from "@/components/ui/toast";
+import { translate } from "@/i18n/runtime";
 import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
+import { DeviceFrameOverlay } from "../deviceFrameOverlay";
 import { type ZoomDepth, type ZoomFocus, type ZoomRegion } from "../types";
 import { clampFocusToStage as clampFocusToStageUtil } from "./focusUtils";
 import { layoutVideoContent as layoutVideoContentUtil } from "./layoutUtils";
@@ -173,6 +173,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		const maskGraphics = maskGraphicsRef.current;
 		const videoElement = videoRef.current;
 		const cameraContainer = cameraContainerRef.current;
+		const videoEffectsContainer = videoEffectsContainerRef.current;
 
 		if (
 			!container ||
@@ -180,7 +181,8 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 			!videoSprite ||
 			!maskGraphics ||
 			!videoElement ||
-			!cameraContainer
+			!cameraContainer ||
+			!videoEffectsContainer
 		) {
 			return;
 		}
@@ -225,7 +227,10 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 					bezelRef.current.parent !== cameraContainer
 				) {
 					bezelRef.current = new DeviceFrameOverlay();
-					cameraContainer.addChild(bezelRef.current);
+					cameraContainer.addChildAt(
+						bezelRef.current,
+						cameraContainer.getChildIndex(videoEffectsContainer) + 1,
+					);
 				}
 				const bezel = bezelRef.current;
 				const orientation =
@@ -334,6 +339,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		maskGraphicsRef,
 		videoRef,
 		cameraContainerRef,
+		videoEffectsContainerRef,
 		lockedVideoDimensionsRef,
 		stageSizeRef,
 		setPreviewViewportWidth,

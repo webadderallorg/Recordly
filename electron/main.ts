@@ -319,6 +319,7 @@ const exportingRenderers = new Set<number>();
 const observedExportRenderers = new WeakSet<Electron.WebContents>();
 let isForceClosing = false;
 let isAppQuitting = false;
+let iosQuitState: "idle" | "waiting" | "ready" = "idle";
 let isCreatingMainWindow = false;
 let isCreatingEditorWindow = false;
 // Multiple app instances are supported. Recording handlers acquire the OS
@@ -1314,6 +1315,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 		cancel: () => {
 			cancelUpdateRestart();
 			isAppQuitting = false;
+			iosQuitState = "idle";
 		},
 	});
 	editorWindow.once("closed", closeSave.dispose);
@@ -1348,15 +1350,13 @@ function createSourceSelectorWindowWrapper() {
 
 // On macOS, applications and their menu bar stay active until the user quits
 // explicitly with Cmd + Q.
-let iosQuitPending = false;
-let iosQuitReady = false;
 app.on("before-quit", (event) => {
-	if (!iosQuitReady && getIOSCaptureController()?.getSnapshot().sessionId) {
+	if (iosQuitState !== "ready" && getIOSCaptureController()?.getSnapshot().sessionId) {
 		event.preventDefault();
-		if (!iosQuitPending) {
-			iosQuitPending = true;
+		if (iosQuitState === "idle") {
+			iosQuitState = "waiting";
 			void shutdownIOSCapture().finally(() => {
-				iosQuitReady = true;
+				iosQuitState = "ready";
 				app.quit();
 			});
 		}

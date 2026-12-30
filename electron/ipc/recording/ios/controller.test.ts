@@ -43,7 +43,7 @@ function harness(
 	let sequence = 0;
 	const requests: IOSHelperRequest[] = [];
 	const committed = vi.fn();
-	const finalize = vi.fn(async (storage) => ({
+	const finalize = vi.fn<IOSControllerDependencies["finalize"]>(async (storage) => ({
 		sessionId: storage.sessionId,
 		videoPath: `${storage.directory}/source-video.mov`,
 		hideOverlayCursorByDefault: true,
@@ -662,4 +662,84 @@ it("keeps a replacement ready when discarding the previous preparation finishes"
 	finish();
 	await cancelled;
 	expect(h.controller.getSnapshot()).toMatchObject({ phase: "ready", sessionId: replacement });
+});
+
+it("blocks start and replacement preparation from the instant release begins", async () => {
+	const h = harness();
+	const id = await h.ready();
+	const released = h.controller.release(id);
+	const start = h.controller.start(id).then(
+		() => "started",
+		(error: Error) => error.message,
+	);
+	const prepare = h.controller.prepare({ deviceToken: "phone", generation: 1, options });
+	await expect(prepare).rejects.toThrow("RECORDING_BUSY");
+	await released;
+	expect(await Promise.race([start, Promise.resolve("unsettled")])).toBe("RECORDING_BUSY");
+	expect(h.requests.some((request) => request.command === "start")).toBe(false);
+	expect(await h.ready()).not.toBe(id);
+});
+
+it.each([
+	"success",
+	"failure",
+])("keeps a replacement take intact after stale finalization %s", async (outcome) => {
+	const h = harness();
+	let resume!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		resume = resolve;
+	});
+	const finalize = h.finalize.getMockImplementation()!;
+	h.finalize.mockImplementationOnce(async (...args) => {
+		await gate;
+		if (outcome === "failure") throw new Error("FINALIZATION_FAILED");
+		return finalize(...args);
+	});
+	const first = await h.ready();
+	const started = h.controller.start(first);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	h.nativeFinished();
+	h.exit();
+	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
+	const replacement = await h.ready();
+	const lease = getRecordingLease();
+	resume();
+	await new Promise<void>((resolve) => setImmediate(resolve));
+	expect(h.controller.getSnapshot()).toMatchObject({ sessionId: replacement, phase: "ready" });
+	expect(getRecordingLease()).toBe(lease);
+	expect(h.controller.getCommitted()).toBeUndefined();
+	if (outcome === "success") {
+		expect(h.committed).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ sessionId: first }),
+		);
+	} else expect(h.committed).not.toHaveBeenCalled();
+	const restarted = h.controller.start(replacement);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "101", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await restarted;
+	const stopped = h.controller.stop(replacement);
+	h.nativeFinished();
+	expect((await stopped).sessionId).toBe(replacement);
+});
+
+it("delivers a take that completes within the shutdown grace period", async () => {
+	const h = harness();
+	const id = await h.ready();
+	const started = h.controller.start(id);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	h.nativeFinished();
+	await h.controller.shutdown();
+	expect(h.committed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: id }));
+	expect(h.controller.getSnapshot().phase).toBe("completed");
+	expect(getRecordingLease()).toBeNull();
 });

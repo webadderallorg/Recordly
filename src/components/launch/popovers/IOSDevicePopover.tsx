@@ -13,11 +13,15 @@ export function IOSDevicePopover({
 	ios,
 	disabled,
 	promptDevices,
+	discoveryError,
+	setDiscoveryError,
 	onDismiss,
 }: {
 	ios: ReturnType<typeof useIOSDeviceRecorder>;
 	disabled: boolean;
 	promptDevices: readonly IOSDeviceSource[];
+	discoveryError: boolean;
+	setDiscoveryError: (failed: boolean) => void;
 	onDismiss: () => void;
 }) {
 	const t = useScopedT("launch");
@@ -25,7 +29,6 @@ export function IOSDevicePopover({
 	const deviceVisible = isOpen("ios");
 	const deviceName = ios.snapshot.source?.displayName ?? t("ios.category");
 	const [deviceError, setDeviceError] = useState(false);
-	const [discoveryError, setDiscoveryError] = useState(false);
 	const [refreshingDevices, setRefreshingDevices] = useState(false);
 	const [deviceOptions, setDeviceOptions] = useState<IOSRecordingOptions>(() => {
 		try {
@@ -64,14 +67,13 @@ export function IOSDevicePopover({
 			live = false;
 			void api.setDiscoveryActive(false).catch(() => undefined);
 		};
-	}, [ios.enabled]);
+	}, [ios.enabled, setDiscoveryError]);
 	useEffect(() => {
-		if (
-			!ios.snapshot.error &&
-			(ios.snapshot.phase === "idle" || ios.snapshot.devices.length > 0)
-		)
+		// The helper can also exit after the initial discovery request has resolved.
+		if (!ios.snapshot.source && ios.snapshot.phase === "failed") setDiscoveryError(true);
+		else if (ios.snapshot.phase === "idle" || ios.snapshot.devices.length > 0)
 			setDiscoveryError(false);
-	}, [ios.snapshot.phase, ios.snapshot.error, ios.snapshot.devices]);
+	}, [ios.snapshot.phase, ios.snapshot.source, ios.snapshot.devices.length, setDiscoveryError]);
 	const refreshDevices = useCallback(async () => {
 		setDeviceError(false);
 		setDiscoveryError(false);
@@ -83,7 +85,7 @@ export function IOSDevicePopover({
 		} finally {
 			setRefreshingDevices(false);
 		}
-	}, []);
+	}, [setDiscoveryError]);
 	const previousSessionId = useRef(ios.snapshot.sessionId);
 	useEffect(() => {
 		const released = previousSessionId.current && !ios.snapshot.sessionId;
@@ -111,7 +113,7 @@ export function IOSDevicePopover({
 			});
 	};
 	if (!ios.snapshot.source) {
-		if (!promptDevices.length) return null;
+		if (!promptDevices.length && !discoveryError) return null;
 		return (
 			<div
 				data-hud-interactive=""
@@ -120,6 +122,20 @@ export function IOSDevicePopover({
 				aria-label={t("ios.category")}
 			>
 				<div className="min-w-0 flex-1 max-h-36 overflow-y-auto">
+					{discoveryError && (
+						<div className="flex items-center gap-2">
+							<p role="alert" className="text-sm whitespace-normal">
+								{t("ios.status.failed")}
+							</p>
+							<Button
+								size="sm"
+								onClick={() => void refreshDevices()}
+								disabled={refreshingDevices}
+							>
+								{t("ios.refresh")}
+							</Button>
+						</div>
+					)}
 					{promptDevices.map((device, index, devices) => {
 						const duplicate = devices.some(
 							(item) =>

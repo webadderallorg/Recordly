@@ -8,11 +8,13 @@ import { DEFAULT_WINDOW_PADDING } from "@/components/video-editor/types";
 import { isZeroPadding } from "@/components/video-editor/videoPlayback/layoutUtils";
 import { type AspectRatio } from "@/utils/aspectRatioUtils";
 
+import type { DeviceFrame } from "../deviceFrame";
 import type { ResolvedSettingsPanelProps } from "./settingsPanelDefaults";
 
 export const frameSettingsKeys = [
 	"onBackgroundBlurChange",
 	"onShadowChange",
+	"deviceFrame",
 	"onDeviceFrameChange",
 	"onBorderRadiusChange",
 	"defaultBorderRadius",
@@ -29,6 +31,8 @@ export function useFrameSettings(
 	const {
 		onBackgroundBlurChange,
 		onShadowChange,
+		deviceFrame = "none",
+		onDeviceFrameChange,
 		onBorderRadiusChange,
 		defaultBorderRadius,
 		padding,
@@ -40,13 +44,16 @@ export function useFrameSettings(
 	const removeBackgroundStateRef = useRef<{
 		aspectRatio: AspectRatio;
 		padding: Padding;
+		deviceFrame: DeviceFrame;
 	} | null>(null);
 	const handleRemoveBackgroundToggle = (checked: boolean) => {
 		if (checked) {
 			removeBackgroundStateRef.current = {
 				aspectRatio,
 				padding,
+				deviceFrame,
 			};
+			onDeviceFrameChange?.("none");
 			onAspectRatioChange?.("native");
 			onPaddingChange?.({ top: 0, bottom: 0, left: 0, right: 0, linked: padding.linked });
 			return;
@@ -54,6 +61,7 @@ export function useFrameSettings(
 
 		const previousState = removeBackgroundStateRef.current;
 		if (previousState) {
+			onDeviceFrameChange?.(previousState.deviceFrame);
 			onAspectRatioChange?.(previousState.aspectRatio);
 			onPaddingChange?.(previousState.padding);
 			removeBackgroundStateRef.current = null;
@@ -108,14 +116,15 @@ export function useFrameSettings(
 	const resetFrameSection = () => {
 		onBackgroundBlurChange?.(DEFAULT_EDITOR_PREFERENCES.backgroundBlur);
 		onShadowChange?.(DEFAULT_EDITOR_PREFERENCES.shadowIntensity);
-		props.onDeviceFrameChange?.("none");
+		onDeviceFrameChange?.("none");
 		onBorderRadiusChange?.(defaultBorderRadius);
 		onAspectRatioChange?.(DEFAULT_EDITOR_PREFERENCES.aspectRatio);
 		onPaddingChange?.({ ...defaultPadding });
 		removeBackgroundStateRef.current = null;
 	};
 
-	const removeBackgroundEnabled = aspectRatio === "native" && isZeroPadding(padding);
+	const removeBackgroundEnabled =
+		deviceFrame === "none" && aspectRatio === "native" && isZeroPadding(padding);
 
 	return {
 		resetFrameSection,

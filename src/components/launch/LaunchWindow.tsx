@@ -160,12 +160,13 @@ function LaunchWindowContent() {
 				iosStarting.current = true;
 				iosCancelled.current = false;
 				const expected = ios.snapshot.sessionId;
+				const isCancelled = () =>
+					iosCancelled.current || iosRef.current.snapshot.sessionId !== expected;
 				await startIOSRecordingAfterCountdown({
 					delay: countdownDelay,
 					countdown: (seconds) => window.electronAPI.startCountdown(seconds),
-					start: () => iosRef.current.startPrepared(expected),
-					isCancelled: () =>
-						iosCancelled.current || iosRef.current.snapshot.sessionId !== expected,
+					start: () => iosRef.current.startPrepared(expected, isCancelled),
+					isCancelled,
 					setActive: setIOSCountdown,
 				}).finally(() => {
 					iosStarting.current = false;
@@ -439,6 +440,7 @@ function LaunchWindowContent() {
 	else if (recording || restarting)
 		recordingAnnouncement = paused ? t("recording.paused") : captureT("recording");
 
+	const [discoveryError, setDiscoveryError] = useState(false);
 	const [dismissedDevices, setDismissedDevices] = useState<string[]>([]);
 	useEffect(() => {
 		setDismissedDevices((previous) => {
@@ -457,8 +459,9 @@ function LaunchWindowContent() {
 		ready &&
 		openId === null &&
 		!isPickerPending &&
-		promptDevices.length > 0;
+		(discoveryError || promptDevices.length > 0);
 	const dismissDevicePrompt = useCallback(() => {
+		setDiscoveryError(false);
 		setDismissedDevices(ios.snapshot.devices.map((device) => device.id));
 	}, [ios.snapshot.devices]);
 
@@ -554,6 +557,8 @@ function LaunchWindowContent() {
 					ios={ios}
 					disabled={countdownActive || isPickerPending}
 					promptDevices={showDevicePrompt ? promptDevices : []}
+					discoveryError={discoveryError && (mobile || showDevicePrompt)}
+					setDiscoveryError={setDiscoveryError}
 					onDismiss={dismissDevicePrompt}
 				/>
 			)}

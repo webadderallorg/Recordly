@@ -223,16 +223,22 @@ export function registerIOSCaptureHandlers(input: {
 		});
 		if (!watched.has(event.sender)) {
 			watched.add(event.sender);
+			// Reload replaces the document that owes the preview acknowledgment, not the session.
+			const clearPreview = () => {
+				if (!previews.delete(event.sender)) return;
+				void controller.setPreviewEnabled(previews.size > 0).catch(() => {
+					/* Failure is retained by the authoritative controller. */
+				});
+			};
+			event.sender.on("did-navigate", clearPreview);
 			const cleanup = (crashed: boolean) => {
 				const participated =
 					subscribers.has(event.sender) || discoveryClients.has(event.sender);
 				subscribers.delete(event.sender);
 				discoveryClients.delete(event.sender);
-				previews.delete(event.sender);
+				event.sender.removeListener("did-navigate", clearPreview);
+				clearPreview();
 				watched.delete(event.sender);
-				void controller.setPreviewEnabled(previews.size > 0).catch(() => {
-					/* Failure is retained by the authoritative controller. */
-				});
 				if (crashed && participated) void interruptIOSCapture("renderer-loss");
 				if (!subscribers.size && !discoveryClients.size) {
 					const state = controller.getSnapshot();

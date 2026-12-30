@@ -62,6 +62,29 @@ describe("panel prop defaults", () => {
 });
 
 describe("frame settings controller", () => {
+	it("clears and restores the device frame even when the video already uses native aspect and zero padding", () => {
+		const onDeviceFrameChange = vi.fn();
+		const props = {
+			aspectRatio: "native" as const,
+			padding: { top: 0, bottom: 0, left: 0, right: 0, linked: true },
+			onDeviceFrameChange,
+		};
+		const controller = captureController(() =>
+			useFrameSettings(
+				panel({ ...props, deviceFrame: "iphone-silver" }),
+				DEFAULT_EDITOR_PREFERENCES,
+			),
+		);
+		expect(controller.removeBackgroundEnabled).toBe(false);
+		controller.handleRemoveBackgroundToggle(true);
+		expect(onDeviceFrameChange).toHaveBeenLastCalledWith("none");
+		const unframed = captureController(() =>
+			useFrameSettings(panel({ ...props, deviceFrame: "none" }), DEFAULT_EDITOR_PREFERENCES),
+		);
+		expect(unframed.removeBackgroundEnabled).toBe(true);
+		controller.handleRemoveBackgroundToggle(false);
+		expect(onDeviceFrameChange).toHaveBeenLastCalledWith("iphone-silver");
+	});
 	it("restores the exact aspect ratio and unlinked padding after temporarily removing a background", () => {
 		const onAspectRatioChange = vi.fn(),
 			onPaddingChange = vi.fn();

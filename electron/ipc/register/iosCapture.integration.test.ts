@@ -10,6 +10,7 @@ import type {
 	IOSCaptureSnapshot,
 } from "../../../src/shared/iosCapture";
 import type { IOSHelperRequest } from "../recording/ios/helperProcess";
+import type { IOSPreviewFrame } from "../recording/ios/preview";
 
 interface TestWindow {
 	webContents: EventEmitter & {
@@ -21,6 +22,7 @@ interface TestWindow {
 	close: ReturnType<typeof vi.fn>;
 }
 interface TestHelper {
+	preview?: (frame: IOSPreviewFrame) => void;
 	requests: IOSHelperRequest[];
 	shutdown: ReturnType<typeof vi.fn>;
 }
@@ -235,8 +237,12 @@ vi.mock("../recording/ios/helperProcess", () => ({
 		onExit() {
 			return () => undefined;
 		}
-		onPreview() {
-			return () => undefined;
+		preview?: (frame: IOSPreviewFrame) => void;
+		onPreview(listener: (frame: IOSPreviewFrame) => void) {
+			this.preview = listener;
+			return () => {
+				this.preview = undefined;
+			};
 		}
 	},
 }));
@@ -528,4 +534,33 @@ it("closing discovery does not report an unrelated desktop recording as stopped"
 	} finally {
 		leases.endDesktopRecording();
 	}
+});
+it("drops pending preview frames on reload without stopping an active take", async () => {
+	const h = await register();
+	const ready = await prepare(h.main);
+	await invoke("ios-capture:start", event(h.main), ready.sessionId);
+	await invoke("ios-capture:preview-enabled", event(h.main), true);
+	const preview = (sequence: number) =>
+		mocks.helpers[0].preview!({
+			generation: ready.generation,
+			sequence,
+			jpeg: new Uint8Array([1]),
+		});
+	const sent = () =>
+		h.main.webContents.send.mock.calls
+			.filter(([channel]) => channel === "ios-capture:preview")
+			.map(([, frame]) => frame.sequence);
+	preview(1);
+	preview(2);
+	expect(sent()).toEqual([1]);
+	h.main.webContents.emit("did-navigate");
+	preview(3);
+	await invoke("ios-capture:preview-enabled", event(h.main), true);
+	preview(4);
+	expect(sent()).toEqual([1, 4]);
+	expect(h.controller.getSnapshot()).toMatchObject({
+		phase: "recording",
+		sessionId: ready.sessionId,
+	});
+	await invoke("ios-capture:stop", event(h.main), ready.sessionId);
 });

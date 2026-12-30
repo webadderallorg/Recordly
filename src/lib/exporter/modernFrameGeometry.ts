@@ -1,8 +1,8 @@
+import { drawVideoScreenMask, getDeviceFrameGeometry } from "@/components/video-editor/deviceFrame";
 import {
 	computePaddedLayout,
 	scalePreviewBorderRadius,
 } from "@/components/video-editor/videoPlayback/layoutUtils";
-import { drawVideoScreenMask } from "@/components/video-editor/deviceFrame";
 import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { LayoutCache } from "./modernFrameTypes";
 
@@ -71,12 +71,14 @@ export class FrameGeometry {
 		if (deviceFrame && deviceFrame !== "none")
 			this.context.scene.deviceFrameOverlay?.layout(deviceFrame, rect, orientation);
 
+		const frame = getDeviceFrameGeometry(deviceFrame, rect, orientation);
+		const shadow = frame?.body ?? rect;
 		this.context.shadows.updateVideoShadowLayout({
-			maskX: layout.centerOffsetX,
-			maskY: layout.centerOffsetY,
-			maskWidth: layout.croppedDisplayWidth,
-			maskHeight: layout.croppedDisplayHeight,
-			maskRadius,
+			maskX: shadow.x,
+			maskY: shadow.y,
+			maskWidth: shadow.width,
+			maskHeight: shadow.height,
+			maskRadius: frame?.radius ?? maskRadius,
 		});
 
 		this.layoutCache = {

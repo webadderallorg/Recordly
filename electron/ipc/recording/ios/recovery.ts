@@ -39,6 +39,7 @@ interface Registered {
 }
 export class IOSRecoveryRegistry {
 	private readonly sessions = new Map<IOSSessionId, Registered>();
+	private readonly discarding = new Set<IOSSessionId>();
 	private readonly pending = new Map<IOSSessionId, Promise<CommittedIOSRecording>>();
 	constructor(
 		private readonly deps: IOSFinalizeDependencies,
@@ -193,6 +194,7 @@ export class IOSRecoveryRegistry {
 		sessionId: IOSSessionId;
 		mode: "with-audio" | "video-only";
 	}): Promise<CommittedIOSRecording> {
+		if (this.discarding.has(input.sessionId)) return Promise.reject(new Error("RECOVERY_BUSY"));
 		const registered = this.sessions.get(input.sessionId);
 		if (
 			!this.platformSupported ||
@@ -242,10 +244,16 @@ export class IOSRecoveryRegistry {
 		return registered.storage.directory;
 	}
 	async discard(sessionId: IOSSessionId): Promise<void> {
-		if (this.pending.has(sessionId)) throw new Error("RECOVERY_BUSY");
-		const directory = await this.resolveDirectory(sessionId);
-		await fs.rm(directory, { recursive: true, force: false });
-		this.sessions.delete(sessionId);
+		if (this.pending.has(sessionId) || this.discarding.has(sessionId))
+			throw new Error("RECOVERY_BUSY");
+		this.discarding.add(sessionId);
+		try {
+			const directory = await this.resolveDirectory(sessionId);
+			await fs.rm(directory, { recursive: true, force: false });
+			this.sessions.delete(sessionId);
+		} finally {
+			this.discarding.delete(sessionId);
+		}
 	}
 }
 export function scanIOSRecoveryCandidates(
