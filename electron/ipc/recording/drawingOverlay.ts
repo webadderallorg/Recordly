@@ -2,8 +2,8 @@ import { BrowserWindow, globalShortcut, screen } from "electron";
 import type { DrawingStroke } from "../../../src/shared/drawingStrokes";
 import {
 	getCursorCaptureElapsedMs,
-	getNormalizedCursorPoint,
 	isCursorCapturePaused,
+	projectScreenPoint,
 	setRecordingDrawings,
 } from "../cursor/telemetry";
 import { convertOverlayStrokes } from "./drawingOverlayConversion";
@@ -30,7 +30,7 @@ function convertSession(active: OverlaySession, closeAtMs: number) {
 		displayOrigin: active.origin,
 		displaySize: active.size,
 		normalizePoint: (point) =>
-			getNormalizedCursorPoint(point) ?? {
+			projectScreenPoint(point) ?? {
 				cx: (point.x - active.origin.x) / active.size.width,
 				cy: (point.y - active.origin.y) / active.size.height,
 			},

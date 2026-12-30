@@ -11,7 +11,7 @@ export type DrawingTool = (typeof DRAWING_TOOLS)[number];
 /**
  * One mark drawn with the live drawing overlay.
  *
- * Points are fractions (0-1) of the recorded frame and `width` is a fraction of
+ * Points are fractions of the recorded frame, possibly outside it and `width` is a fraction of
  * the frame width, so a stroke scales with any export size. Times are
  * milliseconds. `removedMs` is when an undo, clear or leaving draw mode took it
  * off the screen; a stroke without it stays visible to the end of its region.
@@ -30,6 +30,9 @@ export const MAX_DRAWING_STROKES = 2000;
 export const MAX_POINTS_PER_STROKE = 4000;
 const MIN_STROKE_WIDTH = 0.0005;
 const MAX_STROKE_WIDTH = 0.08;
+// Bound untrusted coordinates while allowing paths across a small captured area.
+// Both renderers clip the actual path, including curves and shapes, on canvas.
+const MAX_OVERSCAN = 32;
 export const DEFAULT_DRAWING_COLOR = "#ff3b30";
 
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -72,9 +75,18 @@ export function normalizeDrawingStrokes(raw: unknown): DrawingStroke[] {
 			const x = finiteOr(point[0], Number.NaN);
 			const y = finiteOr(point[1], Number.NaN);
 			if (Number.isNaN(x) || Number.isNaN(y)) continue;
-			points.push([clamp(x, 0, 1), clamp(y, 0, 1)]);
+			points.push([
+				clamp(x, -MAX_OVERSCAN, 1 + MAX_OVERSCAN),
+				clamp(y, -MAX_OVERSCAN, 1 + MAX_OVERSCAN),
+			]);
 		}
-		if (points.length === 0) continue;
+		if (
+			points.every(([x]) => x < 0) ||
+			points.every(([x]) => x > 1) ||
+			points.every(([, y]) => y < 0) ||
+			points.every(([, y]) => y > 1)
+		)
+			continue;
 		points = resamplePoints(points, MAX_POINTS_PER_STROKE);
 
 		const startMs = Math.max(0, finiteOr(candidate.startMs, 0));

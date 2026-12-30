@@ -309,7 +309,14 @@ function usingHyprlandPointer() {
 	);
 }
 
-export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number }) {
+export function getNormalizedCursorPoint() {
+	const point = projectScreenPoint();
+	return point && { cx: clamp(point.cx, 0, 1), cy: clamp(point.cy, 0, 1) };
+}
+
+// Drawings need the actual endpoints, even outside the capture. Only the cursor
+// should stick to the edge when the pointer leaves the recorded area.
+export function projectScreenPoint(screenPoint?: { x: number; y: number }) {
 	if (!screenPoint && usingHyprlandPointer() && !isWaylandPressInCapture()) return null;
 	const screen = getScreen();
 	const screenCursor = screenPoint ?? getCursorScreenPoint();
@@ -323,8 +330,8 @@ export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number })
 		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
 			return {
-				cx: clamp((pixel.x - physicalOrigin.x) / captureSize.width, 0, 1),
-				cy: clamp((pixel.y - physicalOrigin.y) / captureSize.height, 0, 1),
+				cx: (pixel.x - physicalOrigin.x) / captureSize.width,
+				cy: (pixel.y - physicalOrigin.y) / captureSize.height,
 			};
 		}
 		if (!selectedWindowBounds) return null;
@@ -351,8 +358,8 @@ export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number })
 		const height = Math.max(1, windowBounds.height / sf);
 
 		return {
-			cx: clamp((cursor.x - windowBounds.x / sf) / width, 0, 1),
-			cy: clamp((cursor.y - windowBounds.y / sf) / height, 0, 1),
+			cx: (cursor.x - windowBounds.x / sf) / width,
+			cy: (cursor.y - windowBounds.y / sf) / height,
 		};
 	}
 
@@ -371,8 +378,8 @@ export function getNormalizedCursorPoint(screenPoint?: { x: number; y: number })
 	const width = Math.max(1, bounds.width);
 	const height = Math.max(1, bounds.height);
 
-	const cx = clamp((screenCursor.x - bounds.x) / width, 0, 1);
-	const cy = clamp((screenCursor.y - bounds.y) / height, 0, 1);
+	const cx = (screenCursor.x - bounds.x) / width;
+	const cy = (screenCursor.y - bounds.y) / height;
 	return { cx, cy };
 }
 

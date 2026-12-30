@@ -68,6 +68,7 @@ import {
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
+	projectScreenPoint,
 	pushCursorSample,
 	releaseWaylandButton,
 	resetCursorCaptureClock,
@@ -108,6 +109,17 @@ describe("Windows window cursor coordinates", () => {
 			physicalOrigin: { x: 140, y: 94 },
 		});
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 352 / 764, cy: 252 / 562 });
+	});
+
+	it("clamps cursor samples but keeps drawing coordinates outside the recorded window", () => {
+		setWindowsWindowCaptureSize({
+			sourceId: source.id,
+			width: 764,
+			height: 562,
+			physicalOrigin: { x: 600, y: 50 },
+		});
+		expect(getNormalizedCursorPoint()?.cx).toBe(0);
+		expect(projectScreenPoint({ x: 0, y: 0 })?.cx).toBe(-108 / 764);
 	});
 
 	it("skips samples until the selected window's geometry arrives", () => {

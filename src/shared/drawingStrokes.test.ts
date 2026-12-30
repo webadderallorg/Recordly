@@ -28,7 +28,7 @@ describe("normalizeDrawingStrokes", () => {
 		expect(result.map((entry) => entry.startMs)).toEqual([1000, 3000]);
 	});
 
-	it("rejects malformed input and clamps values", () => {
+	it("bounds unsafe values while preserving off-frame shape endpoints", () => {
 		const result = normalizeDrawingStrokes([
 			null,
 			"stroke",
@@ -54,7 +54,7 @@ describe("normalizeDrawingStrokes", () => {
 				color: "#ff3b30",
 				width: 0.08,
 				points: [
-					[0, 1],
+					[-1, 2],
 					[0.5, 0.5],
 				],
 				startMs: 0,

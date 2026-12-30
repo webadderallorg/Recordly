@@ -61,18 +61,34 @@ describe("convertOverlayStrokes", () => {
 		expect(stroke.width).toBeCloseTo(0.006);
 	});
 
-	it("measures width through the frame even when its mapping clamps outside it", () => {
-		// The recording covers x 0-500 of a 2000 px display; points beyond it clamp to 1.
-		const [stroke] = convertOverlayStrokes(
-			[raw],
-			context({
-				normalizePoint: (point: { x: number; y: number }) => ({
-					cx: Math.min(1, Math.max(0, (point.x - 100) / 500)),
-					cy: (point.y - 50) / display.height,
-				}),
+	it("drops strokes outside a capture and keeps crossing segments for canvas clipping", () => {
+		const capture = context({
+			normalizePoint: ({ x, y }: { x: number; y: number }) => ({
+				cx: (x - 600) / 500,
+				cy: (y - 50) / display.height,
 			}),
-		);
-		expect(stroke.width).toBeCloseTo(6 / 500);
+		});
+		const outside = {
+			...raw,
+			points: [
+				[200, 300],
+				[200, 400],
+			],
+		};
+		const crossing = {
+			...raw,
+			points: [
+				[250, 300],
+				[1250, 700],
+			],
+		};
+		const result = convertOverlayStrokes([outside, crossing], capture);
+		expect(result).toHaveLength(1);
+		expect(result[0].points).toEqual([
+			[-0.5, 0.3],
+			[1.5, 0.7],
+		]);
+		expect(result[0].width).toBeCloseTo(6 / 500);
 	});
 
 	it("skips malformed entries", () => {
