@@ -100,6 +100,7 @@ export async function startNativeCursorMonitor(shortcuts = false) {
 				// Use F_OK on Windows — X_OK is meaningless and can give false positives
 				await fs.access(helperPath, fsConstants.F_OK);
 			} catch {
+				if (generation !== monitorGeneration) return;
 				console.warn("Windows cursor monitor helper missing:", helperPath);
 				setCurrentCursorVisualType("arrow");
 				return;
@@ -169,6 +170,7 @@ export async function startNativeCursorMonitor(shortcuts = false) {
 			}
 		});
 	} catch (error) {
+		if (generation !== monitorGeneration) return;
 		console.warn("Failed to start native cursor monitor:", error);
 		setNativeCursorMonitorProcess(null);
 		setNativeCursorMonitorOutputBuffer("");

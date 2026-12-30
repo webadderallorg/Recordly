@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Tastenkürzel",
+		"keycapStyle": "Tastenstil",
+		"keyboard": "Tastatur",
+		"flat": "Flach",
+		"raised": "Erhöht",
+		"deleteShortcut": "Tastenkürzel löschen",
 		"settings": "Einstellungen für Anmerkungen",
 		"active": "Aktiv",
 		"text": "Text",

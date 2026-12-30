@@ -121,9 +121,10 @@ export function ApplicationSettings() {
 							captureCommands,
 							false,
 							(enabled) => {
-								if (saveAppSetting(RECORD_SHORTCUTS_SETTING, enabled))
+								if (saveAppSetting(RECORD_SHORTCUTS_SETTING, enabled)) {
 									setCaptureCommands(enabled);
-								else
+									setError(null);
+								} else
 									setError(
 										t(
 											"settings.application.updateFailed",

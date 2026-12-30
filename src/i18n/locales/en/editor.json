@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Shortcut",
+		"keycapStyle": "Keycap style",
+		"keyboard": "Keyboard",
+		"flat": "Flat",
+		"raised": "Raised",
+		"deleteShortcut": "Delete shortcut",
 		"settings": "Annotation Settings",
 		"active": "Active",
 		"text": "Text",

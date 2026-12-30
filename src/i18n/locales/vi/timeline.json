@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Thêm phím tắt",
+	"importShortcuts": "Thêm phím tắt đã ghi",
+	"shortcuts": "Phím tắt",
 	"zoom": {
 		"applyAutoZooms": "Áp dụng các điểm thu phóng tự động",
 		"cannotPlace": "Không thể đặt vùng thu phóng tại đây",
