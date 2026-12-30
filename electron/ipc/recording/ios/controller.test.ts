@@ -4,9 +4,9 @@ import type {
 	IOSCaptureSnapshot,
 	IOSDeviceSource,
 } from "../../../../src/shared/iosCapture";
+import { getRecordingLease } from "../recordingLease";
 import { IOSCaptureController, type IOSControllerDependencies } from "./controller";
 import type { IOSHelperRequest, IOSHelperTransport } from "./helperProcess";
-import { getRecordingLease } from "../recordingLease";
 
 const source = {
 	sourceType: "ios-device",
@@ -566,4 +566,100 @@ it("bounds quit while a finalizer is stalled and retains the take without handof
 	expect(h.controller.getSnapshot().phase).toBe("recoveryAvailable");
 	expect(h.committed).not.toHaveBeenCalled();
 	expect(getRecordingLease()).toBeNull();
+});
+
+it("preserves a saved recording if discard confirmation arrives after the take ends", async () => {
+	const discard = vi.fn(async () => {});
+	const h = harness({ discard });
+	const id = await h.ready();
+	const started = h.controller.start(id);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	const saved = h.controller.stop(id);
+	h.nativeFinished();
+	await saved;
+	await expect(h.controller.cancel(id, true)).rejects.toThrow("INVALID_REQUEST");
+	expect(discard).not.toHaveBeenCalled();
+	expect(h.controller.getSnapshot().phase).toBe("completed");
+});
+
+it("discards only the active take when confirmed before stopping", async () => {
+	const discard = vi.fn(async () => {});
+	const h = harness({ discard });
+	const id = await h.ready();
+	const started = h.controller.start(id);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	const cancelled = h.controller.cancel(id, true);
+	h.nativeFinished();
+	await cancelled;
+	expect(discard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: id }));
+	expect(h.committed).not.toHaveBeenCalled();
+	expect(h.controller.getSnapshot().phase).toBe("cancelled");
+});
+
+it("releases the recording lease if stopped while the start journal is pending", async () => {
+	let finishWrite!: () => void;
+	const writing = new Promise<void>((resolve) => {
+		finishWrite = resolve;
+	});
+	const h = harness({
+		journal: async (_storage, patch) => {
+			if (patch.state === "starting") await writing;
+		},
+	});
+	const id = await h.ready();
+	const start = expect(h.controller.start(id)).rejects.toThrow("NO_VIDEO_SAMPLES");
+	const stop = expect(h.controller.stop(id)).rejects.toThrow("NO_VIDEO_SAMPLES");
+	h.emit("error", { code: "NO_VIDEO_SAMPLES", recoverable: false });
+	finishWrite();
+	await Promise.all([start, stop]);
+	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
+	expect(h.requests.some((r) => r.command === "start")).toBe(false);
+	expect(h.committed).not.toHaveBeenCalled();
+});
+
+it("ignores a failed journal write from a replaced preparation", async () => {
+	let rejectWrite!: (error: Error) => void;
+	const pending = new Promise<void>((_resolve, reject) => {
+		rejectWrite = reject;
+	});
+	const journal = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+	const h = harness({ journal });
+	await h.ready();
+	const replacement = await h.controller.prepare({
+		deviceToken: "phone",
+		generation: 1,
+		options,
+	});
+	rejectWrite(new Error("old journal error"));
+	await Promise.resolve();
+	expect(h.controller.getSnapshot()).toMatchObject({
+		phase: "ready",
+		sessionId: replacement.sessionId,
+	});
+});
+
+it("keeps a replacement ready when discarding the previous preparation finishes", async () => {
+	let finish!: () => void;
+	const discard = vi.fn(
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	const h = harness({ discard });
+	const id = await h.ready();
+	const cancelled = h.controller.cancel(id, true);
+	await vi.waitFor(() => expect(discard).toHaveBeenCalledOnce());
+	const replacement = await h.ready();
+	finish();
+	await cancelled;
+	expect(h.controller.getSnapshot()).toMatchObject({ phase: "ready", sessionId: replacement });
 });

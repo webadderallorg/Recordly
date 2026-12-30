@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "已连接 {{device}}",
+		"useAsSource": "用作录制源",
+		"dismiss": "关闭",
 		"sourceCategory": "录制来源类别",
 		"desktop": "屏幕 / 窗口",
 		"empty": "请用 USB 线连接 iPhone 或 iPad。解锁设备，如有提示，请轻点“信任”。",
@@ -115,7 +118,7 @@
 		"previewAlt": "设备屏幕预览",
 		"previewQuality": "仅影响预览画质。录制时使用设备传输的原始画面。",
 		"orientation": "录制期间请保持屏幕方向不变。Recordly 不会锁定设备的屏幕方向。",
-		"observedRate": "实测 {rate} fps",
+		"observedRate": "实测 {{rate}} fps",
 		"deviceAudio": "设备音频",
 		"narration": "Mac 旁白",
 		"narrationOff": "关闭",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "恢复设备录屏",
 			"failed": "无法完成恢复。原始文件已保留。",
-			"take": "录屏 {number}",
+			"take": "录屏 {{number}}",
 			"recoverable-av": "视频和音频均可用",
 			"recoverable-video": "视频可用",
 			"unrecoverable": "未找到经验证可播放的录屏",

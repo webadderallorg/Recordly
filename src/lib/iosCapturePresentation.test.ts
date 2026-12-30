@@ -70,7 +70,7 @@ it("retains native warning codes separately from terminal errors", () => {
 		"ios.warnings.FORMAT_CHANGED",
 		"ios.warnings.other",
 	]);
-	expect(presentation.audioStatusKey).toBe("ios.audioInterrupted");
+	expect(presentation.audioStatusKeys).toEqual(["ios.audioInterrupted"]);
 });
 it("labels requested audio without asserting samples were recorded", () => {
 	const presentation = getIOSCapturePresentation({
@@ -78,5 +78,39 @@ it("labels requested audio without asserting samples were recorded", () => {
 		phase: "recording",
 		options: { deviceAudio: true, microphoneToken: "mic" },
 	});
-	expect(presentation.audioStatusKey).toBe("ios.deviceAudioRequested");
+	expect(presentation.audioStatusKeys).toEqual([
+		"ios.deviceAudioRequested",
+		"ios.narrationRequested",
+	]);
+});
+
+it.each([
+	"completed",
+	"idle",
+	"failed",
+	"recoveryAvailable",
+] as const)("allows releasing a retained device in %s", (phase) => {
+	const state = { ...EMPTY_IOS_SNAPSHOT, phase };
+	expect(getIOSCapturePresentation(state).canRelease).toBe(false);
+	expect(getIOSCapturePresentation({ ...state, sessionId: "take" }).canRelease).toBe(true);
+});
+
+it.each([
+	"starting",
+	"recording",
+	"stopping",
+	"finalising",
+] as const)("keeps device release unavailable while %s", (phase) => {
+	expect(
+		getIOSCapturePresentation({ ...EMPTY_IOS_SNAPSHOT, phase, sessionId: "take" }).canRelease,
+	).toBe(false);
+});
+
+it("labels microphone-only capture without claiming video only", () => {
+	const presentation = getIOSCapturePresentation({
+		...EMPTY_IOS_SNAPSHOT,
+		phase: "recording",
+		options: { deviceAudio: false, microphoneToken: "mic" },
+	});
+	expect(presentation.audioStatusKeys).toEqual(["ios.narrationRequested"]);
 });

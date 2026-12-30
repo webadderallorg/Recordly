@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} が接続されました",
+		"useAsSource": "ソースとして使用",
+		"dismiss": "閉じる",
 		"sourceCategory": "録画対象の種類",
 		"desktop": "画面 / ウインドウ",
 		"empty": "iPhoneまたはiPadをUSBケーブルで接続し、ロックを解除してください。確認画面が表示されたら「信頼」をタップします。",
@@ -115,7 +118,7 @@
 		"previewAlt": "デバイス画面のプレビュー",
 		"previewQuality": "この画質設定はプレビューにのみ適用されます。録画にはデバイスの映像ストリームを使用します。",
 		"orientation": "録画中はデバイスの向きを変えないでください。Recordlyは画面の向きを固定しません。",
-		"observedRate": "実測 {rate} fps",
+		"observedRate": "実測 {{rate}} fps",
 		"deviceAudio": "デバイスの音声",
 		"narration": "Macでのナレーション",
 		"narrationOff": "オフ",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "デバイス録画の復元",
 			"failed": "復元を完了できませんでした。元のファイルは保持されています。",
-			"take": "録画 {number}",
+			"take": "録画 {{number}}",
 			"recoverable-av": "映像と音声あり",
 			"recoverable-video": "映像あり",
 			"unrecoverable": "再生を確認できた録画はありません",

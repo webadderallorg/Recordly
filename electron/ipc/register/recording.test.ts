@@ -130,6 +130,7 @@ vi.mock("../recording/windows", () => ({
 
 import { snapshotBrowserCursor, snapshotCursorTelemetryForPersistence } from "../cursor/telemetry";
 import { RecordingFileStreams } from "../recording/recordingFileStreams";
+import { endDesktopRecording } from "../recording/recordingLease";
 import {
 	activeCursorSamples,
 	beginPortalPicker,
@@ -169,7 +170,10 @@ describe("recording IPC composition", () => {
 		setIsCursorCaptureActive(false);
 		Object.defineProperty(process, "platform", { value: "linux" });
 	});
-	afterEach(() => Object.defineProperty(process, "platform", { value: platform }));
+	afterEach(() => {
+		endDesktopRecording();
+		Object.defineProperty(process, "platform", { value: platform });
+	});
 
 	it("seals only the matching screen stream and ignores delayed duplicate stops", () => {
 		const bind = vi
@@ -263,14 +267,15 @@ describe("recording IPC composition", () => {
 		expect(mocks.release).not.toHaveBeenCalled();
 	});
 
-	it("lets separate main processes reserve sessions even when the OS app lock is unavailable", () => {
+	it("lets separate main processes reserve sessions even when the OS app lock is unavailable", async () => {
 		mocks.acquire.mockReturnValue(false);
 		registerRecordingHandlers();
 		const reserveFirst = mocks.handlers.get("reserve-recording-session")!;
-		// Simulate the independent IPC registry in another main process.
+		// A second main process has its own IPC registry and module-scoped recording lease.
+		vi.resetModules();
 		mocks.handlers.clear();
 		mocks.listeners.clear();
-		registerRecordingHandlers();
+		(await import("./recording")).registerRecordingHandlers();
 		const reserveSecond = mocks.handlers.get("reserve-recording-session")!;
 		const event = { sender: sender() };
 		expect(reserveFirst(event)).toMatchObject({ success: true });

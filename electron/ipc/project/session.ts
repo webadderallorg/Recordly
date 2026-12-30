@@ -1,6 +1,5 @@
-import { parseCaptureMetadata } from "../../../src/shared/iosCapture";
+import { normalizeCaptureMetadata } from "../../../src/shared/iosCapture";
 import { randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { RECORDING_SESSION_MANIFEST_SUFFIX } from "../constants";
@@ -104,7 +103,12 @@ export async function resolveRecordingSessionManifest(
 			return null;
 		}
 
-		if (parsed.videoFileName !== path.basename(normalizedVideoPath)) return null;
+		// Older webcam manifests can identify the video by the sidecar name alone.
+		if (
+			(parsed.version === 3 || parsed.videoFileName !== undefined) &&
+			parsed.videoFileName !== path.basename(normalizedVideoPath)
+		)
+			return null;
 		const provenance = {
 			captureMetadata: normalizeCaptureMetadata(parsed.captureMetadata),
 			hideOverlayCursorByDefault: parsed.hideOverlayCursorByDefault === true,
@@ -156,17 +160,11 @@ export async function resolveLinkedWebcamPath(videoPath?: string | null): Promis
 	);
 
 	for (const candidateExtension of candidateExtensions) {
-		const candidatePath = path.join(
-			path.dirname(normalizedVideoPath),
+		const linked = await resolveSessionLinkedFile(
+			normalizedVideoPath,
 			`${baseName}-webcam${candidateExtension}`,
 		);
-
-		try {
-			await fs.access(candidatePath, fsConstants.F_OK);
-			return candidatePath;
-		} catch {
-			continue;
-		}
+		if (linked) return linked;
 	}
 
 	return null;
@@ -210,13 +208,5 @@ async function resolveSessionLinkedFile(videoPath: string, name: string): Promis
 			: null;
 	} catch {
 		return null;
-	}
-}
-
-function normalizeCaptureMetadata(value: unknown) {
-	try {
-		return parseCaptureMetadata(value);
-	} catch {
-		return undefined;
 	}
 }

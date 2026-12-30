@@ -1,8 +1,8 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { resolveFixtureFFmpeg } from "../../verify-ios-capture-fixture.mjs";
 export const VARIANTS = [
 	"portrait",
@@ -89,16 +89,25 @@ export async function generateFixture(outputDir, variant) {
 			/* Optional evidence unavailable; retain explicit fallback. */
 		}
 	}
-	if (!font) throw new Error("Fixture generation requires an installed monospace font");
+	const availableFilters = spawnSync(binary, ["-hide_banner", "-filters"], { encoding: "utf8" });
 	const filters = [
 		`format=yuv444p`,
 		`drawbox=x=0:y=0:w=iw:h=ih:color=white:t=1`,
 		`drawbox=x=10:y=45:w=60:h=40:color=red:t=fill`,
 		`drawbox=x=80:y=45:w=60:h=40:color=green:t=fill`,
 		`drawbox=x=150:y=45:w=60:h=40:color=blue:t=fill`,
-		`drawtext=fontfile='${font}':text='R       G       B':fontcolor=white:fontsize=12:x=15:y=58`,
-		`drawtext=fontfile='${font}':text='Fine UI 0123456789 AaBb':fontcolor=white:fontsize=10:x=${silent ? "12" : "12+10*sin(t)"}:y=100`,
 	];
+	if (font && /\bdrawtext\b/.test(availableFilters.stdout ?? "")) {
+		filters.push(
+			`drawtext=fontfile='${font}':text='R       G       B':fontcolor=white:fontsize=12:x=15:y=58`,
+			`drawtext=fontfile='${font}':text='Fine UI 0123456789 AaBb':fontcolor=white:fontsize=10:x=${silent ? "12" : "12+10*sin(t)"}:y=100`,
+		);
+	} else {
+		// Some bundled FFmpeg builds lack FreeType. Keep fine detail and motion in the test.
+		filters.push(
+			`drawgrid=w=7:h=9:t=1:color=white@0.25${silent ? "" : ":enable='lt(mod(t,1),0.5)'"}`,
+		);
+	}
 	if (!silent)
 		filters.push(
 			`drawbox=x=iw-25:y=ih-25:w=20:h=20:color=white:t=fill:enable='${eventTimesMs.map((t) => `between(t,${t / 1000},${t / 1000 + 1 / fps})`).join("+")}'`,

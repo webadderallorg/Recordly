@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} connected",
+		"useAsSource": "Use as source",
+		"dismiss": "Dismiss",
 		"sourceCategory": "Recording source category",
 		"desktop": "Screens / Windows",
 		"empty": "Connect your iPhone or iPad with a USB cable. Unlock it and tap Trust if asked.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Device screen preview",
 		"previewQuality": "Preview quality only — recording uses the device stream.",
 		"orientation": "Keep one orientation during a take. Recordly does not lock your device orientation.",
-		"observedRate": "{rate} fps observed",
+		"observedRate": "{{rate}} fps observed",
 		"deviceAudio": "Device audio",
 		"narration": "Mac narration",
 		"narrationOff": "Off",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Device recording recovery",
 			"failed": "Recovery could not be completed. Your source files have been kept.",
-			"take": "Recording {number}",
+			"take": "Recording {{number}}",
 			"recoverable-av": "Video and audio available",
 			"recoverable-video": "Video available",
 			"unrecoverable": "No validated playable recording",

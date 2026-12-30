@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} 연결됨",
+		"useAsSource": "소스로 사용",
+		"dismiss": "닫기",
 		"sourceCategory": "녹화 소스 유형",
 		"desktop": "화면 / 윈도우",
 		"empty": "iPhone 또는 iPad를 USB 케이블로 연결하고 잠금을 해제하세요. 메시지가 나타나면 ‘신뢰’를 탭하세요.",
@@ -115,7 +118,7 @@
 		"previewAlt": "기기 화면 미리 보기",
 		"previewQuality": "미리 보기 화질에만 적용됩니다. 녹화에는 기기의 영상 스트림을 사용합니다.",
 		"orientation": "녹화 중에는 기기 방향을 유지하세요. Recordly는 기기 방향을 고정하지 않습니다.",
-		"observedRate": "측정값 {rate} fps",
+		"observedRate": "측정값 {{rate}} fps",
 		"deviceAudio": "기기 오디오",
 		"narration": "Mac 내레이션",
 		"narrationOff": "끔",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "기기 녹화 복구",
 			"failed": "복구를 완료하지 못했습니다. 원본 파일은 그대로 보존되었습니다.",
-			"take": "녹화 {number}",
+			"take": "녹화 {{number}}",
 			"recoverable-av": "영상 및 오디오 있음",
 			"recoverable-video": "영상 있음",
 			"unrecoverable": "재생 가능 여부가 확인된 녹화가 없습니다",

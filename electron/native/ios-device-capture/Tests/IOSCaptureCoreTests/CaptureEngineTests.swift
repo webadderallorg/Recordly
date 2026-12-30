@@ -14,6 +14,17 @@ final class CaptureEngineTests: XCTestCase {
         XCTAssertEqual(events.last?.0, "error")
         XCTAssertEqual(events.last?.1["code"] as? String, "INVALID_REQUEST")
     }
+    func testMissingNarrationIsAnInterruptionEvenWhenDeviceAudioWasRecorded() {
+        let both: [String: Any] = ["deviceAudio": true, "microphoneToken": "mic"]
+        let deviceOnly: [String: Any] = ["deviceAudio": true, "microphoneToken": NSNull()]
+        let deviceArtifact = ["deviceAudio": ["mediaKind": "device-audio"]]
+        let micArtifact = ["microphone": ["mediaKind": "microphone"]]
+        XCTAssertTrue(CaptureEngine.missingRequestedAudio(options: both, result: deviceArtifact))
+        XCTAssertTrue(CaptureEngine.missingRequestedAudio(options: both, result: micArtifact))
+        XCTAssertFalse(CaptureEngine.missingRequestedAudio(options: deviceOnly, result: deviceArtifact))
+        XCTAssertFalse(CaptureEngine.missingRequestedAudio(options: both, result: deviceArtifact.merging(micArtifact) { a, _ in a }))
+    }
+
     func testTimingCheckpointAndPathBoundaries() throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -135,6 +135,7 @@ function LaunchWindowContent() {
 	const iosCancelled = useRef(false);
 	const iosRef = useRef(ios);
 	iosRef.current = ios;
+	const iosArming = mobile && ios.snapshot.phase === "starting";
 	const recording = mobile ? ios.snapshot.phase === "recording" : desktopRecording;
 	const finalizing = mobile
 		? ["stopping", "finalising"].includes(ios.snapshot.phase)
@@ -179,7 +180,7 @@ function LaunchWindowContent() {
 	const { elapsed, formatTime } = useRecordingTimer(recording, paused);
 	const hudContentRef = useRef<HTMLDivElement>(null);
 	const hudBarRef = useRef<HTMLDivElement>(null);
-	const ready = !recording && !restarting && !finalizing && !countdownActive;
+	const ready = !iosArming && !recording && !restarting && !finalizing && !countdownActive;
 	const skydive = useSkydive(() => hudBarRef.current, ready);
 	const prepareSkydive = skydive.prepare;
 
@@ -438,6 +439,29 @@ function LaunchWindowContent() {
 	else if (recording || restarting)
 		recordingAnnouncement = paused ? t("recording.paused") : captureT("recording");
 
+	const [dismissedDevices, setDismissedDevices] = useState<string[]>([]);
+	useEffect(() => {
+		setDismissedDevices((previous) => {
+			const connected = previous.filter((id) =>
+				ios.snapshot.devices.some((device) => device.id === id),
+			);
+			return connected.length === previous.length ? previous : connected;
+		});
+	}, [ios.snapshot.devices]);
+	const promptDevices = ios.snapshot.devices.filter(
+		(device) => !dismissedDevices.includes(device.id),
+	);
+	const showDevicePrompt =
+		ios.enabled &&
+		!mobile &&
+		ready &&
+		openId === null &&
+		!isPickerPending &&
+		promptDevices.length > 0;
+	const dismissDevicePrompt = useCallback(() => {
+		setDismissedDevices(ios.snapshot.devices.map((device) => device.id));
+	}, [ios.snapshot.devices]);
+
 	const hideLauncher = useCallback(async () => {
 		if (pickerPending.current || hidePending.current) return;
 		hidePending.current = true;
@@ -454,12 +478,16 @@ function LaunchWindowContent() {
 		// An open menu, the source picker and a countdown each use Escape themselves.
 		if (!ready || openId !== null || isPickerPending) return;
 		const hide = (event: KeyboardEvent) => {
-			if (event.key === "Escape" && !event.isComposing && !event.repeat) void hideLauncher();
+			if (event.key !== "Escape" || event.isComposing || event.repeat) return;
+			if (showDevicePrompt) {
+				event.preventDefault();
+				dismissDevicePrompt();
+			} else void hideLauncher();
 		};
 		// React Aria stops Escape in document capture while a tooltip is open.
 		window.addEventListener("keydown", hide, true);
 		return () => window.removeEventListener("keydown", hide, true);
-	}, [ready, openId, isPickerPending, hideLauncher]);
+	}, [ready, openId, isPickerPending, hideLauncher, showDevicePrompt, dismissDevicePrompt]);
 	const openHome = async () => {
 		if (!(await cancelPendingStart())) return;
 		localStorage.setItem("recordly.open-dashboard", String(Date.now()));
@@ -522,7 +550,12 @@ function LaunchWindowContent() {
 				onCancel={() => void cancelPendingStart()}
 			/>
 			{ios.enabled && (
-				<IOSDevicePopover ios={ios} disabled={countdownActive || isPickerPending} />
+				<IOSDevicePopover
+					ios={ios}
+					disabled={countdownActive || isPickerPending}
+					promptDevices={showDevicePrompt ? promptDevices : []}
+					onDismiss={dismissDevicePrompt}
+				/>
 			)}
 			{!mobile && (
 				<>
@@ -727,7 +760,7 @@ function LaunchWindowContent() {
 			>
 				<div className={styles.barStateViewport}>
 					<div className={styles.barState}>
-						{mobile && (recording || finalizing) ? (
+						{mobile && (iosArming || recording || finalizing) ? (
 							<IOSCaptureStatus
 								snapshot={ios.snapshot}
 								onStop={() => void ios.stop().catch(iosError)}

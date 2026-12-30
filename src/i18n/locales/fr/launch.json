@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} connecté",
+		"useAsSource": "Utiliser comme source",
+		"dismiss": "Ignorer",
 		"sourceCategory": "Catégorie de source d’enregistrement",
 		"desktop": "Écrans / Fenêtres",
 		"empty": "Connectez votre iPhone ou iPad avec un câble USB. Déverrouillez-le et touchez « Se fier » si vous y êtes invité.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Aperçu de l’écran de l’appareil",
 		"previewQuality": "Ce réglage ne concerne que l’aperçu. L’enregistrement utilise le flux de l’appareil.",
 		"orientation": "Gardez la même orientation pendant la prise. Recordly ne verrouille pas l’orientation de l’appareil.",
-		"observedRate": "Fréquence observée : {rate} i/s",
+		"observedRate": "Fréquence observée : {{rate}} i/s",
 		"deviceAudio": "Audio de l’appareil",
 		"narration": "Voix off sur le Mac",
 		"narrationOff": "Désactivée",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Récupération des enregistrements d’appareils",
 			"failed": "Impossible de terminer la récupération. Vos fichiers sources ont été conservés.",
-			"take": "Enregistrement {number}",
+			"take": "Enregistrement {{number}}",
 			"recoverable-av": "Vidéo et audio disponibles",
 			"recoverable-video": "Vidéo disponible",
 			"unrecoverable": "Aucun enregistrement dont la lecture a pu être vérifiée",

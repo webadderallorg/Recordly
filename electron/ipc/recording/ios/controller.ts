@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-	IOS_CAPTURE_ERROR_CODES,
 	type CommittedIOSRecording,
+	IOS_CAPTURE_ERROR_CODES,
 	type IOSCaptureEvent,
 	type IOSCaptureSnapshot,
 	type IOSRecordingOptions,
@@ -9,8 +9,8 @@ import {
 } from "../../../../src/shared/iosCapture";
 import {
 	acquireRecordingLease,
-	releaseRecordingLease,
 	type RecordingLease,
+	releaseRecordingLease,
 } from "../recordingLease";
 import type { IOSHelperTransport } from "./helperProcess";
 import type { IOSPreviewFrame } from "./preview";
@@ -405,11 +405,10 @@ export class IOSCaptureController {
 		void (async () => {
 			try {
 				await this.deps.journal?.(this.storage!, { state: "starting" });
-				if (this.state.phase !== "starting") return;
+				if (this.state.phase !== "starting" || this.state.sessionId !== sessionId) return;
 				await this.helper!.request({ command: "start", sessionId });
 			} catch (error) {
-				this.fail(error as Error);
-				await this.closeHelper();
+				if (this.state.sessionId === sessionId) this.fail(error as Error);
 			}
 		})();
 		return waiting.promise;
@@ -438,7 +437,10 @@ export class IOSCaptureController {
 	}
 	async cancel(sessionId: string, discardAcceptedMedia: boolean): Promise<void> {
 		this.assertSession(sessionId);
-		if (["starting", "recording", "stopping", "finalising"].includes(this.state.phase)) {
+		// A discard dialog can outlive the take. Its ID stays current through editor handoff.
+		if (!["preparing", "ready", "starting", "recording"].includes(this.state.phase))
+			throw new Error("INVALID_REQUEST");
+		if (this.state.phase === "starting" || this.state.phase === "recording") {
 			if (!discardAcceptedMedia && this.state.acceptedVideoSamples > 0)
 				throw new Error("INVALID_REQUEST");
 			this.discardRequested = discardAcceptedMedia;
@@ -449,9 +451,12 @@ export class IOSCaptureController {
 			}
 			return;
 		}
+		const storage = this.storage;
 		await this.release(sessionId);
-		if (discardAcceptedMedia && this.storage) await this.deps.discard(this.storage);
-		this.update({ phase: "cancelled" });
+		if (discardAcceptedMedia && storage) await this.deps.discard(storage);
+		// Release allows discovery and a new preparation while cleanup is pending.
+		if (this.state.phase === "idle" && this.storage === storage)
+			this.update({ phase: "cancelled" });
 	}
 	async release(sessionId: string): Promise<void> {
 		this.assertSession(sessionId);
@@ -477,6 +482,13 @@ export class IOSCaptureController {
 				microphones: [],
 			});
 		}
+	}
+	private journalCurrent(patch: Partial<IOSCaptureJournal>) {
+		if (!this.storage) return;
+		const revision = this.preparationRevision;
+		void this.deps.journal?.(this.storage, patch).catch((error) => {
+			if (revision === this.preparationRevision) this.fail(error);
+		});
 	}
 	private receive(event: IOSCaptureEvent) {
 		if (event.sequence <= this.lastEvent) return;
@@ -510,13 +522,7 @@ export class IOSCaptureController {
 					format: event.payload.format,
 					mode: event.payload.mode,
 				});
-				if (this.storage)
-					void this.deps
-						.journal?.(this.storage, {
-							format: event.payload.format,
-							mode: event.payload.mode,
-						})
-						.catch((error) => this.fail(error));
+				this.journalCurrent({ format: event.payload.format, mode: event.payload.mode });
 				this.prepareWait?.resolve(this.getSnapshot());
 				this.prepareWait = undefined;
 				break;
@@ -530,10 +536,7 @@ export class IOSCaptureController {
 				this.deps.setCapturing?.(true);
 				this.startWait?.resolve(this.getSnapshot());
 				this.startWait = undefined;
-				if (this.storage)
-					void this.deps
-						.journal?.(this.storage, { state: "recording" })
-						.catch((error) => this.fail(error));
+				this.journalCurrent({ state: "recording" });
 				break;
 			case "progress":
 				if (!["recording", "stopping"].includes(this.state.phase)) return;

@@ -246,6 +246,8 @@ export function useInitialEditorSource({
 					);
 					project.setCaptureMetadata(captureMetadata);
 					if (captureMetadata) {
+						// Keep mobile defaults local to this take when the editor saves preferences.
+						restoringPreferencesRef.current = true;
 						appearance.setShowCursor(false);
 						appearance.setBorderRadius(0);
 						appearance.setCropRegion({ ...DEFAULT_CROP_REGION });

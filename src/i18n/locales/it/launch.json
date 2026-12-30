@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} connesso",
+		"useAsSource": "Usa come sorgente",
+		"dismiss": "Ignora",
 		"sourceCategory": "Categoria della sorgente di registrazione",
 		"desktop": "Schermi / Finestre",
 		"empty": "Collega il tuo iPhone o iPad con un cavo USB. Sbloccalo e tocca «Autorizza» se richiesto.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Anteprima dello schermo del dispositivo",
 		"previewQuality": "Questa impostazione riguarda solo la qualità dell’anteprima. La registrazione usa il flusso del dispositivo.",
 		"orientation": "Mantieni lo stesso orientamento durante la ripresa. Recordly non blocca l’orientamento del dispositivo.",
-		"observedRate": "Frequenza rilevata: {rate} fps",
+		"observedRate": "Frequenza rilevata: {{rate}} fps",
 		"deviceAudio": "Audio del dispositivo",
 		"narration": "Voce narrante dal Mac",
 		"narrationOff": "Disattivata",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Recupero delle registrazioni da dispositivo",
 			"failed": "Impossibile completare il recupero. I file originali sono stati conservati.",
-			"take": "Registrazione {number}",
+			"take": "Registrazione {{number}}",
 			"recoverable-av": "Video e audio disponibili",
 			"recoverable-video": "Video disponibile",
 			"unrecoverable": "Nessuna registrazione verificata come riproducibile",

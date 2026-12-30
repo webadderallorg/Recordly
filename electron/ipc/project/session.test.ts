@@ -141,3 +141,24 @@ it.each([1, 2])("reads legacy manifest v%s", async (version) => {
 	);
 	expect((await resolveRecordingSessionManifest(s.videoPath))?.timeOffsetMs).toBe(12);
 });
+
+it.each([1, 2])("preserves offsets in v%s manifests without a video filename", async (version) => {
+	await fs.writeFile(
+		getRecordingSessionManifestPath(videoPath),
+		JSON.stringify({ version, timeOffsetMs: 200 }),
+	);
+	expect((await resolveRecordingSession(videoPath))?.timeOffsetMs).toBe(200);
+});
+
+it.each([
+	{ version: 2, videoFileName: "different.mp4" },
+	{ version: 3 },
+])("rejects an unbound manifest %j", async (manifest) => {
+	await fs.writeFile(getRecordingSessionManifestPath(videoPath), JSON.stringify(manifest));
+	expect(await resolveRecordingSessionManifest(videoPath)).toBeNull();
+});
+
+it("does not follow a webcam symlink during automatic discovery", async () => {
+	await fs.symlink(videoPath, path.join(directory, "recording-1-webcam.mp4"));
+	expect((await resolveRecordingSession(videoPath))?.webcamPath).toBeNull();
+});

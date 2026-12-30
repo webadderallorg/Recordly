@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "Đã kết nối {{device}}",
+		"useAsSource": "Dùng làm nguồn",
+		"dismiss": "Bỏ qua",
 		"sourceCategory": "Loại nguồn ghi",
 		"desktop": "Màn hình / Cửa sổ",
 		"empty": "Kết nối iPhone hoặc iPad bằng cáp USB. Mở khóa thiết bị và chạm vào Tin cậy nếu được hỏi.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Xem trước màn hình thiết bị",
 		"previewQuality": "Chỉ ảnh hưởng đến chất lượng xem trước. Bản ghi dùng luồng video từ thiết bị.",
 		"orientation": "Giữ nguyên hướng màn hình trong khi ghi. Recordly không khóa hướng màn hình thiết bị.",
-		"observedRate": "Đo được {rate} khung hình/giây",
+		"observedRate": "Đo được {{rate}} khung hình/giây",
 		"deviceAudio": "Âm thanh thiết bị",
 		"narration": "Thu lời thuyết minh trên máy Mac",
 		"narrationOff": "Tắt",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Khôi phục bản ghi từ thiết bị",
 			"failed": "Không thể hoàn tất quá trình khôi phục. Các tệp nguồn của bạn vẫn được giữ lại.",
-			"take": "Bản ghi {number}",
+			"take": "Bản ghi {{number}}",
 			"recoverable-av": "Có cả video và âm thanh",
 			"recoverable-video": "Có video",
 			"unrecoverable": "Không tìm thấy bản ghi nào đã xác minh là phát được",

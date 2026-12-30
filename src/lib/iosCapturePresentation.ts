@@ -12,6 +12,18 @@ export function getIOSCapturePresentation(snapshot: IOSCaptureSnapshot) {
 	const ready =
 		snapshot.phase === "ready" && !!snapshot.format && !!snapshot.mode && !!snapshot.sessionId;
 	const phase = snapshot.phase === "ready" && !ready ? "preparing" : snapshot.phase;
+	const busy = ["preparing", "starting", "recording", "stopping", "finalising"].includes(phase);
+	const audioStatusKeys: string[] = [];
+	if (
+		snapshot.warningCodes.includes("AUDIO_INTERRUPTED") ||
+		snapshot.error?.code === "AUDIO_INTERRUPTED"
+	) {
+		audioStatusKeys.push("ios.audioInterrupted");
+	} else {
+		if (snapshot.options?.deviceAudio) audioStatusKeys.push("ios.deviceAudioRequested");
+		if (snapshot.options?.microphoneToken) audioStatusKeys.push("ios.narrationRequested");
+		if (!audioStatusKeys.length) audioStatusKeys.push("ios.videoOnly");
+	}
 	return {
 		statusKey:
 			phase === "idle" && snapshot.devices.length > 0
@@ -24,19 +36,13 @@ export function getIOSCapturePresentation(snapshot: IOSCaptureSnapshot) {
 				),
 			),
 		],
-		audioStatusKey:
-			snapshot.warningCodes.includes("AUDIO_INTERRUPTED") ||
-			snapshot.error?.code === "AUDIO_INTERRUPTED"
-				? "ios.audioInterrupted"
-				: snapshot.options?.deviceAudio
-					? "ios.deviceAudioRequested"
-					: "ios.videoOnly",
+		audioStatusKeys,
 		errorKey: snapshot.error ? `ios.errors.${snapshot.error.code}` : null,
 		tone: snapshot.error ? "error" : phase === "recording" ? "recording" : "neutral",
 		canRecord: ready,
 		canStop: phase === "starting" || phase === "recording",
 		canCancel: ["preparing", "ready", "starting", "recording"].includes(phase),
-		canRelease: ["ready", "failed", "interrupted", "cancelled"].includes(phase),
-		busy: ["preparing", "starting", "recording", "stopping", "finalising"].includes(phase),
+		canRelease: !!snapshot.sessionId && !busy,
+		busy,
 	};
 }

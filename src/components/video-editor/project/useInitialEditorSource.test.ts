@@ -72,6 +72,7 @@ function setup(saved = false) {
 	const pending = { current: null as string | null };
 	const applyLoadedProject = vi.fn(async () => true);
 	const presentation = vi.fn();
+	const restoringPreferencesRef = { current: false };
 	useInitialEditorSource({
 		project,
 		appearance,
@@ -83,9 +84,18 @@ function setup(saved = false) {
 		applyLoadedProject,
 		resetSourceScopedEditorState: vi.fn(),
 		applySessionPresentation: presentation,
+		restoringPreferencesRef,
 	} as unknown as Parameters<typeof useInitialEditorSource>[0]);
 	effects[0]();
-	return { project, appearance, pending, api, applyLoadedProject, presentation };
+	return {
+		project,
+		appearance,
+		pending,
+		api,
+		applyLoadedProject,
+		presentation,
+		restoringPreferencesRef,
+	};
 }
 it("applies fresh mobile defaults once and carries provenance for saving", async () => {
 	const s = setup();
@@ -96,6 +106,7 @@ it("applies fresh mobile defaults once and carries provenance for saving", async
 	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(metadata);
 	expect(s.pending.current).toBeNull();
 	expect(s.presentation).toHaveBeenCalled();
+	expect(s.restoringPreferencesRef.current).toBe(true);
 	effects[0]();
 	expect(s.api.loadCurrentProjectFile).toHaveBeenCalledTimes(1);
 });

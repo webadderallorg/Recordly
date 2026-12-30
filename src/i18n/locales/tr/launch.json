@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} bağlandı",
+		"useAsSource": "Kaynak olarak kullan",
+		"dismiss": "Kapat",
 		"sourceCategory": "Kayıt kaynağı türü",
 		"desktop": "Ekranlar / Pencereler",
 		"empty": "iPhone veya iPad’inizi USB kablosuyla bağlayın. Cihazın kilidini açın ve sorulursa Güven’e dokunun.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Cihaz ekranı önizlemesi",
 		"previewQuality": "Yalnızca önizleme kalitesini etkiler. Kayıt için cihazın video akışı kullanılır.",
 		"orientation": "Kayıt sırasında ekran yönünü değiştirmeyin. Recordly cihazınızın ekran yönünü kilitlemez.",
-		"observedRate": "Ölçülen hız {rate} kare/sn.",
+		"observedRate": "Ölçülen hız {{rate}} kare/sn.",
 		"deviceAudio": "Cihaz sesi",
 		"narration": "Mac’ten seslendirme",
 		"narrationOff": "Kapalı",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Cihaz kaydını kurtarma",
 			"failed": "Kurtarma tamamlanamadı. Kaynak dosyalarınız korundu.",
-			"take": "Kayıt {number}",
+			"take": "Kayıt {{number}}",
 			"recoverable-av": "Video ve ses mevcut",
 			"recoverable-video": "Video mevcut",
 			"unrecoverable": "Oynatılabildiği doğrulanmış kayıt yok",

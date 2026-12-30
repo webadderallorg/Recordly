@@ -299,13 +299,20 @@ public final class CaptureEngine: NSObject, @unchecked Sendable, AVCaptureVideoD
             }
         }
     }
+    static func missingRequestedAudio(options: [String: Any], result: [String: Any]) -> Bool {
+        (options["deviceAudio"] as? Bool == true && result["deviceAudio"] == nil) ||
+        (options["microphoneToken"] is String && result["microphone"] == nil)
+    }
+
     private func completeSuccess(reason: String) {
         do {
             let items = try artifacts()
             guard let main = items.first(where: { $0["mediaKind"] as? String == "video" }), let format, let mode, let sessionId else { throw CaptureFailure("FINALIZATION_FAILED") }
             var result: [String: Any] = ["sessionId": sessionId, "stopReason": reason, "format": try jsonObject(format), "mode": mode, "video": main, "timingFile": "native-timing.json", "timing": try timingObject()]
             result["deviceAudio"] = items.first(where: { $0["mediaKind"] as? String == "device-audio" }); result["microphone"] = items.first(where: { $0["mediaKind"] as? String == "microphone" })
-            if options["deviceAudio"] as? Bool == true && deviceAudio == nil { event("warning", ["code": "AUDIO_INTERRUPTED"]) }
+            if Self.missingRequestedAudio(options: options, result: result) {
+                event("warning", ["code": "AUDIO_INTERRUPTED"])
+            }
             finalResult = result; phase = "completed"; try checkpoint(reason: reason)
             releaseInputs(); event("nativeFinalized", ["result": result], request: stopRequest)
             if shutdownPending { didShutdown?() }

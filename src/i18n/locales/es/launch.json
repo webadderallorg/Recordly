@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} conectado",
+		"useAsSource": "Usar como fuente",
+		"dismiss": "Descartar",
 		"sourceCategory": "Categoría de la fuente de grabación",
 		"desktop": "Pantallas / Ventanas",
 		"empty": "Conecta el iPhone o iPad con un cable USB. Desbloquéalo y toca «Confiar» si se te pide.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Vista previa de la pantalla del dispositivo",
 		"previewQuality": "La calidad solo afecta a la vista previa. La grabación usa la señal del dispositivo.",
 		"orientation": "Mantén la misma orientación durante la toma. Recordly no bloquea la orientación del dispositivo.",
-		"observedRate": "{rate} fps observados",
+		"observedRate": "{{rate}} fps observados",
 		"deviceAudio": "Audio del dispositivo",
 		"narration": "Narración desde el Mac",
 		"narrationOff": "Desactivada",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Recuperación de grabaciones del dispositivo",
 			"failed": "No se pudo completar la recuperación. Se conservaron los archivos originales.",
-			"take": "Grabación {number}",
+			"take": "Grabación {{number}}",
 			"recoverable-av": "Vídeo y audio disponibles",
 			"recoverable-video": "Vídeo disponible",
 			"unrecoverable": "No se pudo verificar que la grabación se pueda reproducir",

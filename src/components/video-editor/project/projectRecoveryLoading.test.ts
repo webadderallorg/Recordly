@@ -287,6 +287,7 @@ it.each([
 			setError: error,
 			setVideoPath: vi.fn(),
 			setVideoSourcePath: vi.fn(),
+			setCaptureMetadata: vi.fn(),
 			setCurrentProjectPath: vi.fn(),
 			setLastSavedSnapshot: vi.fn(),
 		},

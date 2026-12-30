@@ -1,22 +1,29 @@
 import { useCallback, useState, useRef, useEffect } from "react";
-import { DeviceMobileIcon } from "@phosphor-icons/react";
+import { DeviceMobileIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useScopedT } from "@/contexts/I18nContext";
 import { useIOSPreview, type useIOSDeviceRecorder } from "@/hooks/useIOSDeviceRecorder";
-import type { IOSRecordingOptions } from "@/shared/iosCapture";
+import type { IOSDeviceSource, IOSRecordingOptions } from "@/shared/iosCapture";
+import styles from "../LaunchWindow.module.css";
+import { MarqueeText } from "../MarqueeText";
 import { IOSDevicePanel } from "../ios/IOSDevicePanel";
 import { HudPopover } from "./PopoverScaffold";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
 export function IOSDevicePopover({
 	ios,
 	disabled,
+	promptDevices,
+	onDismiss,
 }: {
 	ios: ReturnType<typeof useIOSDeviceRecorder>;
 	disabled: boolean;
+	promptDevices: readonly IOSDeviceSource[];
+	onDismiss: () => void;
 }) {
 	const t = useScopedT("launch");
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const deviceVisible = isOpen("ios");
+	const deviceName = ios.snapshot.source?.displayName ?? t("ios.category");
 	const [deviceError, setDeviceError] = useState(false);
 	const [discoveryError, setDiscoveryError] = useState(false);
 	const [refreshingDevices, setRefreshingDevices] = useState(false);
@@ -84,39 +91,116 @@ export function IOSDevicePopover({
 		if (ios.enabled && released && ["idle", "cancelled"].includes(ios.snapshot.phase))
 			void refreshDevices();
 	}, [ios.enabled, ios.snapshot.sessionId, ios.snapshot.phase, refreshDevices]);
+	useEffect(() => {
+		if (!ios.snapshot.source && deviceVisible) requestClose("ios");
+	}, [deviceVisible, ios.snapshot.source, requestClose]);
+	const selectDevice = (source: IOSDeviceSource) => {
+		setDeviceError(false);
+		void ios
+			.prepare(source, {
+				deviceAudio: deviceOptions.deviceAudio && source.deviceAudio !== "unavailable",
+				microphoneToken: ios.snapshot.microphones.some(
+					(mic) => mic.token === deviceOptions.microphoneToken,
+				)
+					? deviceOptions.microphoneToken
+					: null,
+			})
+			.catch(() => {
+				setDeviceError(true);
+				if (ios.getSnapshot().source) requestOpen("ios");
+			});
+	};
+	if (!ios.snapshot.source) {
+		if (!promptDevices.length) return null;
+		return (
+			<div
+				data-hud-interactive=""
+				className={styles.devicePrompt}
+				role="group"
+				aria-label={t("ios.category")}
+			>
+				<div className="min-w-0 flex-1 max-h-36 overflow-y-auto">
+					{promptDevices.map((device, index, devices) => {
+						const duplicate = devices.some(
+							(item) =>
+								item.id !== device.id && item.displayName === device.displayName,
+						);
+						const name = duplicate
+							? `${device.displayName} (${index + 1})`
+							: device.displayName;
+						return (
+							<div key={device.id} className="flex min-w-0 items-center gap-2">
+								<DeviceMobileIcon
+									className="size-5 shrink-0 text-accent"
+									aria-hidden="true"
+								/>
+								<span
+									role="status"
+									className="min-w-0 flex-1 truncate text-sm font-medium"
+									title={name}
+								>
+									{t("ios.connected", undefined, { device: name })}
+								</span>
+								<Button
+									size="sm"
+									className="shrink-0"
+									aria-label={`${t("ios.useAsSource")} ${name}`}
+									onClick={() => selectDevice(device)}
+								>
+									{t("ios.useAsSource")}
+								</Button>
+							</div>
+						);
+					})}
+					{deviceError && (
+						<p role="alert" className="text-xs whitespace-normal">
+							{t("ios.actionFailed")}
+						</p>
+					)}
+				</div>
+				<Button
+					variant="ghost"
+					size="sm"
+					isIconOnly
+					aria-label={t("ios.dismiss")}
+					onClick={onDismiss}
+				>
+					<XIcon />
+				</Button>
+			</div>
+		);
+	}
 	return (
 		<HudPopover
 			open={deviceVisible}
 			label={t("ios.category")}
+			tooltip={deviceName}
+			description={deviceName}
+			sideOffset={16}
 			onOpenChange={(open) => (open ? requestOpen("ios") : requestClose("ios"))}
 			trigger={
-				<Button variant="ghost" disabled={disabled} aria-label={t("ios.category")}>
-					<DeviceMobileIcon size={20} />
-					{ios.snapshot.source?.displayName}
+				<Button
+					variant="ghost"
+					size="lg"
+					className={`${styles.sourceControl} group [--source-control-width:160px]`}
+					disabled={disabled}
+					aria-label={t("ios.category")}
+				>
+					<DeviceMobileIcon className="size-5 shrink-0" />
+					<div className="min-w-0 overflow-hidden">
+						<MarqueeText text={deviceName} />
+					</div>
 				</Button>
 			}
 		>
-			<div className="w-80 max-h-80 overflow-y-auto">
+			<div className="w-full">
 				<IOSDevicePanel
 					snapshot={ios.snapshot}
 					previewUrl={previewUrl}
 					refreshing={refreshingDevices || ios.snapshot.phase === "discovering"}
-					onSelectDevice={(source) => {
-						setDeviceError(false);
-						void (async () => {
-							await ios.prepare(source, {
-								deviceAudio:
-									deviceOptions.deviceAudio &&
-									source.deviceAudio !== "unavailable",
-								microphoneToken: ios.snapshot.microphones.some(
-									(mic) => mic.token === deviceOptions.microphoneToken,
-								)
-									? deviceOptions.microphoneToken
-									: null,
-							});
-						})().catch(() => setDeviceError(true));
-					}}
+					onSelectDevice={selectDevice}
 					onOptionsChange={(options) => {
+						setDeviceError(false);
 						setDeviceOptions(options);
 						try {
 							localStorage.setItem(

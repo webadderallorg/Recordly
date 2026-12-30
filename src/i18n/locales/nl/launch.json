@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} verbonden",
+		"useAsSource": "Als bron gebruiken",
+		"dismiss": "Sluiten",
 		"sourceCategory": "Type opnamebron",
 		"desktop": "Beeldschermen / Vensters",
 		"empty": "Sluit je iPhone of iPad aan met een USB-kabel. Ontgrendel het apparaat en tik op ‘Vertrouw’ als daarom wordt gevraagd.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Voorvertoning van het apparaatscherm",
 		"previewQuality": "De kwaliteitsinstelling geldt alleen voor de voorvertoning. De opname gebruikt de videostream van het apparaat.",
 		"orientation": "Draai het apparaat niet tijdens de opname. Recordly vergrendelt de schermstand niet.",
-		"observedRate": "{rate} fps gemeten",
+		"observedRate": "{{rate}} fps gemeten",
 		"deviceAudio": "Apparaatgeluid",
 		"narration": "Voice-over via de Mac",
 		"narrationOff": "Uit",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Apparaatopnamen herstellen",
 			"failed": "Het herstel kon niet worden voltooid. Je bronbestanden zijn behouden.",
-			"take": "Opname {number}",
+			"take": "Opname {{number}}",
 			"recoverable-av": "Video en audio beschikbaar",
 			"recoverable-video": "Video beschikbaar",
 			"unrecoverable": "Geen opname waarvan de afspeelbaarheid is bevestigd",

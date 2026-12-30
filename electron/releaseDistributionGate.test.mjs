@@ -6,6 +6,7 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
+import { inspectIOSHelper } from "../scripts/ios-helper-policy.mjs";
 
 // js-yaml is included by the repository's existing Electron build toolchain.
 const { load } = createRequire(import.meta.url)("js-yaml");
@@ -165,6 +166,7 @@ function smokeFixture(platform = "darwin") {
 				exports: {},
 				require(name) {
 					if (name === "node:fs") return fs;
+					if (name === "./ios-helper-policy.mjs") return { inspectIOSHelper };
 					if (name === "node:path") return path;
 					if (name === "node:child_process")
 						return {

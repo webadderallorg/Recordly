@@ -19,7 +19,9 @@ export function IOSCaptureStatus({
 				<span role="status" aria-live="polite">
 					{t(presentation.statusKey)}
 				</span>
-				{snapshot.source && <div>{snapshot.source.displayName}</div>}
+				{snapshot.source && (
+					<div className="max-w-44 truncate">{snapshot.source.displayName}</div>
+				)}
 				{presentation.errorKey && <p role="alert">{t(presentation.errorKey)}</p>}
 				{presentation.warningKeys.length > 0 && (
 					<div role="status" aria-live="polite" className="max-w-64 whitespace-normal">
@@ -35,12 +37,7 @@ export function IOSCaptureStatus({
 						{Math.floor(snapshot.elapsedMs / 60000)}:
 						{String(Math.floor(snapshot.elapsedMs / 1000) % 60).padStart(2, "0")}
 					</span>
-					<span>
-						{t(presentation.audioStatusKey)}
-						{snapshot.options?.microphoneToken
-							? ` · ${t("ios.narrationRequested")}`
-							: ""}
-					</span>
+					<span>{presentation.audioStatusKeys.map((key) => t(key)).join(" · ")}</span>
 				</>
 			)}
 			{presentation.canStop && (

@@ -184,15 +184,24 @@ extension VideoFormatPolicy {
         guard [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange].contains(type), width < 8192, height < 8192 else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
         var output: CVPixelBuffer?
         guard CVPixelBufferCreate(kCFAllocatorDefault, width + width % 2, height + height % 2, type, nil, &output) == kCVReturnSuccess, let output else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
-        CVPixelBufferLockBaseAddress(source, .readOnly); CVPixelBufferLockBaseAddress(output, [])
-        defer { CVPixelBufferUnlockBaseAddress(source, .readOnly); CVPixelBufferUnlockBaseAddress(output, []) }
+        guard CVPixelBufferLockBaseAddress(source, .readOnly) == kCVReturnSuccess else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
+        defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
+        guard CVPixelBufferLockBaseAddress(output, []) == kCVReturnSuccess else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
+        defer { CVPixelBufferUnlockBaseAddress(output, []) }
         for plane in 0..<2 {
             let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(output, plane)
-            let destination = CVPixelBufferGetBaseAddressOfPlane(output, plane)!
-            memset(destination, plane == 0 ? (type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ? 0 : 16) : 128, rowBytes * CVPixelBufferGetHeightOfPlane(output, plane))
-            let input = CVPixelBufferGetBaseAddressOfPlane(source, plane)!
-            for row in 0..<CVPixelBufferGetHeightOfPlane(source, plane) {
-                memcpy(destination.advanced(by: row * rowBytes), input.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(source, plane)), plane == 0 ? width : ((width + 1) / 2) * 2)
+            let inputStride = CVPixelBufferGetBytesPerRowOfPlane(source, plane)
+            let copiedBytes = plane == 0 ? width : ((width + 1) / 2) * 2
+            let rows = CVPixelBufferGetHeightOfPlane(source, plane)
+            let outputRows = CVPixelBufferGetHeightOfPlane(output, plane)
+            guard let destination = CVPixelBufferGetBaseAddressOfPlane(output, plane),
+                  let input = CVPixelBufferGetBaseAddressOfPlane(source, plane),
+                  copiedBytes <= min(inputStride, rowBytes), rows <= outputRows else {
+                throw CaptureFailure("UNSUPPORTED_FORMAT")
+            }
+            memset(destination, plane == 0 ? (type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ? 0 : 16) : 128, rowBytes * outputRows)
+            for row in 0..<rows {
+                memcpy(destination.advanced(by: row * rowBytes), input.advanced(by: row * inputStride), copiedBytes)
             }
         }
         CVBufferPropagateAttachments(source, output)

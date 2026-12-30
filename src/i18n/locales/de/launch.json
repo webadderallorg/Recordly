@@ -108,6 +108,9 @@
 	},
 	"ios": {
 		"category": "iPhone / iPad",
+		"connected": "{{device}} verbunden",
+		"useAsSource": "Als Quelle verwenden",
+		"dismiss": "Schließen",
 		"sourceCategory": "Art der Aufnahmequelle",
 		"desktop": "Bildschirme / Fenster",
 		"empty": "Schließen Sie Ihr iPhone oder iPad per USB-Kabel an. Entsperren Sie das Gerät und tippen Sie bei Aufforderung auf „Vertrauen“.",
@@ -115,7 +118,7 @@
 		"previewAlt": "Vorschau des Gerätebildschirms",
 		"previewQuality": "Die Qualitätseinstellung gilt nur für die Vorschau. Für die Aufnahme wird der Videostream des Geräts verwendet.",
 		"orientation": "Drehen Sie das Gerät während der Aufnahme nicht. Recordly sperrt die Bildschirmausrichtung nicht.",
-		"observedRate": "{rate} fps gemessen",
+		"observedRate": "{{rate}} fps gemessen",
 		"deviceAudio": "Geräteton",
 		"narration": "Sprachkommentar über den Mac",
 		"narrationOff": "Aus",
@@ -176,7 +179,7 @@
 		"recovery": {
 			"title": "Geräteaufnahmen wiederherstellen",
 			"failed": "Die Wiederherstellung konnte nicht abgeschlossen werden. Ihre Quelldateien wurden beibehalten.",
-			"take": "Aufnahme {number}",
+			"take": "Aufnahme {{number}}",
 			"recoverable-av": "Video und Ton verfügbar",
 			"recoverable-video": "Video verfügbar",
 			"unrecoverable": "Keine geprüfte, abspielbare Aufnahme",
