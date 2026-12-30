@@ -1,10 +1,12 @@
 import { type Span, useTimelineContext } from "dnd-timeline";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { filmstripKeyframeTolerance, filmstripSampleTimes } from "../../core/filmstrip";
+import type { FilmstripHold } from "../../core/filmstrip";
+import { filmstripSamples } from "../../core/filmstrip";
 import { extractFilmstrip } from "./frameCache";
 
 export function ClipFilmstrip({
+	freezeSpans,
 	path,
 	span,
 	sourceSpan,
@@ -12,6 +14,7 @@ export function ClipFilmstrip({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
+	freezeSpans?: FilmstripHold[];
 }) {
 	const { range } = useTimelineContext();
 	const ref = useRef<HTMLDivElement>(null);
@@ -59,12 +62,14 @@ export function ClipFilmstrip({
 		>
 			{windowRange && (
 				<FilmstripTiles
+					freezeSpans={freezeSpans}
 					key={JSON.stringify([
 						path,
 						span.start,
 						span.end,
 						sourceSpan.start,
 						sourceSpan.end,
+						freezeSpans,
 						windowRange,
 					])}
 					path={path}
@@ -80,6 +85,7 @@ export function ClipFilmstrip({
 // A new sampling window owns its request and its slots. Keep completed tiles
 // fixed in place as others arrive; never stretch the first image over the clip.
 function FilmstripTiles({
+	freezeSpans,
 	path,
 	span,
 	sourceSpan,
@@ -88,21 +94,23 @@ function FilmstripTiles({
 	path: string;
 	span: Span;
 	sourceSpan: Span;
+	freezeSpans?: FilmstripHold[];
 	windowRange: Span & { count: number };
 }) {
 	const [frames, setFrames] = useState<string[]>([]);
 	const [loading, setLoading] = useState(true);
 	useEffect(() => {
 		const controller = new AbortController();
-		const times = filmstripSampleTimes(
+		const { times, toleranceMs } = filmstripSamples(
 			{ start: span.start, end: span.end },
 			{ start: sourceSpan.start, end: sourceSpan.end },
 			windowRange,
 			windowRange.count,
+			freezeSpans,
 		);
 		const slots = new Array<string>(times.length);
 		void extractFilmstrip(path, times, controller.signal, {
-			toleranceMs: filmstripKeyframeTolerance(times),
+			toleranceMs,
 			onFrame(index, frame) {
 				if (controller.signal.aborted) return;
 				slots[index] = frame;
@@ -116,7 +124,7 @@ function FilmstripTiles({
 				if (!controller.signal.aborted) setLoading(false);
 			});
 		return () => controller.abort();
-	}, [path, span.start, span.end, sourceSpan.start, sourceSpan.end, windowRange]);
+	}, [path, span.start, span.end, sourceSpan.start, sourceSpan.end, windowRange, freezeSpans]);
 
 	return (
 		<>

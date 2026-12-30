@@ -287,12 +287,18 @@
 		"addLayer": "新增",
 		"splitClip": "分割片段（C）",
 		"trimStart": "將開頭剪到播放頭 ({{shortcut}})",
-		"trimEnd": "將結尾剪到播放頭 ({{shortcut}})"
+		"trimEnd": "將結尾剪到播放頭 ({{shortcut}})",
+		"freezeFrame": "在播放頭處定格畫面"
 	},
 	"timeline": {
 		"expand": "展開時間軸",
 		"collapse": "收合時間軸",
-		"unsupportedSpeed": "此裝置不支援以此速度預覽。"
+		"unsupportedSpeed": "此裝置不支援以此速度預覽。",
+		"freezeNoClip": "請將播放頭移到片段上以定格畫面。",
+		"freezeClipOverlap": "定格畫面會與下一個片段重疊。請先移動或分割片段以騰出空間。",
+		"freezeZoomOverlap": "定格畫面會把一個縮放推到另一個縮放上。請先移動或刪除重疊的縮放。",
+		"freezeTrimBlocked": "請在定格畫面的邊界或範圍外裁剪，並保留一部分動態畫面。",
+		"freezeSplitBlocked": "請先移除定格畫面，再在其之後分割。在那裡分割會跳過定格的畫面。"
 	},
 	"openRecordingsFolder": "開啟錄影資料夾",
 	"theme": {

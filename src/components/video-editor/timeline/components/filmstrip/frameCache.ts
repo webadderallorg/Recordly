@@ -97,7 +97,7 @@ function waitForVideo(video: HTMLVideoElement, event: string, signal: AbortSigna
 
 interface FilmstripOptions {
 	onFrame?: (index: number, frame: string) => void;
-	toleranceMs?: number;
+	toleranceMs?: number | number[];
 }
 
 export function extractFilmstrip(
@@ -108,7 +108,9 @@ export function extractFilmstrip(
 ): Promise<string[]> {
 	if (signal.aborted || times.length === 0) return Promise.resolve([]);
 	// Never serve a broad representative sample to a precise query at the same time.
-	const keys = times.map((time) => frameKey(path, time, toleranceMs));
+	const toleranceAt = (index: number) =>
+		Array.isArray(toleranceMs) ? (toleranceMs[index] ?? 0) : toleranceMs;
+	const keys = times.map((time, index) => frameKey(path, time, toleranceAt(index)));
 	const result = new Array<string>(times.length);
 	const readMissing = () => {
 		const missing: number[] = [];
@@ -138,7 +140,13 @@ export function extractFilmstrip(
 		if (signal.aborted) return [];
 		if (missing.length > 1) {
 			await decodeInWorker(
-				{ url, times: missing.map((index) => times[index]), toleranceMs },
+				{
+					url,
+					times: missing.map((index) => times[index]),
+					toleranceMs: Array.isArray(toleranceMs)
+						? missing.map(toleranceAt)
+						: toleranceMs,
+				},
 				signal,
 				(slot, frame) => emit(missing[slot], frame),
 			).catch(() => {

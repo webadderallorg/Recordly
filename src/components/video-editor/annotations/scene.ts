@@ -1,7 +1,7 @@
 import { resolveAnnotationMotion } from "../annotationMotion";
 import type { AnnotationRegion, ClipRegion, CropRegion, CursorTelemetryPoint } from "../types";
 import { shortcutExitOpacity } from "./shortcuts";
-import { maskAtTime, maskElapsed } from "./tracking";
+import { type MaskGroup, maskAtTime, maskElapsed } from "./tracking";
 
 export interface SceneTime {
 	timeMs: number;
@@ -28,10 +28,13 @@ export function byLayer(a: AnnotationRegion, b: AnnotationRegion) {
 	return a.zIndex - b.zIndex;
 }
 
-function isMaskAreaActive(area: Pick<AnnotationRegion, "startMs" | "endMs">, elapsed: number) {
+function isMaskAreaActive(area: MaskGroup["areas"][number], elapsed: number) {
 	// Fractional clip rates can put an exact endpoint a few ULPs out of range.
 	const epsilon = 1e-7;
-	return elapsed >= area.startMs - epsilon && elapsed <= area.endMs + epsilon;
+	if (elapsed < area.startMs - epsilon) return false;
+	return area.endExclusive === true
+		? elapsed < area.endMs - epsilon
+		: elapsed <= area.endMs + epsilon;
 }
 
 export function activeMask(annotation: AnnotationRegion, timeMs: number) {

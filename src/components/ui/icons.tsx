@@ -106,6 +106,7 @@ import { SettingsIcon as SettingsBold } from "@solar-icons/react/bold/settings";
 import { ShareIcon as ShareBold } from "@solar-icons/react/bold/share";
 import { SkipNextIcon as SkipNextBold } from "@solar-icons/react/bold/skip-next";
 import { SkipPreviousIcon as SkipPreviousBold } from "@solar-icons/react/bold/skip-previous";
+import { SnowflakeIcon as SnowflakeBold } from "@solar-icons/react/bold/snowflake";
 import { SpeedometerMiddleIcon as SpeedometerMiddleBold } from "@solar-icons/react/bold/speedometer-middle";
 import { SquareTopDownIcon as SquareTopDownBold } from "@solar-icons/react/bold/square-top-down";
 import { StopwatchIcon as StopwatchBold } from "@solar-icons/react/bold/stopwatch";
@@ -190,6 +191,7 @@ import { SettingsIcon as SettingsLinear } from "@solar-icons/react/linear/settin
 import { ShareIcon as ShareLinear } from "@solar-icons/react/linear/share";
 import { SkipNextIcon as SkipNextLinear } from "@solar-icons/react/linear/skip-next";
 import { SkipPreviousIcon as SkipPreviousLinear } from "@solar-icons/react/linear/skip-previous";
+import { SnowflakeIcon as SnowflakeLinear } from "@solar-icons/react/linear/snowflake";
 import { SpeedometerMiddleIcon as SpeedometerMiddleLinear } from "@solar-icons/react/linear/speedometer-middle";
 import { SquareTopDownIcon as SquareTopDownLinear } from "@solar-icons/react/linear/square-top-down";
 import { StopwatchIcon as StopwatchLinear } from "@solar-icons/react/linear/stopwatch";
@@ -276,6 +278,7 @@ export const PlayIcon = solar(PlayLinear, PlayBold);
 export const Plus = solar(AddLinear, AddBold);
 export const Question = solar(QuestionCircleLinear, QuestionCircleBold);
 export const Scissors = solar(ScissorsLinear, ScissorsBold);
+export const Snowflake = solar(SnowflakeLinear, SnowflakeBold);
 
 // Trim to playhead: the cut line, the part of the clip that stays, and an arrow
 // pointing into the cut from the side that is removed. Drawn in Solar's line style.

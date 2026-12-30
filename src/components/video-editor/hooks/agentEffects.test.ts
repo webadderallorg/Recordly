@@ -265,3 +265,67 @@ it("keeps a press through contiguous splits and the final endpoint, but not sour
 		]).opacity,
 	).toBe(0);
 });
+
+it("starts press animations after earlier holds in this clip", () => {
+	const a: AnnotationRegion = { ...overlay, motion: { ...motion, trigger: "press" } };
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 2000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 100, durationMs: 1000 }],
+	};
+	expect(resolveAnnotationMotion(a, 1500, cursor, 500, undefined, [clip]).opacity).toBe(0.5);
+});
+
+it("accepts a press shifted into the overlay by an earlier hold", () => {
+	const input = {
+		t: {
+			annotationRegions: [overlay],
+			setAnnotationRegions: vi.fn(),
+			clipRegions: [
+				{
+					id: "a",
+					startMs: 0,
+					endMs: 2000,
+					speed: 2,
+					sourceStartMs: 0,
+					freezeFrames: [{ id: "hold", offsetMs: 100, durationMs: 1000 }],
+				},
+			],
+		},
+		editing: { cursor: { normalizedCursorTelemetry: cursor } },
+	} as unknown as Parameters<typeof agentEffects>[0];
+	expect(
+		agentEffects(input, {
+			action: "effects",
+			op: "animate",
+			id: overlay.id,
+			motion: { ...motion, trigger: "press" },
+		}),
+	).toHaveProperty("applied");
+});
+
+it("accepts a press on the final held frame and animates from the start of the hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 1300,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 300, durationMs: 1000 }],
+	};
+	const effect: AnnotationRegion = { ...overlay, motion: { ...motion, trigger: "press" } };
+	const input = {
+		t: { annotationRegions: [overlay], setAnnotationRegions: vi.fn(), clipRegions: [clip] },
+		editing: { cursor: { normalizedCursorTelemetry: cursor } },
+	} as unknown as Parameters<typeof agentEffects>[0];
+	expect(
+		agentEffects(input, {
+			action: "effects",
+			op: "animate",
+			id: overlay.id,
+			motion: { ...motion, trigger: "press" },
+		}),
+	).toHaveProperty("applied");
+	expect(resolveAnnotationMotion(effect, 500, cursor, 300, undefined, [clip]).opacity).toBe(0.5);
+});

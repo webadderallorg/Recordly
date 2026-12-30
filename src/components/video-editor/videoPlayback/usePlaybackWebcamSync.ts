@@ -1,7 +1,7 @@
 import type React from "react";
 import { useCallback, useEffect } from "react";
 import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
-import { findClipAtTimelineTime } from "../types";
+import { findClipAtTimelineTime, isFreezeFrameAtTime } from "../types";
 import type { PlaybackProps } from "./playbackProps";
 import { supportsPreviewPlaybackRate } from "./playbackRate";
 import type { usePlaybackLayout } from "./usePlaybackLayout";
@@ -124,6 +124,8 @@ export function usePlaybackWebcamSync(input: usePlaybackWebcamSyncInput) {
 			lastWebcamSyncTimeRef.current = targetTime;
 		}
 
+		const advancing =
+			isPlaying && (webcam?.loop || !isFreezeFrameAtTime(timelineTime * 1000, clipRegions));
 		const targetPlaybackRate = webcam?.loop
 			? 1
 			: (findClipAtTimelineTime(timelineTime * 1000, clipRegions)?.speed ?? 1);
@@ -140,7 +142,7 @@ export function usePlaybackWebcamSync(input: usePlaybackWebcamSyncInput) {
 		if (
 			shouldSeekWebcamMedia({
 				desiredTime: mediaTargetTime,
-				isPlaying,
+				isPlaying: advancing,
 				isSeeking: webcamVideo.seeking,
 				previousTimelineTime,
 				timelineTime: targetTime,
@@ -154,7 +156,7 @@ export function usePlaybackWebcamSync(input: usePlaybackWebcamSyncInput) {
 			}
 		}
 
-		if (isPlaying) {
+		if (advancing) {
 			const playPromise = webcamVideo.play();
 			if (playPromise) {
 				playPromise.catch(() => undefined);

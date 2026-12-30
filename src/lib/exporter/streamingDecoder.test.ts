@@ -409,17 +409,16 @@ describe("StreamingVideoDecoder decode failures", () => {
 		decoder.destroy();
 	});
 
-	it.each([
-		[false, 3, 0, 2400],
-		[true, 3, 0, 2400],
-		[false, 0.1, 5, 2405],
-	])("emits real gap frames (reordered: %s, speed: %s)", async (reordered, speed, firstSource, secondSource) => {
+	async function createFourSecondDecoder(lastFrameIndex = 119, finalDurationUs?: number) {
 		mockDemuxerRead.mockImplementation(
 			() =>
 				new ReadableStream({
 					start(controller) {
-						for (let i = 0; i < 120; i++)
-							controller.enqueue({ timestamp: (i * 1_000_000) / 30 });
+						for (let i = 0; i <= lastFrameIndex; i++)
+							controller.enqueue({
+								timestamp: (i * 1_000_000) / 30,
+								duration: i === lastFrameIndex ? finalDurationUs : undefined,
+							});
 						controller.close();
 					},
 				}),
@@ -434,6 +433,7 @@ describe("StreamingVideoDecoder decode failures", () => {
 			decode(chunk: EncodedVideoChunk) {
 				this.callbacks.output({
 					timestamp: chunk.timestamp,
+					duration: chunk.duration,
 					close: vi.fn(),
 				} as unknown as VideoFrame);
 			}
@@ -445,6 +445,126 @@ describe("StreamingVideoDecoder decode failures", () => {
 		vi.stubGlobal("VideoDecoder", TestDecoder);
 		const decoder = new StreamingVideoDecoder();
 		await decoder.loadMetadata("/tmp/clip-timeline.mp4");
+		return decoder;
+	}
+	it("keeps the full presentation duration of a long final frame after a freeze", async () => {
+		const decoder = await createFourSecondDecoder(60, 2_000_000);
+		const render = vi.fn();
+		try {
+			await decoder.decodeAll(30, undefined, undefined, render, [
+				{
+					id: "a",
+					startMs: 0,
+					endMs: 5000,
+					speed: 1,
+					freezeFrames: [{ id: "hold", offsetMs: 2100, durationMs: 1000 }],
+				},
+			]);
+			expect(render).toHaveBeenCalledTimes(150);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it.each([
+		{ duration: 10, speed: 1, finalDurationUs: undefined },
+		{ duration: 4.9, speed: 1, finalDurationUs: 33333 },
+		{ duration: 4.9, speed: 0.25, finalDurationUs: undefined },
+	])("rejects missing footage after a hold at $speed× with a claimed $duration s duration", async ({
+		duration,
+		speed,
+		finalDurationUs,
+	}) => {
+		const info = await mockDemuxerGetMediaInfo();
+		mockDemuxerGetMediaInfo.mockResolvedValueOnce({
+			...info,
+			duration,
+			streams: info.streams.map((s) => ({ ...s, duration })),
+		});
+		const decoder = await createFourSecondDecoder(119, finalDurationUs);
+		try {
+			await expect(
+				decoder.decodeAll(30, undefined, undefined, vi.fn(), [
+					{
+						id: "a",
+						startMs: 0,
+						endMs: Math.round((duration * 1000) / speed) + 1000,
+						speed,
+						freezeFrames: [{ id: "hold", offsetMs: 3990, durationMs: 1000 }],
+					},
+				]),
+			).rejects.toThrow(/ended early|Missing decoded clip frame/);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it("detects missing footage in an isolated sample of the resumed segment", async () => {
+		const decoder = await createFourSecondDecoder(116, 33333);
+		try {
+			await expect(
+				decoder.decodeSampleWindow(
+					30,
+					undefined,
+					undefined,
+					vi.fn(),
+					[
+						{
+							id: "a",
+							startMs: 0,
+							endMs: 5000,
+							speed: 1,
+							freezeFrames: [{ id: "hold", offsetMs: 3880, durationMs: 1000 }],
+						},
+					],
+					147,
+					3,
+				),
+			).rejects.toThrow(/ended early|Missing decoded sample frame/);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it("retains ordinary EOF padding without a freeze", async () => {
+		const decoder = await createFourSecondDecoder(116, 33333);
+		const render = vi.fn();
+		try {
+			await decoder.decodeAll(30, undefined, undefined, render, [
+				{ id: "a", startMs: 0, endMs: 4000, speed: 1 },
+			]);
+			expect(render).toHaveBeenCalledTimes(120);
+		} finally {
+			decoder.destroy();
+		}
+	});
+	it("holds the last presented frame when the requested freeze is between the last PTS and EOF", async () => {
+		const decoder = await createFourSecondDecoder();
+		const frames: number[] = [];
+		await decoder.decodeAll(
+			30,
+			undefined,
+			undefined,
+			async (frame) => {
+				frames.push(frame!.timestamp);
+			},
+			[
+				{
+					id: "a",
+					startMs: 0,
+					endMs: 5000,
+					speed: 1,
+					freezeFrames: [{ id: "hold", offsetMs: 3990, durationMs: 1000 }],
+				},
+			],
+		);
+		expect(frames).toHaveLength(150);
+		expect(new Set(frames.slice(119)).size).toBe(1);
+		decoder.destroy();
+	});
+	it.each([
+		[false, 3, 0, 2400],
+		[true, 3, 0, 2400],
+		[false, 0.1, 5, 2405],
+	])("emits real gap frames (reordered: %s, speed: %s)", async (reordered, speed, firstSource, secondSource) => {
+		const decoder = await createFourSecondDecoder();
 		const clips = [
 			{
 				id: "a",

@@ -445,6 +445,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 							(other) => other.span.start === item.span.end,
 						)}
 						videoPath={videoPath}
+						freezeSpans={item.freezeSpans}
 						sourceSpan={item.sourceSpan ?? item.span}
 						speedValue={item.speedValue}
 					>
@@ -480,6 +481,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 									onSelect={() => onSelectClip?.(item.id)}
 									variant="audio"
 									waveformPeaks={track.peaks}
+									freezeSpans={item.freezeSpans}
 									waveformSegmentSpan={item.sourceSpan ?? item.span}
 									waveformGain={Math.max(0, Math.min(1, settings.volume))}
 									waveformNormalize={Boolean(settings.normalize)}

@@ -4,8 +4,20 @@ import {
 	type MaskClock,
 	type MaskGroup,
 	type MaskTrack,
+	maskElapsed,
+	maskSourceTime,
+	maskTimingSections,
+	relativeMaskSections,
 } from "./annotations/tracking";
-import { type ClipRegion, getClipSourceStartMs, sortClipRegions } from "./types";
+import {
+	type ClipRegion,
+	getClipFreezeTimelineSpans,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	projectClipSourceTime,
+	projectClipTimelineTime,
+	sortClipRegions,
+} from "./types";
 
 /** Primary footage is a sequence. Source in-points survive every ripple edit. */
 export function closeClipGaps(clips: ClipRegion[]): ClipRegion[] {
@@ -49,16 +61,39 @@ function safeSpeed(clip: ClipRegion): number {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
-function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
-	const source = getClipSourceStartMs(before) + (time - before.startMs) * safeSpeed(before);
+// Moved masks can have their own relative holds. Rebuild only when the clip clock changes.
+function holdTimingChanged(before: ClipRegion, after: ClipRegion) {
+	const a = before.freezeFrames ?? [],
+		b = after.freezeFrames ?? [];
+	if (!a.length && !b.length) return false;
+	return (
+		a.length !== b.length ||
+		safeSpeed(before) !== safeSpeed(after) ||
+		getClipSourceStartMs(before) !== getClipSourceStartMs(after) ||
+		a.some((h, i) => h.offsetMs !== b[i].offsetMs || h.durationMs !== b[i].durationMs)
+	);
+}
+
+export function mapWithinClip(time: number, before: ClipRegion, after: ClipRegion): number {
+	if (before.freezeFrames?.length || after.freezeFrames?.length) {
+		// Only follow the clip edge when the edit did not reveal more source footage.
+		if (time === before.endMs && getClipSourceEndMs(after) <= getClipSourceEndMs(before))
+			return after.endMs;
+		// A source frame alone cannot identify an anchor inside a retained hold.
+		const hold = getClipFreezeTimelineSpans(before).find(
+			(h) => time >= h.startMs && time <= h.endMs,
+		);
+		if (hold) {
+			const next = getClipFreezeTimelineSpans(after).find((h) => h.id === hold.id);
+			if (next)
+				return time === hold.endMs
+					? next.endMs
+					: next.startMs + Math.min(time - hold.startMs, next.durationMs);
+		}
+	}
+	const source = projectClipTimelineTime(time, before);
 	return Math.round(
-		Math.max(
-			after.startMs,
-			Math.min(
-				after.endMs,
-				after.startMs + (source - getClipSourceStartMs(after)) / safeSpeed(after),
-			),
-		),
+		Math.max(after.startMs, Math.min(after.endMs, projectClipSourceTime(source, after))),
 	);
 }
 
@@ -84,13 +119,22 @@ export function mapClipSequenceTime(
 	return following ? after.find((clip) => clip.id === following.id)!.startMs : afterEnd;
 }
 
+function startsInGap(time: number, clips: ClipRegion[]) {
+	return (
+		clips.some((clip) => clip.startMs > time) &&
+		!clips.some((clip) => clip.startMs <= time && time < clip.endMs)
+	);
+}
+
 /** Imported audio keeps its duration while its timeline anchor follows the edit. */
 export function rippleRegionAnchors<T extends { startMs: number; endMs: number }>(
 	regions: T[],
 	before: ClipRegion[],
 	after: ClipRegion[],
+	preserveGaps = false,
 ): T[] {
 	return regions.map((region) => {
+		if (preserveGaps && startsInGap(region.startMs, before)) return region;
 		const startMs = mapClipSequenceTime(region.startMs, before, after);
 		return { ...region, startMs, endMs: startMs + region.endMs - region.startMs };
 	});
@@ -118,12 +162,11 @@ export function retainedClocks(
 	{ motion, maskTrack, maskGroup }: EffectClocks,
 	elapsed: number,
 	rate = 1,
-	elapsedForMasks = elapsed,
 ) {
 	return {
 		...(motion && { motion: retainedMotion(motion, elapsed, rate) }),
-		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsedForMasks, rate) }),
-		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsedForMasks, rate) }),
+		...(maskTrack && { maskTrack: advanceMaskClock(maskTrack, elapsed, rate) }),
+		...(maskGroup && { maskGroup: advanceMaskClock(maskGroup, elapsed, rate) }),
 	};
 }
 
@@ -135,6 +178,8 @@ function clockContinues(
 	return (
 		!next ||
 		(previous &&
+			!previous.holds?.length &&
+			!next.holds?.length &&
 			previous.rate === next.rate &&
 			Math.abs(previous.offsetMs + elapsed * previous.rate - next.offsetMs) < 1e-7)
 	);
@@ -143,37 +188,60 @@ function clockContinues(
 /** Map the retained footage covered by each connected effect through a sequence edit. */
 export function rippleRegions<
 	T extends { id?: string; startMs: number; endMs: number } & EffectClocks,
->(regions: T[], before: ClipRegion[], after: ClipRegion[]): T[] {
+>(regions: T[], before: ClipRegion[], after: ClipRegion[], preserveGaps = false): T[] {
 	const byId = new Map(after.map((clip) => [clip.id, clip]));
+	const ordered = preserveGaps ? sortClipRegions(before) : before;
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
 	return regions.flatMap((region) => {
-		const retainedSpans = before.flatMap((clip) => {
+		// A gap anchors the start, but the rest of the annotation can still cover
+		// footage. Keep the gap prefix on the first covered clip's clock.
+		const firstAfterGap =
+			preserveGaps && startsInGap(region.startMs, before)
+				? ordered.find((clip) => clip.startMs > region.startMs)
+				: undefined;
+		if (firstAfterGap && region.endMs <= firstAfterGap.startMs) return [region];
+		const retainedSpans = ordered.flatMap((clip, index) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];
-			const retainedStart =
-				clip.startMs +
-				(getClipSourceStartMs(next) - getClipSourceStartMs(clip)) / safeSpeed(clip);
+			const retainedStart = projectClipSourceTime(getClipSourceStartMs(next), clip);
 			const start = Math.max(region.startMs, clip.startMs, retainedStart);
 			const end = Math.min(region.endMs, clip.endMs);
 			if (end <= start) return [];
-			const startMs = mapWithinClip(start, clip, next);
-			const endMs = mapWithinClip(end, clip, next);
+			const footageStartMs = mapWithinClip(start, clip, next);
+			const startMs = clip === firstAfterGap ? region.startMs : footageStartMs;
+			let endMs = mapWithinClip(end, clip, next);
+			// Keep the gap tail on the same motion clock as the attached footage.
+			// A longer hold may consume some or all of that tail.
+			const following = ordered[index + 1];
+			if (
+				preserveGaps &&
+				following &&
+				following.startMs > clip.endMs &&
+				region.endMs > clip.endMs
+			) {
+				endMs = Math.max(endMs, Math.min(region.endMs, following.startMs));
+			}
 			// Anchor masks to the source frame at the rounded timeline in-point.
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);
-			const elapsedForMasks =
-				clip.startMs -
-				region.startMs +
-				(getClipSourceStartMs(next) -
-					getClipSourceStartMs(clip) +
-					(startMs - next.startMs) * newSpeed) /
-					oldSpeed;
-			const clocks = retainedClocks(
-				region,
-				start - region.startMs,
-				newSpeed / oldSpeed,
-				elapsedForMasks,
-			);
+			const elapsed = clip === firstAfterGap ? 0 : start - region.startMs;
+			const clocks = retainedClocks(region, elapsed, newSpeed / oldSpeed);
+			if (clocks.maskTrack || clocks.maskGroup) {
+				// Apply rounding in source time. Advancing the old timeline by this
+				// amount could apply its fitted speed twice or land inside a hold.
+				const shift =
+					(maskSourceTime(next, footageStartMs) - maskSourceTime(clip, start)) / newSpeed;
+				if (clocks.maskTrack) clocks.maskTrack.offsetMs += shift * clocks.maskTrack.rate;
+				if (clocks.maskGroup) clocks.maskGroup.offsetMs += shift * clocks.maskGroup.rate;
+			}
+			if ((clocks.maskTrack || clocks.maskGroup) && holdTimingChanged(clip, next)) {
+				const holds = relativeMaskSections(maskTimingSections(next), startMs, endMs);
+				for (const clock of [clocks.maskTrack, clocks.maskGroup]) {
+					if (!clock) continue;
+					if (holds.length) clock.holds = holds;
+					else delete clock.holds;
+				}
+			}
 			return endMs > startMs ? [{ startMs, endMs, ...clocks }] : [];
 		});
 		if (retainedSpans.length === 0) return [];
@@ -209,8 +277,8 @@ export function rippleRegions<
 		return merged
 			.filter(({ maskGroup, startMs, endMs }) => {
 				if (!maskGroup) return true;
-				const { offsetMs, rate, areas } = maskGroup;
-				const end = offsetMs + (endMs - startMs) * rate;
+				const { offsetMs, areas } = maskGroup;
+				const end = maskElapsed(maskGroup, startMs, endMs);
 				return areas.some((area) => area.endMs >= offsetMs && area.startMs <= end);
 			})
 			.map((span, index) => {

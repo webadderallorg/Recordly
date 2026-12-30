@@ -151,6 +151,8 @@ export function getNativeStaticLayoutSkipReasons(
 ): string[] {
 	const reasons: string[] = [];
 	const metal = usesMetalExport(session.config);
+	if (session.config.clipRegions?.some((clip) => clip.freezeFrames?.length))
+		reasons.push("unsupported-freeze-frame-timeline");
 	if (!metal && requiresClipTimelineRendering(session.config.clipRegions))
 		reasons.push("explicit-clip-timeline");
 	if (

@@ -31,6 +31,7 @@ export function planClipMerge(
 	if (ids.size < 2) return null;
 	const ordered = sortClipRegions(clips);
 	const selected = ordered.filter((clip) => ids.has(clip.id));
+	if (selected.some((clip) => clip.freezeFrames?.length)) return null;
 	if (selected.length !== ids.size) return null;
 	const first = selected[0];
 	const audio = getAudioSettings(first.id);

@@ -54,7 +54,14 @@
 		"mutedState": "音声はミュートされています",
 		"unmutedState": "音声を再生中です",
 		"separateClipFromAudio": "クリップと音声を分離",
-		"delete": "クリップを削除"
+		"delete": "クリップを削除",
+		"freeze": {
+			"title": "フリーズフレーム",
+			"add": "再生ヘッドの位置でフリーズ",
+			"empty": "再生ヘッドの位置で映像を静止させたままタイムラインを進めます。",
+			"at": "{{time}} の位置",
+			"remove": "フリーズフレームを削除"
+		}
 	},
 	"effects": {
 		"title": "動画エフェクト",

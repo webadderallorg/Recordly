@@ -217,3 +217,21 @@ it("preserves recorded Caps Lock states even when the first toggle turns it off"
 	expect(loaded.map((region) => region.content)).toEqual(["Caps Lock Off", "Caps Lock On"]);
 	expect(loaded.map((region) => shortcutKeys(region.content))).toEqual([["⇪ Off"], ["⇪ On"]]);
 });
+
+it("imports shortcuts on the held frame and after a freeze at clip speed", () => {
+	const clip = {
+		id: "held",
+		startMs: 0,
+		endMs: 3000,
+		sourceStartMs: 1000,
+		speed: 2,
+		freezeFrames: [{ id: "h", offsetMs: 400, durationMs: 2000 }],
+	};
+	const blocks = buildShortcutBlocks([...markers], [clip], 3000, []);
+	expect(blocks.map((b) => [b.startMs, b.endMs, b.content])).toEqual([
+		[50, 1200, "Cmd+Shift+P"],
+		[2250, 3000, "Cmd+V"],
+	]);
+	const trimmed = { ...clip, endMs: 2200 };
+	expect(buildShortcutBlocks([...markers], [trimmed], 2200, [])).toEqual([blocks[0]]);
+});

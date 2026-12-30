@@ -197,3 +197,84 @@ it("does not overwrite a newer primary while reconnecting recovered media", asyn
 	).rejects.toThrow("relinkProjectChanged");
 	expect(JSON.parse(await fs.readFile(target, "utf-8"))).toEqual(newer);
 });
+
+it.each(["editor", "history"])("requires a frame at a terminal hold in %s", async (location) => {
+	const clip = {
+		id: "trimmed",
+		startMs: 0,
+		endMs: 833,
+		speed: 3,
+		sourceStartMs: 0,
+		sourceEndMs: 1000,
+		freezeFrames: [{ id: "terminal", offsetMs: 1000, durationMs: 500 }],
+	};
+	project.editor = { clipRegions: location === "editor" ? [clip] : [] };
+	project.history =
+		location === "history"
+			? { version: 1, values: [clip], past: [{ clipRegions: [0] }] }
+			: undefined;
+	const original = JSON.stringify(project);
+	await fs.writeFile(target, original);
+	const choose = async () => replacement;
+	const metadata = { width: 1920, height: 1080, frameRate: 30 };
+	probe.mockResolvedValueOnce({ ...metadata, duration: 1 });
+	await expect(relinkProjectRecording(target, choose, probe)).rejects.toThrow(
+		"relinkRecordingTooShort",
+	);
+	expect(await fs.readFile(target, "utf-8")).toBe(original);
+	probe.mockResolvedValueOnce({ ...metadata, duration: 1.034 });
+	await expect(relinkProjectRecording(target, choose, probe)).resolves.toMatchObject({
+		success: true,
+	});
+});
+
+it("allows rounding at the moving out-point only when the held frame is inside the stream", async () => {
+	project.editor = {
+		clipRegions: [
+			{
+				id: "offset",
+				startMs: 0,
+				endMs: 770,
+				sourceStartMs: 750,
+				speed: 1,
+				freezeFrames: [{ id: "held", offsetMs: 250, durationMs: 500 }],
+			},
+		],
+	};
+	delete project.history;
+	await fs.writeFile(target, JSON.stringify(project));
+	const choose = async () => replacement;
+	const metadata = { width: 1920, height: 1080, frameRate: 30, duration: 1.03 };
+	probe.mockResolvedValueOnce({ ...metadata, streamDuration: 1 });
+	await expect(relinkProjectRecording(target, choose, probe)).rejects.toThrow(
+		"relinkRecordingTooShort",
+	);
+	// The 1000 ms hold is covered but the 1020 ms moving out-point needs rounding tolerance.
+	probe.mockResolvedValueOnce({ ...metadata, duration: 1.005 });
+	await expect(relinkProjectRecording(target, choose, probe)).resolves.toMatchObject({
+		success: true,
+	});
+});
+
+it("relinks the original recording with held clips in both the editor and undo history", async () => {
+	const clip = {
+		id: "held",
+		startMs: 0,
+		endMs: 7000,
+		sourceStartMs: 2000,
+		speed: 2,
+		freezeFrames: [{ id: "f", offsetMs: 1000, durationMs: 2000 }],
+	};
+	project.editor = { clipRegions: [clip] };
+	project.history = {
+		version: 1,
+		values: [{ ...clip, speed: 1, endMs: 12000 }],
+		past: [{ clipRegions: [0] }],
+	};
+	expect(requiredRecordingDurationMs(project)).toBe(12000);
+	await fs.writeFile(target, JSON.stringify(project));
+	await expect(relinkProjectRecording(target, async () => replacement, probe)).resolves.toEqual({
+		success: true,
+		path: target,
+	});
+});

@@ -54,7 +54,14 @@
 		"mutedState": "Âm thanh đã tắt",
 		"unmutedState": "Âm thanh đang phát",
 		"separateClipFromAudio": "Tách đoạn video khỏi âm thanh",
-		"delete": "Xóa đoạn video"
+		"delete": "Xóa đoạn video",
+		"freeze": {
+			"title": "Khung hình đóng băng",
+			"add": "Đóng băng tại đầu phát",
+			"empty": "Giữ nguyên khung hình tại đầu phát trong khi dòng thời gian vẫn chạy.",
+			"at": "Tại {{time}}",
+			"remove": "Xóa khung hình đóng băng"
+		}
 	},
 	"effects": {
 		"title": "Hiệu ứng video",

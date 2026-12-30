@@ -205,3 +205,128 @@ it("merges contiguous tracked spans only when mask sample time and rate agree", 
 		{ startMs: 2800, endMs: 4400, maskTrack: { offsetMs: 5700, rate: 4 } },
 	]);
 });
+
+it("keeps effects and audio anchors inside a retained hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const effect = { startMs: 1500, endMs: 2000 };
+	expect(rippleRegions([effect], [clip], [clip])).toEqual([effect]);
+	const moved = { ...clip, startMs: 500, endMs: 6500 };
+	expect(rippleRegionAnchors([effect], [clip], [moved])).toEqual([
+		{ startMs: 2000, endMs: 2500 },
+	]);
+	const longer = {
+		...clip,
+		endMs: 7000,
+		freezeFrames: [{ ...clip.freezeFrames[0], durationMs: 3000 }],
+	};
+	expect(mapClipSequenceTime(3000, [clip], [longer])).toBe(4000);
+	expect(mapClipSequenceTime(1750, [clip], [longer])).toBe(1750);
+});
+
+it("preserves fractional source anchors just after a slow hold", () => {
+	const hold = { id: "hold", offsetMs: 1000, durationMs: 2000 };
+	const clip = { id: "clip", startMs: 0, endMs: 18000, speed: 0.25, freezeFrames: [hold] };
+	const anchors = [{ startMs: 6001, endMs: 7000 }];
+	expect(rippleRegionAnchors(anchors, [clip], [clip])).toEqual(anchors);
+	expect(
+		rippleRegionAnchors(
+			anchors,
+			[clip],
+			[{ ...clip, endMs: 19000, freezeFrames: [{ ...hold, durationMs: 3000 }] }],
+		),
+	).toEqual([{ startMs: 7001, endMs: 8000 }]);
+});
+
+it.each([
+	1000, 4000,
+])("keeps an effect on its original footage when extending a clip with a hold at %i", (offsetMs) => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 5000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs, durationMs: 1000 }],
+	};
+	const extended = changeClipSpan(clip, 0, 7000, 8000);
+	expect(extended.endMs).toBe(7000);
+	const effect = { startMs: 3500, endMs: 5000 };
+	expect(rippleRegions([effect], [clip], [extended])).toEqual([effect]);
+});
+
+it("keeps an animated annotation continuous from held footage into a gap", () => {
+	const first = { id: "a", startMs: 0, endMs: 1000, speed: 1 };
+	const second = { id: "b", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...first,
+		endMs: 1500,
+		freezeFrames: [{ id: "f", offsetMs: 500, durationMs: 500 }],
+	};
+	const key = { atMs: 0, dx: 0, dy: 0, rotation: 0, scale: 1, opacity: 1 };
+	const annotation = {
+		id: "title",
+		startMs: 900,
+		endMs: 1900,
+		motion: {
+			anchor: "overlay" as const,
+			trigger: "start" as const,
+			easing: "smooth" as const,
+			keys: [key, { ...key, atMs: 1000, dx: 30 }],
+		},
+	};
+	const before = [first, second];
+	const after = [held, second];
+	const updated = rippleRegions([annotation], before, after, true);
+	expect(updated).toEqual([{ ...annotation, startMs: 1400 }]);
+	expect(rippleRegions(updated, after, before, true)).toEqual([annotation]);
+	expect(rippleRegions([{ startMs: 900, endMs: 1000 }], before, after, true)).toEqual([
+		{ startMs: 1400, endMs: 1500 },
+	]);
+});
+
+it("keeps a gap start fixed while the covered footage follows a hold", () => {
+	const first = { id: "a", startMs: 0, endMs: 1000, speed: 1 };
+	const second = { id: "b", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...second,
+		endMs: 4000,
+		freezeFrames: [{ id: "hold", offsetMs: 200, durationMs: 1000 }],
+	};
+	const before = [first, second];
+	const after = [first, held];
+	const annotation = { id: "label", startMs: 1500, endMs: 2700 };
+	const gap = { id: "gap", startMs: 1100, endMs: 2000 };
+	const updated = rippleRegions([gap, annotation], before, after, true);
+	expect(updated).toEqual([gap, { ...annotation, endMs: 3700 }]);
+	expect(rippleRegions(updated, after, before, true)).toEqual([gap, annotation]);
+	expect(rippleRegionAnchors([annotation], before, after, true)).toEqual([annotation]);
+});
+
+it("anchors the mask clock to the gap start when its footage freezes", () => {
+	const clip = { id: "a", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...clip,
+		endMs: 4000,
+		freezeFrames: [{ id: "hold", offsetMs: 200, durationMs: 1000 }],
+	};
+	const mask = {
+		id: "mask",
+		startMs: 1500,
+		endMs: 2700,
+		maskTrack: { offsetMs: 100, rate: 1, keys: [] },
+	};
+	const updated = rippleRegions([mask], [clip], [held], true);
+	expect(updated).toEqual([
+		{
+			...mask,
+			endMs: 3700,
+			maskTrack: { ...mask.maskTrack, holds: [{ startMs: 700, endMs: 1700 }] },
+		},
+	]);
+	expect(rippleRegions(updated, [held], [clip], true)).toEqual([mask]);
+});

@@ -3,6 +3,8 @@ import {
 	type CursorTelemetryPoint,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
+	terminalHoldSourceMs,
 	type ZoomFocus,
 } from "../types";
 import { getCursorPressIntervals } from "../videoPlayback/cursorPress";
@@ -229,7 +231,12 @@ export function buildInteractionZoomSuggestions(params: {
 		clipRegions.length > 0
 			? Math.max(
 					normalizedSamples[normalizedSamples.length - 1].timeMs,
-					...clipRegions.map(getClipSourceEndMs),
+					// A known button with no release stays down through the final held frame.
+					...clipRegions.map((clip) => {
+						const heldEnd = terminalHoldSourceMs(clip);
+						const end = getClipSourceEndMs(clip);
+						return heldEnd === undefined ? end : Math.max(end, heldEnd + 1);
+					}),
 				)
 			: totalMs;
 	const clickCandidates = detectInteractionCandidates(normalizedSamples, recordingEndMs).filter(
@@ -249,12 +256,16 @@ export function buildInteractionZoomSuggestions(params: {
 					.map((clip) => {
 						const sourceStart = getClipSourceStartMs(clip);
 						const sourceEnd = getClipSourceEndMs(clip);
-						const speed =
-							Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
+						const heldEnd = terminalHoldSourceMs(clip);
 						const candidates = clickCandidates.flatMap((candidate) => {
 							const end = candidate.endTimeMs ?? candidate.centerTimeMs;
+							// At high speeds a hold can round to the end before the nominal source out-point.
+							const pastClip =
+								heldEnd === undefined
+									? candidate.centerTimeMs >= sourceEnd
+									: candidate.centerTimeMs > heldEnd;
 							if (
-								candidate.centerTimeMs >= sourceEnd ||
+								pastClip ||
 								end < sourceStart ||
 								(end === sourceStart && candidate.centerTimeMs < sourceStart)
 							)
@@ -262,14 +273,14 @@ export function buildInteractionZoomSuggestions(params: {
 							return [
 								{
 									...candidate,
-									centerTimeMs:
-										clip.startMs +
-										(Math.max(candidate.centerTimeMs, sourceStart) -
-											sourceStart) /
-											speed,
+									centerTimeMs: projectClipSourceTime(
+										Math.max(candidate.centerTimeMs, sourceStart),
+										clip,
+									),
 									endTimeMs:
-										clip.startMs +
-										(Math.min(end, sourceEnd) - sourceStart) / speed,
+										heldEnd !== undefined && end > heldEnd
+											? clip.endMs
+											: projectClipSourceTime(Math.min(end, sourceEnd), clip),
 								},
 							];
 						});

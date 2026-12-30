@@ -383,6 +383,19 @@ export interface TrimRegion {
 	endMs: number;
 }
 
+export const MIN_FREEZE_FRAME_DURATION_MS = 100;
+export const MAX_FREEZE_FRAME_DURATION_MS = 30_000;
+export const DEFAULT_FREEZE_FRAME_DURATION_MS = 2_000;
+
+/** Holds one source frame of a clip on screen while output time keeps running. */
+export interface ClipFreezeFrame {
+	id: string;
+	/** Source-time offset (ms) from the clip start of the frame to hold. */
+	offsetMs: number;
+	/** How long the frame stays on screen in the output (ms). */
+	durationMs: number;
+}
+
 export interface ClipRegion {
 	id: string;
 	/** Where the clip sits on the timeline. */
@@ -403,14 +416,109 @@ export interface ClipRegion {
 	speed: number;
 	muted?: boolean;
 	showSourceAudio?: boolean;
+	/** Held frames. The clip's endMs already includes their total duration. */
+	freezeFrames?: ClipFreezeFrame[];
 }
 
+export interface ClipFreezeTimelineSpan {
+	id: string;
+	clipId: string;
+	startMs: number;
+	endMs: number;
+	sourceMs: number;
+	durationMs: number;
+}
+
+export function getClipFreezeTotalMs(clip: ClipRegion): number {
+	return (clip.freezeFrames ?? []).reduce(
+		(totalMs, freezeFrame) => totalMs + Math.max(0, freezeFrame.durationMs),
+		0,
+	);
+}
+
+export function getSortedClipFreezeFrames(clip: ClipRegion): ClipFreezeFrame[] {
+	return [...(clip.freezeFrames ?? [])].sort((left, right) => left.offsetMs - right.offsetMs);
+}
+
+/** Timeline spans of a clip's holds, in playback order. */
+export function getClipFreezeTimelineSpans(clip: ClipRegion): ClipFreezeTimelineSpan[] {
+	const speed = getSafeClipSpeed(clip);
+	let heldBeforeMs = 0;
+
+	return getSortedClipFreezeFrames(clip).map((freezeFrame) => {
+		const durationMs = Math.max(0, freezeFrame.durationMs);
+		const startMs = Math.round(clip.startMs + freezeFrame.offsetMs / speed + heldBeforeMs);
+		heldBeforeMs += durationMs;
+		return {
+			id: freezeFrame.id,
+			clipId: clip.id,
+			startMs,
+			endMs: startMs + durationMs,
+			sourceMs: Math.round(getClipSourceStartMs(clip) + freezeFrame.offsetMs),
+			durationMs,
+		};
+	});
+}
+
+/** A trim can leave a held frame exactly at the moving footage's exclusive end. */
+export function terminalHoldSourceMs(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length) return undefined;
+	const holds = getClipFreezeTimelineSpans(clip);
+	const last = holds[holds.length - 1];
+	return last?.endMs === clip.endMs ? last.sourceMs : undefined;
+}
+
+export function isFreezeFrameAtTime(timeMs: number, clips: ClipRegion[]): boolean {
+	const clip = findClipAtTimelineTime(timeMs, clips);
+	return Boolean(
+		clip?.freezeFrames?.length &&
+			getClipFreezeTimelineSpans(clip).some(
+				(span) => span.startMs <= timeMs && timeMs < span.endMs,
+			),
+	);
+}
+
+/** Constant-rate sections for the preview and export clocks. A zero rate holds a single frame. */
+export function getClipPlaybackSections(clips: ClipRegion[]) {
+	return clips.flatMap((item) => {
+		if (!item.freezeFrames?.length) return [item];
+		const sections: ClipRegion[] = [];
+		let startMs = item.startMs;
+		let sourceStartMs = getClipSourceStartMs(item);
+		const { freezeFrames: _holds, ...rest } = item;
+		function appendMovingSection(endMs: number, sourceEndMs: number) {
+			if (endMs <= startMs) return;
+			const section = { ...rest, startMs, endMs, sourceStartMs, sourceEndMs };
+			// Hold boundaries round independently. Even when the out-point rounds
+			// back to the same duration, the nominal rate can miss it in source time.
+			if (sourceEndMs > sourceStartMs) {
+				section.speed = (sourceEndMs - sourceStartMs) / (endMs - startMs);
+			}
+			sections.push(section);
+		}
+		for (const hold of getClipFreezeTimelineSpans(item)) {
+			appendMovingSection(hold.startMs, hold.sourceMs);
+			sections.push({
+				...rest,
+				startMs: hold.startMs,
+				endMs: hold.endMs,
+				sourceStartMs: hold.sourceMs,
+				sourceEndMs: hold.sourceMs,
+				speed: 0,
+			});
+			startMs = hold.endMs;
+			sourceStartMs = hold.sourceMs;
+		}
+		appendMovingSection(item.endMs, getClipSourceEndMs(item));
+		return sections;
+	});
+}
 export function getClipSourceStartMs(clip: ClipRegion): number {
 	return Number.isFinite(clip.sourceStartMs) ? (clip.sourceStartMs as number) : clip.startMs;
 }
 
 export function getClipSourceEndMs(clip: ClipRegion): number {
-	const displayDurationMs = Math.max(0, clip.endMs - clip.startMs);
+	const displayDurationMs = Math.max(0, clip.endMs - clip.startMs - getClipFreezeTotalMs(clip));
 	const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 	const start = getClipSourceStartMs(clip);
 	// Trims and splits may copy a stale out-point. Only honor it if it still
@@ -443,7 +551,7 @@ export function sortClipRegions(clips: ClipRegion[]): ClipRegion[] {
 	return [...clips].sort((left, right) => left.startMs - right.startMs);
 }
 
-function getSafeClipSpeed(clip: ClipRegion) {
+export function getSafeClipSpeed(clip: ClipRegion) {
 	return Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 }
 
@@ -470,6 +578,37 @@ function mapNearestClipBoundary(timeMs: number, clips: ClipRegion[], from: "time
 	return nearestTimeMs;
 }
 
+export function projectClipTimelineTime(timeMs: number, clip: ClipRegion): number {
+	let heldBeforeMs = 0;
+	let resumedSourceMs: number | undefined;
+	for (const span of getClipFreezeTimelineSpans(clip)) {
+		if (timeMs < span.startMs) break;
+		if (timeMs < span.endMs) return span.sourceMs;
+		// Playback resumes at the held source even if the timeline boundary rounded.
+		// A second hold starting here takes precedence.
+		if (timeMs === span.endMs) resumedSourceMs = span.sourceMs;
+		heldBeforeMs += span.durationMs;
+	}
+	if (resumedSourceMs !== undefined) return resumedSourceMs;
+
+	return (
+		getClipSourceStartMs(clip) + (timeMs - clip.startMs - heldBeforeMs) * getSafeClipSpeed(clip)
+	);
+}
+
+/** Preserve sub-millisecond boundaries until each caller chooses how to round. */
+export function projectClipSourceTime(timeMs: number, clip: ClipRegion): number {
+	let heldBeforeMs = 0;
+	for (const span of getClipFreezeTimelineSpans(clip)) {
+		if (span.sourceMs >= timeMs) break;
+		heldBeforeMs += span.durationMs;
+	}
+
+	return (
+		clip.startMs + (timeMs - getClipSourceStartMs(clip)) / getSafeClipSpeed(clip) + heldBeforeMs
+	);
+}
+
 export function mapTimelineTimeToSourceTime(timeMs: number, clips: ClipRegion[]): number {
 	const roundedTimeMs = Math.round(timeMs);
 	const sortedClips = sortClipRegions(clips);
@@ -479,9 +618,7 @@ export function mapTimelineTimeToSourceTime(timeMs: number, clips: ClipRegion[])
 			continue;
 		}
 
-		return Math.round(
-			getClipSourceStartMs(clip) + (roundedTimeMs - clip.startMs) * getSafeClipSpeed(clip),
-		);
+		return Math.round(projectClipTimelineTime(roundedTimeMs, clip));
 	}
 
 	if (sortedClips.length === 0) {
@@ -502,7 +639,7 @@ export function mapSourceTimeToTimelineTime(timeMs: number, clips: ClipRegion[])
 			continue;
 		}
 
-		return Math.round(clip.startMs + (roundedTimeMs - sourceStartMs) / getSafeClipSpeed(clip));
+		return Math.round(projectClipSourceTime(roundedTimeMs, clip));
 	}
 
 	if (sortedClips.length === 0) {

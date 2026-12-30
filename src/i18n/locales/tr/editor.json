@@ -287,12 +287,18 @@
 		"addLayer": "Ekle",
 		"splitClip": "Klibi Böl (C)",
 		"trimStart": "Başlangıcı oynatma konumuna kırp ({{shortcut}})",
-		"trimEnd": "Sonu oynatma konumuna kırp ({{shortcut}})"
+		"trimEnd": "Sonu oynatma konumuna kırp ({{shortcut}})",
+		"freezeFrame": "Oynatma kafasındaki kareyi dondur"
 	},
 	"timeline": {
 		"expand": "Zaman Çizelgesini Genişlet",
 		"collapse": "Zaman Çizelgesini Daralt",
-		"unsupportedSpeed": "Bu hız bu cihazda önizleme için desteklenmiyor."
+		"unsupportedSpeed": "Bu hız bu cihazda önizleme için desteklenmiyor.",
+		"freezeNoClip": "Kareyi dondurmak için oynatma kafasını bir klibin üzerine taşıyın.",
+		"freezeClipOverlap": "Donmuş kare sonraki kliple çakışıyor. Yer açmak için klipleri taşıyın veya bölün.",
+		"freezeZoomOverlap": "Yakınlaştırmalar çakışıyor. Çakışan yakınlaştırmayı taşıyın veya silin.",
+		"freezeTrimBlocked": "Dondurulan karenin sınırından veya dışından kırpın. Hareketli görüntünün bir kısmını koruyun.",
+		"freezeSplitBlocked": "Donmuş kareden sonra bölmek için önce donmuş kareyi kaldırın."
 	},
 	"openRecordingsFolder": "Kayıtlar klasörünü aç",
 	"theme": {

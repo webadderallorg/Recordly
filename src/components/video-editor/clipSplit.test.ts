@@ -185,3 +185,20 @@ it("preserves the original out-point when both halves round up", () => {
 	expect(getClipSourceStartMs(plan.right)).toBe(2);
 	expect(getClipSourceEndMs(plan.right)).toBe(1500);
 });
+
+it("rejects a rounded split that would give the next hold a negative source offset", () => {
+	const clip = {
+		id: "f",
+		startMs: 0,
+		endMs: 5000,
+		speed: 1.5,
+		freezeFrames: [{ id: "hold", offsetMs: 1501, durationMs: 1000 }],
+	};
+	expect(
+		planClipSplit({ clipRegions: [clip], splitMs: 1001, createId: createIdFactory() }),
+	).toBeNull();
+	expect(
+		planClipSplit({ clipRegions: [clip], splitMs: 1000, createId: createIdFactory() })?.right
+			.freezeFrames?.[0].offsetMs,
+	).toBe(1);
+});

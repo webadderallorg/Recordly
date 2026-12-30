@@ -155,6 +155,10 @@ function plan(draft: Draft, step: Step, { editing, motion }: TimelineInput) {
 				)
 					throw new Error("Trim inside the clip.");
 				const trimmed = changeClipSpan(clip, step.startMs, step.endMs, 0);
+				if (trimmed === clip)
+					throw new Error(
+						"Use a freeze frame boundary or a point outside the hold and retain moving footage.",
+					);
 				if (!hasSourceFootage(trimmed)) throw new Error("Trim too short.");
 				next = packClipSequence(clips.map((c) => (c === clip ? trimmed : c)));
 			}

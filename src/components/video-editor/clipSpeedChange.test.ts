@@ -52,7 +52,9 @@ describe("planClipSpeedChange", () => {
 		});
 
 		expect(result).toEqual({
-			clipRegions: [{ id: "clip-1", startMs: 0, endMs: 10_000, speed: 0.5 }],
+			clipRegions: [
+				{ id: "clip-1", startMs: 0, sourceStartMs: 0, endMs: 10_000, speed: 0.5 },
+			],
 			zoomRegions: [],
 		});
 	});
@@ -66,7 +68,7 @@ describe("planClipSpeedChange", () => {
 		});
 
 		expect(result).toEqual({
-			clipRegions: [{ id: "clip-1", startMs: 0, endMs: 3_000, speed: 2 }],
+			clipRegions: [{ id: "clip-1", startMs: 0, sourceStartMs: 0, endMs: 3_000, speed: 2 }],
 			zoomRegions: [],
 		});
 	});
@@ -80,7 +82,7 @@ describe("planClipSpeedChange", () => {
 		});
 
 		expect(result).toEqual({
-			clipRegions: [{ id: "clip-1", startMs: 0, endMs: 8_000, speed: 0.5 }],
+			clipRegions: [{ id: "clip-1", startMs: 0, sourceStartMs: 0, endMs: 8_000, speed: 0.5 }],
 			zoomRegions: [],
 		});
 	});
@@ -116,7 +118,9 @@ describe("planClipSpeedChange", () => {
 		});
 
 		expect(result).toEqual({
-			clipRegions: [{ id: "clip-1", startMs: 1_000, endMs: 9_000, speed: 0.5 }],
+			clipRegions: [
+				{ id: "clip-1", startMs: 1_000, sourceStartMs: 1_000, endMs: 9_000, speed: 0.5 },
+			],
 			zoomRegions: [
 				{
 					id: "zoom-1",
@@ -153,7 +157,9 @@ describe("planClipSpeedChange", () => {
 		});
 
 		expect(result).toEqual({
-			clipRegions: [{ id: "clip-1", startMs: 2_000, endMs: 10_000, speed: 0.5 }],
+			clipRegions: [
+				{ id: "clip-1", startMs: 2_000, sourceStartMs: 2_000, endMs: 10_000, speed: 0.5 },
+			],
 			zoomRegions: [
 				{
 					id: "zoom-before",
@@ -197,5 +203,84 @@ describe("planClipSpeedChange", () => {
 		}) as BlockedClipSpeedChange;
 
 		expect(result.blockedReason).toBe("zoom-overlap");
+	});
+
+	it("rounds held footage on the source clock before checking the next clip", () => {
+		const clip = {
+			id: "clip-1",
+			startMs: 0,
+			endMs: 101,
+			speed: 1.6,
+			freezeFrames: [{ id: "hold", offsetMs: 0, durationMs: 100 }],
+		};
+		const input = { selectedClipId: clip.id, speed: 0.7, zoomRegions: [] };
+		expect(planClipSpeedChange({ ...input, clipRegions: [clip] })).toMatchObject({
+			clipRegions: [{ endMs: 103, freezeFrames: clip.freezeFrames }],
+		});
+		expect(
+			planClipSpeedChange({
+				...input,
+				clipRegions: [clip, { id: "clip-2", startMs: 102, endMs: 600, speed: 1 }],
+			}),
+		).toEqual({ blockedReason: "clip-overlap" });
+	});
+
+	it("retains the exact held source out-point when playback duration rounds up", () => {
+		const clip = {
+			id: "clip-1",
+			startMs: 0,
+			endMs: 1099,
+			speed: 1,
+			freezeFrames: [{ id: "hold", offsetMs: 999, durationMs: 100 }],
+		};
+		const result = planClipSpeedChange({
+			selectedClipId: clip.id,
+			speed: 2,
+			clipRegions: [clip],
+			zoomRegions: [],
+		});
+		expect(result).toMatchObject({
+			clipRegions: [{ endMs: 600, sourceEndMs: 999, freezeFrames: clip.freezeFrames }],
+		});
+	});
+
+	it("keeps freeze frames and later zooms on the same footage when the clip speed changes", () => {
+		const freezeFrames = [{ id: "freeze-1", offsetMs: 4_000, durationMs: 2_000 }];
+		const result = planClipSpeedChange({
+			clipRegions: [{ id: "clip-1", startMs: 0, endMs: 12_000, speed: 1, freezeFrames }],
+			zoomRegions: [
+				{
+					id: "zoom-after",
+					startMs: 8_000,
+					endMs: 9_000,
+					depth: 2,
+					focus: { cx: 0.5, cy: 0.5 },
+				},
+			],
+			selectedClipId: "clip-1",
+			speed: 2,
+		});
+
+		expect(result).toEqual({
+			clipRegions: [
+				{
+					id: "clip-1",
+					startMs: 0,
+					sourceStartMs: 0,
+					endMs: 7_000,
+					speed: 2,
+					freezeFrames,
+				},
+			],
+			zoomRegions: [
+				{
+					id: "zoom-after",
+					startMs: 5_000,
+					endMs: 5_500,
+					depth: 2,
+					focus: { cx: 0.5, cy: 0.5 },
+				},
+			],
+		});
 	});
 });

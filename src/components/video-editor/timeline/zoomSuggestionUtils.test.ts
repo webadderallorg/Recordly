@@ -85,6 +85,67 @@ describe("auto zooms on edited clips", () => {
 		});
 	});
 
+	it("recognizes a press at the final held source frame but excludes removed clicks", () => {
+		const clip = {
+			id: "a",
+			startMs: 0,
+			endMs: 7000,
+			speed: 1,
+			freezeFrames: [{ id: "hold", offsetMs: 4000, durationMs: 3000 }],
+		};
+		const clicks = (at: number) => [makeClick(at), makeClick(at + 100, 0.5, 0.5, "mouseup")];
+		expect(suggest(clicks(4000), [clip], 7000).suggestions).toMatchObject([
+			{ end: clip.endMs },
+		]);
+		const releasedAtHold = [makeClick(3900), makeClick(4000, 0.5, 0.5, "mouseup")];
+		expect(suggest(releasedAtHold, [clip], 7000).suggestions[0].end).toBeLessThan(clip.endMs);
+		const stillDown = buildInteractionZoomSuggestions({
+			cursorTelemetry: [{ ...makeClick(4000), mouseButton: 1 }],
+			clipRegions: [clip],
+			totalMs: clip.endMs,
+			motion,
+		});
+		expect(stillDown.suggestions).toMatchObject([{ end: clip.endMs }]);
+		expect(suggest(clicks(4001), [clip], 7000).suggestions).toEqual([]);
+		expect(
+			suggest(clicks(4000), [{ ...clip, endMs: 4000, freezeFrames: [] }], 4000).suggestions,
+		).toEqual([]);
+	});
+
+	it("excludes presses after a hold rounded to the clip end at high speed", () => {
+		const clip = {
+			id: "fast",
+			startMs: 0,
+			endMs: 4000,
+			speed: 4,
+			freezeFrames: [{ id: "hold", offsetMs: 11998, durationMs: 1000 }],
+		};
+		const presses = (at: number) => [makeClick(at), makeClick(at + 100, 0.5, 0.5, "mouseup")];
+		expect(suggest(presses(11998), [clip], clip.endMs).suggestions).toMatchObject([
+			{ end: clip.endMs },
+		]);
+		expect(suggest(presses(11999), [clip], clip.endMs).suggestions).toEqual([]);
+	});
+
+	it("projects presses after holds before adding zoom padding", () => {
+		const result = suggest(
+			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],
+			[
+				{
+					id: "fast",
+					startMs: 1000,
+					endMs: 7000,
+					sourceStartMs: 4000,
+					speed: 2,
+					freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+				},
+			],
+			7000,
+		);
+		expect(result.suggestions).toMatchObject([
+			{ start: 5000 - leadInMs, end: 5000 + holdMs + exitMs },
+		]);
+	});
 	it("scales click and release times by clip speed before padding the timeline block", () => {
 		const result = suggest(
 			[makeClick(8000), makeClick(8160, 0.5, 0.5, "mouseup")],

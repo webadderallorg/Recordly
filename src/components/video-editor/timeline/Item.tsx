@@ -9,6 +9,7 @@ import {
 	Mouse,
 	MusicNotes as Music,
 	Scissors,
+	Snowflake,
 	SpeakerX,
 	MagnifyingGlass as ZoomIn,
 } from "@/components/ui/icons";
@@ -27,6 +28,7 @@ import {
 	snapRegionSpan,
 } from "./core/clipPresentation";
 import { ZOOM_ROW_ID } from "./core/constants";
+import { displayHoldSpans, type FilmstripHold } from "./core/filmstrip";
 import { useTimelinePresentation } from "./core/TimelinePresentation";
 import { formatPlayheadTime } from "./core/time";
 import type { AudioPeaksData } from "./core/timelineTypes";
@@ -55,6 +57,8 @@ interface ItemProps {
 	zoomDepth?: number;
 	zoomMode?: "auto" | "manual";
 	speedValue?: number;
+	/** Freeze frame holds, in ms relative to the item start. */
+	freezeSpans?: FilmstripHold[];
 	waveformPeaks?: AudioPeaksData | null;
 	waveformSegmentSpan?: Span;
 	waveformGain?: number;
@@ -104,6 +108,7 @@ export default function Item({
 	zoomDepth = 1,
 	zoomMode = "auto",
 	speedValue,
+	freezeSpans,
 	waveformPeaks = null,
 	waveformSegmentSpan,
 	waveformGain = 1,
@@ -141,6 +146,15 @@ export default function Item({
 	const displaySpan = clipPresentation?.length
 		? getRegionDisplaySpan(visibleSpan, clipPresentation)
 		: (suppliedDisplaySpan ?? visibleSpan);
+	const waveformHolds = useMemo(
+		() =>
+			displayHoldSpans(
+				freezeSpans,
+				span.end - span.start,
+				displaySpan.end - displaySpan.start,
+			),
+		[freezeSpans, span.end, span.start, displaySpan.end, displaySpan.start],
+	);
 	const nodeRef = useRef<HTMLDivElement | null>(null);
 	const dragOriginRef = useRef<{
 		span: Span;
@@ -510,6 +524,7 @@ export default function Item({
 				>
 					{isClip && videoPath && (
 						<ClipFilmstrip
+							freezeSpans={freezeSpans}
 							path={videoPath}
 							span={span}
 							sourceSpan={sourceSpan ?? span}
@@ -581,6 +596,7 @@ export default function Item({
 					)}
 					{audioPeaks && (
 						<AudioWaveform
+							freezeSpans={waveformHolds}
 							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}
@@ -591,6 +607,33 @@ export default function Item({
 							className={glassStyles.audioWaveform}
 							strokeColor="#246339"
 						/>
+					)}
+					{isClip && freezeSpans && freezeSpans.length > 0 && (
+						<div
+							className="absolute inset-0 z-[5] pointer-events-none"
+							aria-hidden="true"
+						>
+							{freezeSpans.map((freezeSpan) => {
+								const itemDurationMs = Math.max(1, span.end - span.start);
+								return (
+									<div
+										key={`${freezeSpan.start}-${freezeSpan.end}`}
+										className="absolute inset-y-0 flex items-center justify-center border-x border-white/60 bg-sky-400/30"
+										style={{
+											insetInlineStart: `${(freezeSpan.start / itemDurationMs) * 100}%`,
+											width: `${((freezeSpan.end - freezeSpan.start) / itemDurationMs) * 100}%`,
+											backgroundImage:
+												"repeating-linear-gradient(135deg, rgba(255,255,255,0.3) 0 4px, transparent 4px 9px)",
+										}}
+									>
+										<Snowflake
+											className="h-3 w-3 shrink-0 text-white"
+											weight="bold"
+										/>
+									</div>
+								);
+							})}
+						</div>
 					)}
 					{/* Muted overlay for source audio track items */}
 					{isAudio && muted && (

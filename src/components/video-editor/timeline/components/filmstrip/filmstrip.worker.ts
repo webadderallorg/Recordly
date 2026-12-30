@@ -36,14 +36,17 @@ async function decode({ url, times, toleranceMs }: FilmstripRequest) {
 		// Monotonic queries share one decoder and do not replay a GOP for
 		// every tile when zoomed in. Let WebCodecs choose the hardware path.
 		async function* samples() {
-			for (const centerMs of times) {
-				const key = toleranceMs
+			for (const [index, centerMs] of times.entries()) {
+				const tolerance = Array.isArray(toleranceMs)
+					? (toleranceMs[index] ?? 0)
+					: toleranceMs;
+				const key = tolerance
 					? await packets.getKeyPacket(centerMs / 1000, { metadataOnly: true })
 					: null;
 				yield filmstripRepresentativeTime(
 					centerMs,
 					key ? key.timestamp * 1000 : undefined,
-					toleranceMs,
+					tolerance,
 				) / 1000;
 			}
 		}

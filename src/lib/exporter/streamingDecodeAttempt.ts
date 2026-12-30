@@ -32,6 +32,7 @@ const STARTUP_MAX_PENDING_FRAMES = 28;
 const FIRST_DECODED_FRAME_WAIT_MS = 8_000;
 const DECODE_FRAME_WAIT_MS = 30_000;
 const DECODE_STOP_WAIT_MS = 1000;
+const EARLY_END_TOLERANCE_SEC = 1;
 
 export async function decodeVideoStreamAttempt(
 	context: StreamingDecodeContext,
@@ -64,7 +65,7 @@ export async function decodeVideoStreamAttempt(
 		duration: context.metadata.duration,
 		streamDuration: context.metadata.streamDuration,
 	});
-	const segments =
+	const segments: VideoSegment[] =
 		segmentsOverride ??
 		splitVideoSegmentsBySpeed(
 			computeVideoSegments(effectiveVideoDuration, trimRegions),
@@ -467,8 +468,23 @@ export async function decodeVideoStreamAttempt(
 
 		// Flush remaining output frames for the last decoded frame.
 		if (!decodeError && heldFrame && segmentIdx < segments.length) {
+			const frameDurationSec = heldFrame.duration
+				? heldFrame.duration / 1_000_000
+				: 1 / context.metadata.frameRate;
+			const presentationEndSec = heldFrameSec + frameDurationSec;
 			while (!context.cancelled && segmentIdx < segments.length) {
 				const segment = segments[segmentIdx];
+				// A freeze may reuse the last frame, but resumed footage must be inside its
+				// exclusive presentation interval on the decoder's microsecond grid.
+				const count = segmentOutputFrameCounts[segmentIdx];
+				if (
+					segment.followsFreeze &&
+					count > segmentFrameIndex &&
+					Math.round(
+						segmentSourceTime(segment, count - 1, targetFrameRate) * 1_000_000,
+					) >= Math.round(presentationEndSec * 1_000_000)
+				)
+					break;
 				// A sample window can start between the final source frame and EOF.
 				// Its one-frame read pre-roll is still eligible for that in-duration sample.
 				const hasEligibleWindowPreroll =
@@ -476,7 +492,17 @@ export async function decodeVideoStreamAttempt(
 					segmentIdx === 0 &&
 					segment.startSec < effectiveVideoDuration &&
 					heldFrameSec >= readWindow.startSec - epsilonSec;
-				if (heldFrameSec < segment.startSec - epsilonSec && !hasEligibleWindowPreroll) {
+				// A freeze and its following moving section can both start after
+				// the final PTS while that same frame is still on screen.
+				const coveredByLastFrame =
+					segment.startSec < effectiveVideoDuration &&
+					segment.startSec < presentationEndSec &&
+					(segment.speed === 0 || segment.followsFreeze);
+				if (
+					heldFrameSec < segment.startSec - epsilonSec &&
+					!hasEligibleWindowPreroll &&
+					!coveredByLastFrame
+				) {
 					break;
 				}
 
@@ -486,12 +512,6 @@ export async function decodeVideoStreamAttempt(
 
 				segmentIdx++;
 				segmentFrameIndex = 0;
-				if (
-					segmentIdx < segments.length &&
-					heldFrameSec < segments[segmentIdx].startSec - epsilonSec
-				) {
-					break;
-				}
 			}
 			heldFrame.close();
 			heldFrame = null;
@@ -537,7 +557,7 @@ export async function decodeVideoStreamAttempt(
 	if (
 		!context.cancelled &&
 		lastDecodedFrameSec !== null &&
-		requiredEndSec - lastDecodedFrameSec > 1 &&
+		requiredEndSec - lastDecodedFrameSec > EARLY_END_TOLERANCE_SEC &&
 		exportFrameIndex < expectedOutputFrames
 	) {
 		throw buildVideoDecodeFailure(

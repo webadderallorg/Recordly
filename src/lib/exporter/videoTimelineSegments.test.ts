@@ -119,3 +119,66 @@ describe("sample frame windows", () => {
 		}
 	});
 });
+
+it("duplicates the held frame on the output grid and resumes at its source time", () => {
+	const clips = [
+		{
+			id: "a",
+			startMs: 0,
+			endMs: 2500,
+			sourceStartMs: 5000,
+			speed: 2,
+			freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+		},
+	];
+	const runs = buildClipDecodeRuns(clips);
+	expect(runs).toHaveLength(1);
+	const [before, hold, after] = runs[0];
+	expect(segmentFrameCount(before, 30)).toBe(15);
+	expect(segmentFrameCount(hold, 30)).toBe(15);
+	expect(segmentSourceTime(hold, 14, 30)).toBe(6);
+	expect(segmentSourceTime(after, 0, 30)).toBe(6);
+	expect(after.endSec).toBe(9);
+});
+
+it("decodes to the original out-point after a rounded fast hold", () => {
+	const segments = buildClipDecodeRuns([
+		{
+			id: "fast",
+			startMs: 0,
+			endMs: 1100,
+			speed: 4,
+			freezeFrames: [{ id: "h", offsetMs: 2, durationMs: 100 }],
+		},
+	]).flat();
+	const last = segments[segments.length - 1];
+	expect(last).toMatchObject({
+		startSec: 0.002,
+		endSec: 4,
+		outputStartSec: 0.101,
+		outputEndSec: 1.1,
+	});
+	expect(last.startSec + 0.999 * last.speed).toBeCloseTo(4, 8);
+});
+
+it.each([1001, 1003])("maps both sections exactly around a rounded hold at %i ms", (offsetMs) => {
+	const [before, hold, after] = buildClipDecodeRuns([
+		{
+			id: "fast",
+			startMs: 0,
+			endMs: 1100,
+			speed: 4,
+			freezeFrames: [{ id: "h", offsetMs, durationMs: 100 }],
+		},
+	]).flat();
+	expect(hold.startSec).toBe(offsetMs / 1000);
+	expect(after.startSec).toBe(hold.startSec);
+	expect(after.endSec).toBe(4);
+	for (const segment of [before, after]) {
+		if (segment.outputStartSec === undefined || segment.outputEndSec === undefined)
+			throw new Error("Missing timeline bounds");
+		expect(
+			segment.startSec + (segment.outputEndSec - segment.outputStartSec) * segment.speed,
+		).toBeCloseTo(segment.endSec, 9);
+	}
+});

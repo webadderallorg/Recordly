@@ -1,11 +1,21 @@
 import {
 	type ClipRegion,
 	type CropRegion,
+	getClipFreezeTimelineSpans,
+	getClipPlaybackSections,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
 } from "../types";
 import { type DetectionFrame, matchDetections } from "./matching";
-import { type MaskGroup, trackedMask } from "./tracking";
+import {
+	type MaskGroup,
+	maskElapsed,
+	maskSourceTime,
+	maskTimingSections,
+	relativeMaskSections,
+	trackedMask,
+} from "./tracking";
 
 type ScanRequest = Parameters<Window["electronAPI"]["scanMaskRegions"]>[0];
 export type DetectionMode = ScanRequest["modes"][number];
@@ -13,7 +23,10 @@ export type MaskMatch = ReturnType<typeof trackedMask> & {
 	kind: "text" | "faces";
 	startMs: number;
 	endMs: number;
+	endExclusive?: boolean;
 	previewMs: number;
+	/** Shared by all matches from the same scan, in timeline time. */
+	timelineHolds?: MaskGroup["holds"];
 	box: CropRegion;
 };
 
@@ -28,18 +41,47 @@ function lowerBound(frames: DetectionFrame[], timeMs: number) {
 	return lo;
 }
 
+// A terminal hold displays a frame at the moving footage's exclusive out-point.
+// Include that timestamp in the half-open scan range.
+function detectionEndMs(clip: ClipRegion) {
+	const holds = getClipFreezeTimelineSpans(clip);
+	const last = holds[holds.length - 1];
+	return Math.max(getClipSourceEndMs(clip), last ? last.sourceMs + 1 : 0);
+}
+
+// Project half-open detection boundaries through the fitted playback sections.
+// A source interval skipped between rounded holds has no displayed duration.
+function detectionTimeline(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length)
+		return (sourceMs: number) => projectClipSourceTime(sourceMs, clip);
+	const sections = getClipPlaybackSections([clip]);
+	return (sourceMs: number) => {
+		for (const section of sections) {
+			const delta = sourceMs - getClipSourceStartMs(section);
+			if (delta <= 0) return section.startMs;
+			if (section.speed > 0) {
+				const time = section.startMs + delta / section.speed;
+				if (time < section.endMs) return time;
+			}
+		}
+		return clip.endMs;
+	};
+}
+
 // Match separately at cuts so a target never jumps across unrelated footage.
 // Reused footage shares scan results but gets its own timeline timing.
 export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRegion[]) {
 	const matches: MaskMatch[] = [];
+	const timelineHolds = clips.flatMap(maskTimingSections).sort((a, b) => a.startMs - b.startMs);
 	for (const clip of clips) {
 		const from = getClipSourceStartMs(clip),
-			to = getClipSourceEndMs(clip);
+			to = detectionEndMs(clip);
 		const first = lowerBound(frames, from),
 			last = lowerBound(frames, to);
 		const visible = frames.slice(first, last);
 		if (!visible.length) continue;
-		const time = (sourceMs: number) => clip.startMs + (sourceMs - from) / clip.speed;
+		const time = detectionTimeline(clip);
+		const holdStarts = new Set(getClipFreezeTimelineSpans(clip).map((span) => span.startMs));
 		for (const run of matchDetections(visible, to)) {
 			const startMs = Math.max(
 				clip.startMs,
@@ -51,8 +93,17 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			const { x, y, width, height, timeMs } = sample;
 			const box = { x, y, width, height };
 			const motion = trackedMask(box, run.samples, from, clip.speed);
-			motion.maskTrack.offsetMs = (startMs - clip.startMs) * clip.speed;
-			matches.push({ kind: run.kind, previewMs: timeMs, box, startMs, endMs, ...motion });
+			motion.maskTrack.offsetMs = maskSourceTime(clip, startMs) - from;
+			matches.push({
+				...(timelineHolds.length && { timelineHolds }),
+				...(holdStarts.has(endMs) && { endExclusive: true }),
+				kind: run.kind,
+				previewMs: timeMs,
+				box,
+				startMs,
+				endMs,
+				...motion,
+			});
 		}
 	}
 	return matches.sort((a, b) => a.startMs - b.startMs || a.previewMs - b.previewMs);
@@ -68,7 +119,14 @@ function scanBoundaries(durationMs: number, clips: readonly ClipRegion[]) {
 	for (let time = batchMs; time < durationMs; time += batchMs) boundaries.add(time);
 	for (const clip of clips) {
 		const from = Math.max(0, getClipSourceStartMs(clip));
-		const to = Math.min(durationMs, getClipSourceEndMs(clip));
+		const to = Math.min(durationMs, detectionEndMs(clip));
+		// A held frame may fall between regular samples. Resume the grid immediately after it.
+		for (const { sourceMs } of getClipFreezeTimelineSpans(clip)) {
+			if (sourceMs < from || sourceMs >= to || sourceMs % sampleMs === 0) continue;
+			boundaries.add(sourceMs);
+			const resume = Math.ceil(sourceMs / sampleMs) * sampleMs;
+			if (resume < durationMs) boundaries.add(resume);
+		}
 		const nextSample = Math.ceil(from / sampleMs) * sampleMs;
 		if (from >= to || nextSample < to) continue;
 		// Start a batch inside a trim that the regular grid would miss, then
@@ -130,13 +188,23 @@ export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 		startMs = Math.min(startMs, match.startMs);
 		endMs = Math.max(endMs, match.endMs);
 	}
-	const areas = matches.map((match) => ({
-		startMs: match.startMs - startMs,
-		endMs: match.endMs - startMs,
-		position: match.position,
-		size: match.size,
-		maskTrack: match.maskTrack,
-	}));
-	const maskGroup: MaskGroup = { offsetMs: 0, rate: 1, areas, scanCrop };
+	// Freeze the shared group clock once, including gaps between distinct detections.
+	const holds = relativeMaskSections(matches[0].timelineHolds ?? [], startMs, endMs);
+	const clock = { offsetMs: 0, rate: 1, ...(holds?.length && { holds }) };
+	const areas = matches.map((match) => {
+		const start = maskElapsed(clock, startMs, match.startMs);
+		const end = maskElapsed(clock, startMs, match.endMs);
+		return {
+			startMs: start,
+			// A held-only detection spans one point on the stopped clock. Give it
+			// one microsecond of coverage without advancing the shared clock.
+			endMs: end > start ? end : start + 0.001,
+			...(match.endExclusive && { endExclusive: true }),
+			position: match.position,
+			size: match.size,
+			maskTrack: match.maskTrack,
+		};
+	});
+	const maskGroup: MaskGroup = { ...clock, areas, scanCrop };
 	return { startMs, endMs, maskGroup };
 }

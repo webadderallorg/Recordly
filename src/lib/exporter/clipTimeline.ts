@@ -7,6 +7,7 @@ export function requiresClipTimelineRendering(clips?: ClipRegion[]): boolean {
 		clips.length !== 1 ||
 		clips[0].startMs !== 0 ||
 		getClipSourceStartMs(clips[0]) !== 0 ||
+		Boolean(clips[0].freezeFrames?.length) ||
 		clips[0].speed !== 1
 	);
 }

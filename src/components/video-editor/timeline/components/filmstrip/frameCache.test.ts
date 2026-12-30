@@ -136,6 +136,24 @@ describe("filmstrip preview jobs", () => {
 		expect(video.load).toHaveBeenCalledOnce();
 	});
 
+	it("keeps moving tiles cached and aligns exact holds with missing worker slots", async () => {
+		const path = "https://local.test/held";
+		const signal = new AbortController().signal;
+		const initial = extractFilmstrip(path, [3000, 9000], signal, { toleranceMs: 1500 });
+		const first = await job(0);
+		first.emit("moving");
+		first.emit("approximate");
+		await initial;
+		const edited = extractFilmstrip(path, [3000, 9000, 15000], signal, {
+			toleranceMs: [1500, 0, 1500],
+		});
+		const second = await job(1);
+		expect(second.request).toMatchObject({ times: [9000, 15000], toleranceMs: [0, 1500] });
+		second.emit("held");
+		second.emit("tail");
+		expect(await edited).toEqual(["moving", "held", "tail"]);
+	});
+
 	it("does not reuse wide keyframes after zooming, and only requests missing slots", async () => {
 		const path = "https://local.test/zoom";
 		const signal = new AbortController().signal;

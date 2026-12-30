@@ -56,3 +56,43 @@ describe("caption timeline projection", () => {
 		});
 	});
 });
+
+it("projects and edits caption boundaries around a hold", () => {
+	const clip = {
+		id: "a",
+		startMs: 0,
+		endMs: 6000,
+		speed: 1,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const [fragment] = projectCaptionCues(
+		[{ id: "cue", startMs: 2500, endMs: 3000, text: "hello" }],
+		[clip],
+	);
+	expect(fragment).toMatchObject({ startMs: 4500, endMs: 5000 });
+	expect(captionSpanToSource(clip, { start: 2000, end: 4700 })).toEqual({
+		startMs: 1000,
+		endMs: 2700,
+	});
+});
+
+it("retains sub-millisecond caption edges after a hold and rejects hold-only inserts", () => {
+	const clip = {
+		id: "clip",
+		startMs: 0,
+		endMs: 5000,
+		speed: 2,
+		freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 2000 }],
+	};
+	const [cue] = projectCaptionCues(
+		[{ id: "cue", text: "hi", startMs: 2001, endMs: 2002 }],
+		[clip],
+	);
+	expect(cue).toMatchObject({ startMs: 3000.5, endMs: 3001 });
+	expect(captionSpanToSource(clip, { start: cue.startMs, end: cue.endMs })).toEqual({
+		startMs: 2001,
+		endMs: 2002,
+	});
+	expect(captionSpanToSource(clip, { start: 1000, end: 2000 })).toBeNull();
+	expect(retimeCaptionFragment(cue, { start: 1000, end: 2000 })).toBeNull();
+});

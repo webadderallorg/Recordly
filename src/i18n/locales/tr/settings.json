@@ -54,7 +54,14 @@
 		"mutedState": "Ses kapalı",
 		"unmutedState": "Ses çalıyor",
 		"separateClipFromAudio": "Klibi sesten ayır",
-		"delete": "Klibi Sil"
+		"delete": "Klibi Sil",
+		"freeze": {
+			"title": "Donmuş kareler",
+			"add": "Oynatma kafasında dondur",
+			"empty": "Zaman çizelgesi ilerlerken oynatma kafasındaki kareyi sabit tutun.",
+			"at": "{{time}} konumunda",
+			"remove": "Donmuş kareyi kaldır"
+		}
 	},
 	"effects": {
 		"title": "Video Efektleri",

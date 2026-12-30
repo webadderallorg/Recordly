@@ -152,10 +152,8 @@ export function EditorTimelinePanel(props: Props) {
 						(cue) => cue.id === id,
 					);
 					if (!fragment) return;
-					captionCommands.handleCaptionRetime(
-						fragment.sourceCueId,
-						retimeCaptionFragment(fragment, span),
-					);
+					const mapped = retimeCaptionFragment(fragment, span);
+					if (mapped) captionCommands.handleCaptionRetime(fragment.sourceCueId, mapped);
 				}}
 				selectedCaptionId={
 					projection.effectiveCaptionRegions.find(

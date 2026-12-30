@@ -1,4 +1,12 @@
-import type { AnnotationRegion, CropRegion } from "../types";
+import {
+	type AnnotationRegion,
+	type ClipRegion,
+	type CropRegion,
+	getClipPlaybackSections,
+	getClipSourceStartMs,
+	getSafeClipSpeed,
+	projectClipTimelineTime,
+} from "../types";
 
 // Keys use elapsed source milliseconds. The base box remains editable, independently
 // of the motion samples, and clip edits adjust only the time mapping.
@@ -10,6 +18,8 @@ interface MaskKey {
 	height: number;
 }
 export interface MaskClock {
+	/** Relative to this mask. Older holds omit rateScale and always stand still. */
+	holds?: { startMs: number; endMs: number; rateScale?: number; jumpMs?: number }[];
 	offsetMs: number;
 	rate: number;
 }
@@ -20,6 +30,8 @@ export interface MaskTrack extends MaskClock {
 
 type MaskArea = Pick<AnnotationRegion, "position" | "size" | "startMs" | "endMs"> & {
 	maskTrack: MaskTrack;
+	/** A detection ending at hold entry excludes the stopped clock value. */
+	endExclusive?: boolean;
 };
 
 // Area times are relative to the block, not the project. Its clock keeps them
@@ -29,20 +41,105 @@ export interface MaskGroup extends MaskClock {
 	scanCrop?: CropRegion;
 }
 
+export function maskSourceTime(clip: ClipRegion, timeMs: number) {
+	if (clip.freezeFrames?.length) {
+		const section = getClipPlaybackSections([clip]).find(
+			(s) => s.startMs <= timeMs && timeMs < s.endMs,
+		);
+		if (section)
+			return getClipSourceStartMs(section) + (timeMs - section.startMs) * section.speed;
+	}
+	return projectClipTimelineTime(timeMs, clip);
+}
+
+// Use the same fitted sections as playback. A rounded hold at 13 ms can display
+// source 100 ms at 8x, so multiplying by the nominal speed would expose pixels.
+export function maskTimingSections(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length) return [];
+	const speed = getSafeClipSpeed(clip);
+	const sections = getClipPlaybackSections([clip]);
+	const timing: NonNullable<MaskClock["holds"]> = [];
+	for (const [index, section] of sections.entries()) {
+		if (section.speed === speed) continue;
+		// At high speeds two distinct held frames can round to adjacent spans.
+		const previous = sections[index - 1];
+		const jumpMs =
+			previous?.speed === 0 && section.speed === 0
+				? (getClipSourceStartMs(section) - getClipSourceStartMs(previous)) / speed
+				: 0;
+		timing.push({
+			startMs: section.startMs,
+			endMs: section.endMs,
+			...(section.speed && { rateScale: section.speed / speed }),
+			...(jumpMs && { jumpMs }),
+		});
+	}
+	return timing;
+}
+
+export function relativeMaskSections(
+	sections: NonNullable<MaskClock["holds"]>,
+	startMs: number,
+	endMs: number,
+) {
+	return (
+		sections
+			// A jump applies at the instant the next hold starts. At the group
+			// boundary it separates the preceding held frame from the excluded one.
+			.filter(
+				(s) =>
+					s.endMs > startMs && (s.startMs < endMs || (s.startMs === endMs && s.jumpMs)),
+			)
+			.map((s) => ({ ...s, startMs: s.startMs - startMs, endMs: s.endMs - startMs }))
+	);
+}
+
 function validClock(clock: MaskClock) {
+	if (
+		clock.holds !== undefined &&
+		(!Array.isArray(clock.holds) ||
+			!clock.holds.every(
+				(span, i, holds) =>
+					Number.isFinite(span?.startMs) &&
+					Number.isFinite(span?.endMs) &&
+					span.endMs > span.startMs &&
+					(span.jumpMs === undefined ||
+						(Number.isFinite(span.jumpMs) && span.jumpMs > 0)) &&
+					(span.rateScale === undefined ||
+						(Number.isFinite(span.rateScale) && span.rateScale > 0)) &&
+					(i === 0 || span.startMs >= holds[i - 1].endMs),
+			))
+	)
+		return false;
 	return Number.isFinite(clock.offsetMs) && Number.isFinite(clock.rate) && clock.rate > 0;
 }
 
 export function advanceMaskClock<T extends MaskClock>(clock: T, elapsedMs: number, rate = 1): T {
 	return {
 		...clock,
-		offsetMs: clock.offsetMs + elapsedMs * clock.rate,
+		offsetMs: maskElapsed(clock, 0, elapsedMs),
+		...(clock.holds && {
+			holds: clock.holds.map((h) => ({
+				...h,
+				...(h.jumpMs && { jumpMs: h.jumpMs / rate }),
+				startMs: (h.startMs - elapsedMs) / rate,
+				endMs: (h.endMs - elapsedMs) / rate,
+			})),
+		}),
 		rate: clock.rate * rate,
 	};
 }
 
 export function maskElapsed(clock: MaskClock, startMs: number, timeMs: number) {
-	return clock.offsetMs + (timeMs - startMs) * clock.rate;
+	const elapsed = timeMs - startMs;
+	let moving = elapsed;
+	for (const { startMs: start, endMs: end, rateScale = 0, jumpMs = 0 } of clock.holds ?? []) {
+		// A leading trim can put the origin inside a hold.
+		const overlap = Math.min(end, Math.max(start, elapsed)) - Math.min(end, Math.max(start, 0));
+		moving += overlap * (rateScale - 1);
+		if (jumpMs) moving += jumpMs * (Number(elapsed >= start) - Number(0 >= start));
+	}
+	return clock.offsetMs + moving * clock.rate;
 }
 
 export function readMaskGroup(group: MaskGroup): MaskGroup {
@@ -82,7 +179,13 @@ export function readMaskGroup(group: MaskGroup): MaskGroup {
 		)
 			throw new Error("Invalid mask scan crop");
 	}
-	return { offsetMs: group.offsetMs, rate: group.rate, areas, ...(scanCrop && { scanCrop }) };
+	return {
+		offsetMs: group.offsetMs,
+		rate: group.rate,
+		...(group.holds && { holds: group.holds }),
+		areas,
+		...(scanCrop && { scanCrop }),
+	};
 }
 
 export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {
@@ -114,7 +217,12 @@ export function readMaskTrack(track: MaskTrack): MaskTrack | undefined {
 		keys.push({ atMs, dx, dy, width, height });
 		last = atMs;
 	}
-	return { offsetMs: track.offsetMs, rate: track.rate, keys };
+	return {
+		offsetMs: track.offsetMs,
+		rate: track.rate,
+		...(track.holds && { holds: track.holds }),
+		keys,
+	};
 }
 
 export function trackedMask(

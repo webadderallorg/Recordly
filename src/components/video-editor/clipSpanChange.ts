@@ -1,4 +1,11 @@
-import { type ClipRegion, getClipSourceEndMs, getClipSourceStartMs } from "./types";
+import {
+	type ClipRegion,
+	getClipFreezeTimelineSpans,
+	getClipFreezeTotalMs,
+	getClipSourceEndMs,
+	getClipSourceStartMs,
+	getSafeClipSpeed,
+} from "./types";
 
 export function changeClipSpan(
 	clip: ClipRegion,
@@ -11,6 +18,80 @@ export function changeClipSpan(
 	const isMove = startMs - clip.startMs === endMs - clip.endMs;
 	if (isMove) return { ...clip, startMs, endMs, sourceStartMs: sourceStart };
 
+	if (clip.freezeFrames?.length) {
+		// Trim in moving footage time, then put the surviving holds back on the output clock.
+		const holds = getClipFreezeTimelineSpans(clip);
+		// Partial holds are not footage trims. Signal an unsupported cut without
+		// moving either edge, so interactive and batch edits can decline it.
+		if (
+			holds.some(
+				(h) =>
+					(h.startMs < startMs && startMs < h.endMs) ||
+					(h.startMs < endMs && endMs < h.endMs),
+			)
+		)
+			return clip;
+		const withoutHolds = (time: number) =>
+			time -
+			holds.reduce(
+				(ms, span) => ms + Math.max(0, Math.min(span.durationMs, time - span.startMs)),
+				0,
+			);
+		const { freezeFrames: _frames, ...plain } = clip;
+		const moving = changeClipSpan(
+			{ ...plain, sourceStartMs: sourceStart, endMs: withoutHolds(clip.endMs) },
+			withoutHolds(startMs),
+			withoutHolds(endMs),
+			sourceDurationMs,
+		);
+		// A rounded hold boundary can project past the exact source frame.
+		// Pin both source edges before rebasing, and round the retained footage once.
+		const leading = holds.find((h) => h.startMs === startMs);
+		const terminal = holds.find((h) => h.endMs === endMs);
+		const sourceIn = leading?.sourceMs ?? getClipSourceStartMs(moving);
+		const sourceOut = terminal?.sourceMs ?? getClipSourceEndMs(moving);
+		if (sourceOut <= sourceIn) return clip;
+		// A left trim rounds sourceIn even without a leading hold. Recompute the
+		// duration so a terminal hold cannot overrun the clip and be dropped on load.
+		let trimmed = moving;
+		if (terminal || sourceIn !== getClipSourceStartMs(moving)) {
+			trimmed = withSourceEnd(
+				{
+					...moving,
+					sourceStartMs: sourceIn,
+					endMs: moving.startMs + Math.max(1, Math.round((sourceOut - sourceIn) / speed)),
+				},
+				sourceOut,
+			);
+		}
+		const kept = holds.filter(
+			(span) =>
+				span.startMs >= startMs &&
+				span.endMs <= endMs &&
+				span.sourceMs >= sourceIn &&
+				span.sourceMs <= getClipSourceEndMs(trimmed),
+		);
+		const start = trimmed.startMs + (startMs - withoutHolds(startMs));
+		const end =
+			start +
+			(trimmed.endMs - trimmed.startMs) +
+			kept.reduce((sum, hold) => sum + hold.durationMs, 0);
+		return {
+			...trimmed,
+			sourceStartMs: sourceIn,
+			startMs: start,
+			endMs: end,
+			...(kept.length
+				? {
+						freezeFrames: kept.map(({ id, durationMs, sourceMs }) => ({
+							id,
+							durationMs,
+							offsetMs: sourceMs - sourceIn,
+						})),
+					}
+				: {}),
+		};
+	}
 	// Resizing reveals/hides footage; it cannot manufacture source before 0 or after EOF.
 	const start = Math.max(
 		startMs,
@@ -62,7 +143,10 @@ export function changeClipSpeed(clip: ClipRegion, speed: number): ClipRegion {
 			...clip,
 			sourceStartMs,
 			speed,
-			endMs: clip.startMs + Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed)),
+			endMs:
+				clip.startMs +
+				getClipFreezeTotalMs(clip) +
+				Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed)),
 		},
 		sourceEndMs,
 	);
@@ -89,4 +173,13 @@ export function retainedTail(clip: ClipRegion, startMs: number, sourceStartMs: n
 		getClipSourceEndMs(tail) === end
 		? tail
 		: null;
+}
+
+export function clipResizeEndMs(clip: ClipRegion, sourceDurationMs: number) {
+	const remaining =
+		Math.min(sourceDurationMs, clip.sourceMaxMs ?? Infinity) - getClipSourceStartMs(clip);
+	return Math.max(
+		clip.endMs,
+		Math.floor(clip.startMs + remaining / getSafeClipSpeed(clip) + getClipFreezeTotalMs(clip)),
+	);
 }

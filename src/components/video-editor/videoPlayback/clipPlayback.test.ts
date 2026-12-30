@@ -60,6 +60,73 @@ describe("clip timeline playback", () => {
 		});
 		return { video, playback, onTime, onPlaying, onError, onSourceSeek };
 	}
+	it.each([
+		2, 1001, 1003,
+	])("seeks to the exact out-point after a rounded fast hold at %i ms", (offsetMs) => {
+		const { playback, video } = setup([
+			{
+				id: "fast",
+				startMs: 0,
+				endMs: 1100,
+				speed: 4,
+				freezeFrames: [{ id: "h", offsetMs, durationMs: 100 }],
+			},
+		]);
+		playback.seek(1.1);
+		expect(video.currentTime).toBeCloseTo(3.999999, 7);
+	});
+	it("preserves exact seeks when a fitted section exceeds the runtime rate limit", async () => {
+		const { playback, video, onError } = setup([
+			{
+				id: "fast",
+				startMs: 0,
+				endMs: 600,
+				speed: 16,
+				freezeFrames: [{ id: "h", offsetMs: 1601, durationMs: 100 }],
+			},
+		]);
+		let rate = 1;
+		Object.defineProperty(video, "playbackRate", {
+			get: () => rate,
+			set: (value: number) => {
+				if (value > 16)
+					throw new DOMException("Unsupported playback rate", "NotSupportedError");
+				rate = value;
+			},
+		});
+		playback.seek(0.05);
+		expect(video.currentTime).toBeCloseTo(0.8005, 7);
+		await playback.play();
+		expect(onError).not.toHaveBeenCalled();
+		expect(video.playbackRate).toBe(16);
+		expect(playback.isPlaying).toBe(true);
+		playback.dispose();
+	});
+	it("holds a moved clip while timeline time advances and resumes from the held source frame", async () => {
+		const { playback, video, onTime } = setup([
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 2500,
+				sourceStartMs: 5000,
+				speed: 2,
+				freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+			},
+		]);
+		playback.seek(0.25);
+		await playback.play();
+		video.currentTime = 6.04;
+		advance(270);
+		expect(video.paused).toBe(true);
+		expect(video.currentTime).toBe(6);
+		advance(200);
+		expect(onTime).toHaveBeenLastCalledWith(0.7, 6);
+		playback.pause();
+		await playback.play();
+		advance(300);
+		expect(onTime).toHaveBeenLastCalledWith(1, 6);
+		expect(video.paused).toBe(false);
+	});
 	it("starts a hover immediately, crosses cuts and restores the pinned playhead", () => {
 		const { playback, video, onTime } = setup();
 		playback.seek(0.25);

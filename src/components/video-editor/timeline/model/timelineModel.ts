@@ -1,16 +1,16 @@
 import { shortcutKeys } from "../../annotations/shortcuts";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
-import type {
-	AnnotationRegion,
-	AudioRegion,
-	CaptionCue,
-	ClipRegion,
-	ZoomRegion,
-} from "../../types";
 import {
+	type AnnotationRegion,
+	type AudioRegion,
+	type CaptionCue,
+	type ClipRegion,
 	getAudioRegionEarliestStartMs,
+	getClipFreezeTimelineSpans,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	getSafeClipSpeed,
+	type ZoomRegion,
 } from "../../types";
 import { CAPTION_ROW_ID, CLIP_ROW_ID, SHORTCUT_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
 import {
@@ -49,6 +49,22 @@ function getCaptionLabel(cue: CaptionCue): string {
 	return cue.text.trim() || "Caption";
 }
 
+// Timeline edits rebuild every row. Keep immutable clips' hold arrays stable so
+// unrelated edits don't cancel filmstrip extraction or redraw their waveforms.
+const freezeSpansByClip = new WeakMap<ClipRegion, NonNullable<TimelineRenderItem["freezeSpans"]>>();
+function getTimelineFreezeSpans(region: ClipRegion) {
+	if (!region.freezeFrames?.length) return undefined;
+	const cached = freezeSpansByClip.get(region);
+	if (cached) return cached;
+	const freezeSpans = getClipFreezeTimelineSpans(region).map(({ startMs, endMs, sourceMs }) => ({
+		sourceMs,
+		start: startMs - region.startMs,
+		end: endMs - region.startMs,
+	}));
+	freezeSpansByClip.set(region, freezeSpans);
+	return freezeSpans;
+}
+
 export function buildTimelineItems(params: {
 	zoomRegions: ZoomRegion[];
 	clipRegions: ClipRegion[];
@@ -68,9 +84,10 @@ export function buildTimelineItems(params: {
 	}));
 
 	const clips: TimelineRenderItem[] = clipRegions.map((region, index) => {
-		const speed = Number.isFinite(region.speed) && region.speed > 0 ? region.speed : 1;
+		const speed = getSafeClipSpeed(region);
 		const sourceEndMs = getClipSourceEndMs(region);
 		const speedLabel = formatClipSpeedLabel(speed);
+		const freezeSpans = getTimelineFreezeSpans(region);
 
 		return {
 			id: region.id,
@@ -81,6 +98,7 @@ export function buildTimelineItems(params: {
 			speedValue: speedLabel ? speed : undefined,
 			showSourceAudio: region.showSourceAudio,
 			muted: Boolean(region.muted),
+			...(freezeSpans ? { freezeSpans } : {}),
 			variant: "clip",
 		};
 	});

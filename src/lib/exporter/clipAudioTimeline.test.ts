@@ -437,3 +437,31 @@ describe("clip audio timeline", () => {
 		expect(prepared.outputDurationMs).toBe(12000);
 	});
 });
+
+it("leaves holds silent while source audio resumes at the held frame", async () => {
+	const processor = new TestAudioProcessor();
+	const prepared = await processor.prepare(
+		"file:///tmp/source.mp4",
+		[],
+		[],
+		[],
+		[],
+		undefined,
+		undefined,
+		[
+			{
+				id: "a",
+				startMs: 0,
+				endMs: 2500,
+				sourceStartMs: 5000,
+				speed: 2,
+				freezeFrames: [{ id: "hold", offsetMs: 1000, durationMs: 500 }],
+			},
+		],
+	);
+	expect(prepared.outputDurationMs).toBe(2500);
+	expect(prepared.slices).toEqual([
+		{ sourceStartMs: 5000, sourceEndMs: 6000, speed: 2, outputStartMs: 0 },
+		{ sourceStartMs: 6000, sourceEndMs: 9000, speed: 2, outputStartMs: 1000 },
+	]);
+});

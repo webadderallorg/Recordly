@@ -1,5 +1,6 @@
 import {
 	type ClipRegion,
+	getClipPlaybackSections,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	type SpeedRegion,
@@ -16,6 +17,8 @@ export interface VideoSegment {
 	/** Exact frame bounds for windows cut from an existing output frame grid. */
 	outputFrameStart?: number;
 	outputFrameEnd?: number;
+	/** A sample read may omit the preceding freeze and decode the resumed footage alone. */
+	followsFreeze?: boolean;
 }
 
 /**
@@ -70,16 +73,27 @@ export function describeDecodeReads(
 /** One forward decode pass per source-order run; timeline gaps need no decoding. */
 export function buildClipDecodeRuns(clips: ClipRegion[]): VideoSegment[][] {
 	const runs: VideoSegment[][] = [];
-	for (const clip of sortClipRegions(clips)) {
+	for (const clip of getClipPlaybackSections(sortClipRegions(clips))) {
 		const segment: VideoSegment = {
 			startSec: getClipSourceStartMs(clip) / 1000,
-			endSec: getClipSourceEndMs(clip) / 1000,
+			// A held frame needs an exclusive boundary after its exact presentation timestamp.
+			endSec:
+				clip.speed === 0
+					? getClipSourceStartMs(clip) / 1000 + 0.000001
+					: getClipSourceEndMs(clip) / 1000,
 			speed: clip.speed,
 			outputStartSec: clip.startMs / 1000,
 			outputEndSec: clip.endMs / 1000,
 		};
 		const run = runs[runs.length - 1];
-		if (run && segment.startSec >= run[run.length - 1].endSec) run.push(segment);
+		const previous = run?.[run.length - 1];
+		if (segment.speed !== 0 && previous?.speed === 0 && previous.startSec === segment.startSec)
+			segment.followsFreeze = true;
+		if (
+			previous &&
+			segment.startSec >= (previous.speed === 0 ? previous.startSec : previous.endSec)
+		)
+			run.push(segment);
 		else runs.push([segment]);
 	}
 	return runs;
@@ -125,10 +139,9 @@ export function sliceVideoSegmentsToFrameWindow(
 		if (end <= first) continue;
 		const sourceStart = segmentSourceTime(segment, first - segmentStart, fps);
 		result.push({
+			// Keep the original cut boundary and any preceding hold for this isolated read.
+			...segment,
 			startSec: sourceStart,
-			// Keep the original cut boundary when selecting the presented frame.
-			endSec: segment.endSec,
-			speed: segment.speed,
 			outputStartSec: first / fps,
 			outputEndSec: end / fps,
 			outputFrameStart: first,

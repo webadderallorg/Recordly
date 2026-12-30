@@ -3,16 +3,19 @@ import {
 	type ClipRegion,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
+	projectClipTimelineTime,
 	sortClipRegions,
 } from "./types";
 
 export function captionSpanToSource(clip: ClipRegion, span: { start: number; end: number }) {
 	const sourceTime = (time: number) =>
-		Math.round(
-			getClipSourceStartMs(clip) +
-				(Math.max(clip.startMs, Math.min(clip.endMs, time)) - clip.startMs) * clip.speed,
-		);
-	return { startMs: sourceTime(span.start), endMs: sourceTime(span.end) };
+		time >= clip.endMs
+			? getClipSourceEndMs(clip)
+			: Math.round(projectClipTimelineTime(Math.max(clip.startMs, time), clip));
+	const startMs = sourceTime(span.start),
+		endMs = sourceTime(span.end);
+	return endMs > startMs ? { startMs, endMs } : null;
 }
 
 export function projectCaptionCues(cues: CaptionCue[], clips: ClipRegion[]) {
@@ -30,8 +33,8 @@ export function projectCaptionCues(cues: CaptionCue[], clips: ClipRegion[]) {
 					sourceCueId: cue.id,
 					sourceCue: cue,
 					clip,
-					startMs: clip.startMs + (start - sourceStart) / clip.speed,
-					endMs: clip.startMs + (end - sourceStart) / clip.speed,
+					startMs: projectClipSourceTime(start, clip),
+					endMs: projectClipSourceTime(end, clip),
 				},
 			];
 		});
@@ -43,6 +46,7 @@ export function retimeCaptionFragment(
 	span: { start: number; end: number },
 ) {
 	const mapped = captionSpanToSource(fragment.clip, span);
+	if (!mapped) return null;
 	// An unchanged clipped edge must not truncate the rest of the source cue.
 	return {
 		startMs: span.start === fragment.startMs ? fragment.sourceCue.startMs : mapped.startMs,

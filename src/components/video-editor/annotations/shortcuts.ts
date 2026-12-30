@@ -4,6 +4,8 @@ import {
 	type ClipRegion,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
+	projectClipSourceTime,
+	terminalHoldSourceMs,
 } from "../types";
 import { cursorFadeProgress, getCursorIdleBlurPx } from "../videoPlayback/cursorIdleVisibility";
 
@@ -227,13 +229,18 @@ export function buildShortcutBlocks(
 		: [{ id: "source", startMs: 0, endMs: durationMs, speed: 1 }];
 	const times = track
 		.flatMap((clip) => {
-			const from = getClipSourceStartMs(clip),
-				to = getClipSourceEndMs(clip);
+			const from = getClipSourceStartMs(clip);
+			const to = getClipSourceEndMs(clip);
+			const heldEnd = terminalHoldSourceMs(clip);
 			return markers
-				.filter((m) => m.timeMs >= from && m.timeMs < to)
+				.filter(
+					(m) =>
+						m.timeMs >= from &&
+						(heldEnd === undefined ? m.timeMs < to : m.timeMs <= heldEnd),
+				)
 				.map((m) => ({
 					earliest: clip.startMs,
-					pressMs: Math.round(clip.startMs + (m.timeMs - from) / clip.speed),
+					pressMs: Math.round(projectClipSourceTime(m.timeMs, clip)),
 					limit: clip.endMs,
 					content: shortcutLabel(m),
 				}));

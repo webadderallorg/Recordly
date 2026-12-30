@@ -39,3 +39,41 @@ it("keeps the tracking clock through a trim, speed change and shorter retake", (
 	]);
 	expect(mask.maskTrack.offsetMs).toBe(50);
 });
+
+it("keeps only the holds on each retained side of a retake", () => {
+	const before = {
+		annotationRegions: [],
+		audioRegions: [],
+		zoomRegions: [],
+		sourceAudioTrackSettingsByClip: {},
+		clipRegions: [
+			{
+				id: "clip",
+				startMs: 0,
+				endMs: 10000,
+				speed: 1,
+				sourceStartMs: 2000,
+				freezeFrames: [
+					{ id: "first", offsetMs: 1000, durationMs: 1000 },
+					{ id: "second", offsetMs: 6000, durationMs: 1000 },
+				],
+			},
+		],
+	};
+	const replacement = { id: "new", startMs: 0, endMs: 500, speed: 1 };
+	const { clipRegions } = planRetake(before, { startMs: 3000, endMs: 5000 }, replacement);
+	expect(clipRegions[0]).toMatchObject({
+		startMs: 0,
+		endMs: 3000,
+		freezeFrames: [{ id: "first", offsetMs: 1000 }],
+	});
+	expect(clipRegions[2]).toMatchObject({
+		startMs: 3500,
+		endMs: 8500,
+		sourceStartMs: 6000,
+		freezeFrames: [{ id: "second", offsetMs: 2000 }],
+	});
+	expect(() => planRetake(before, { startMs: 1500, endMs: 5000 }, replacement)).toThrow(
+		/invalid source interval/,
+	);
+});
