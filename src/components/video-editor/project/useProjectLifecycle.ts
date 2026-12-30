@@ -409,8 +409,7 @@ export function useProjectLifecycle(input: Input) {
 		timeline.setSpeedRegions([]);
 		timeline.setAnnotationRegions([]);
 		timeline.setAudioRegions([]);
-		timeline.setCursorTelemetry([]);
-		timeline.setCursorTelemetrySourcePath(null);
+		timeline.resetCursorTelemetry();
 		timeline.setSourceAudioTrackSettingsByClip({});
 		timeline.setDefaultSourceAudioTrackSettings({});
 		timeline.setHasClipSourceAudio(false);

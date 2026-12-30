@@ -33,11 +33,14 @@ export function useCursorTelemetry({
 	>([]);
 	const [recordingZoomMarkers, setRecordingZoomMarkers] = useState<RecordingZoomMarker[]>([]);
 	const [recordingMistakeMarkers, setRecordingMistakeMarkers] = useState<number[]>([]);
-	const { setCursorTelemetry, setCursorTelemetrySourcePath } = timeline;
+	const { cursorTelemetryRefreshKey, setCursorTelemetry, setCursorTelemetrySourcePath } =
+		timeline;
 
 	useEffect(() => {
 		let mounted = true;
 		setShortcutMarkers([]);
+		setRecordingZoomMarkers([]);
+		setRecordingMistakeMarkers([]);
 		let retryAttempts = 0;
 		// A new recording may expose its video before the telemetry sidecar is ready.
 		const scheduleRetry = () => {
@@ -55,8 +58,6 @@ export function useCursorTelemetry({
 				if (mounted) {
 					setCursorTelemetry([]);
 					setCursorTelemetrySourcePath(null);
-					setRecordingZoomMarkers([]);
-					setRecordingMistakeMarkers([]);
 				}
 				return;
 			}
@@ -101,7 +102,13 @@ export function useCursorTelemetry({
 				pendingRetryTimeoutRef.current = null;
 			}
 		};
-	}, [videoPath, videoSourcePath, setCursorTelemetry, setCursorTelemetrySourcePath]);
+	}, [
+		videoPath,
+		videoSourcePath,
+		cursorTelemetryRefreshKey,
+		setCursorTelemetry,
+		setCursorTelemetrySourcePath,
+	]);
 
 	const normalized = useMemo(() => {
 		if (timeline.cursorTelemetry.length === 0) return [] as CursorTelemetryPoint[];

@@ -17,6 +17,7 @@ export function useTimelineState() {
 	const [zoomRegions, setZoomRegions] = useState<ZoomRegion[]>([]);
 	const [cursorTelemetry, setCursorTelemetry] = useState<CursorTelemetryPoint[]>([]);
 	const [cursorTelemetrySourcePath, setCursorTelemetrySourcePath] = useState<string | null>(null);
+	const [cursorTelemetryRefreshKey, setCursorTelemetryRefreshKey] = useState(0);
 	const [selectedZoomId, setSelectedZoomId] = useState<string | null>(null);
 	const [trimRegions, setTrimRegions] = useState<TrimRegion[]>([]);
 	const [clipRegions, setClipRegions] = useState<ClipRegion[]>([]);
@@ -45,6 +46,13 @@ export function useTimelineState() {
 		setCursorTelemetry,
 		cursorTelemetrySourcePath,
 		setCursorTelemetrySourcePath,
+		cursorTelemetryRefreshKey,
+		resetCursorTelemetry() {
+			setCursorTelemetry([]);
+			setCursorTelemetrySourcePath(null);
+			// Reimporting a recording can replace its sidecar without changing either path.
+			setCursorTelemetryRefreshKey((key) => key + 1);
+		},
 		selectedZoomId,
 		setSelectedZoomId,
 		trimRegions,
