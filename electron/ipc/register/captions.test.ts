@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -66,6 +67,8 @@ import { registerCaptionHandlers } from "./captions";
 
 beforeEach(() => {
 	state.handlers.clear();
+	state.detect.mockReset();
+	state.allowed.mockReset();
 	state.generate.mockReset();
 	state.remove.mockReset();
 	state.pickFile.mockReset();
@@ -164,6 +167,31 @@ it("requires a trusted window and an approved recording before analyzing silence
 	expect(state.allowed).not.toHaveBeenCalled();
 	expect(await detect({}, input)).toMatchObject({ success: false });
 	expect(state.detect).not.toHaveBeenCalled();
-	expect(await detect({}, input)).toEqual({ success: true, intervals: [] });
+	expect(await detect({ sender: new EventEmitter() }, input)).toEqual({
+		success: true,
+		intervals: [],
+	});
 	expect(state.detect).toHaveBeenCalledOnce();
+});
+it("cancels only the requesting editor's audio scan and removes its listeners", async () => {
+	const sender = new EventEmitter();
+	state.trusted.mockReturnValue(true);
+	state.allowed.mockReturnValue(true);
+	state.detect.mockImplementation(
+		(_path, _approve, _protect, signal: AbortSignal) =>
+			new Promise((_resolve, reject) =>
+				signal.addEventListener("abort", () => reject(signal.reason)),
+			),
+	);
+	const pending = state.handlers.get("detect-recording-silence")!(
+		{ sender },
+		{ videoPath: "/recording.mp4" },
+	);
+	const cancel = state.handlers.get("cancel-recording-silence")!;
+	await cancel({ sender: new EventEmitter() });
+	expect(state.detect.mock.calls[0][3].aborted).toBe(false);
+	await cancel({ sender });
+	await expect(pending).resolves.toEqual({ success: false, canceled: true });
+	expect(sender.listenerCount("destroyed")).toBe(0);
+	expect(sender.listenerCount("render-process-gone")).toBe(0);
 });

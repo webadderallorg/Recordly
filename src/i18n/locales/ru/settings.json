@@ -337,6 +337,7 @@
 		"tidyPreviewDeadAir": "Сократить длинные паузы. Запись станет короче на {{seconds}} с.",
 		"tidyPreviewFillers": "Удалить слова-паразиты. Запись станет короче на {{seconds}} с.",
 		"tidyApply": "Применить",
+		"tidyKeepClip": "Оставьте хотя бы один клип.",
 		"tidyCancel": "Отмена"
 	},
 	"crop": {

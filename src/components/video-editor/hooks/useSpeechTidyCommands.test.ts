@@ -45,7 +45,8 @@ function setup() {
 		success: true,
 		intervals: [{ startMs: 0, endMs: Infinity }],
 	});
-	vi.stubGlobal("window", { electronAPI: { detectRecordingSilence } });
+	const cancelRecordingSilence = vi.fn().mockResolvedValue(undefined);
+	vi.stubGlobal("window", { electronAPI: { detectRecordingSilence, cancelRecordingSilence } });
 	const setClipRegions = vi.fn();
 	const input = {
 		t: (key: string) => key,
@@ -77,6 +78,8 @@ function setup() {
 		nextClipIdRef: { current: 2 },
 	};
 	return {
+		input,
+		cancelRecordingSilence,
 		render: () => hooks.render(() => useSpeechTidyCommands(input)),
 		detectRecordingSilence,
 		setClipRegions,
@@ -120,13 +123,27 @@ it("clears the old preview when the next search has no results", async () => {
 });
 
 it("discards a pending filler scan when cancelled", async () => {
-	const { render } = setup();
+	const { render, cancelRecordingSilence } = setup();
 	const pending = render().handleRemoveFillerWords();
 	expect(render().analyzing).toBe("filler");
 	render().handleCancelTidyPreview();
 	await pending;
+	expect(cancelRecordingSilence).toHaveBeenCalledOnce();
 	expect(render().tidyPreview).toBeNull();
 	expect(render().analyzing).toBeNull();
+});
+it("keeps the last clip, captions and audio mix when a filler spans all footage", async () => {
+	const { render, input } = setup();
+	input.clipRegions[0].endMs = 300;
+	await render().handleRemoveFillerWords();
+	render().handleFillerChange("er", true);
+	expect(render().tidyPreview?.removesAll).toBe(true);
+	render().handleApplyTidyPreview();
+	expect(input.setClipRegions).not.toHaveBeenCalled();
+	expect(input.setAutoCaptions).not.toHaveBeenCalled();
+	expect(input.setSourceAudioTrackSettingsByClip).not.toHaveBeenCalled();
+	render().handleFillerChange("er", false);
+	expect(render().tidyPreview?.removesAll).toBe(false);
 });
 it("offers only whole fillers covered by silence on other tracks", async () => {
 	const { render, detectRecordingSilence } = setup();
@@ -149,4 +166,19 @@ it("does not cut fillers if another track cannot be checked", async () => {
 	expect(render().analyzing).toBeNull();
 	render().handleApplyTidyPreview();
 	expect(setClipRegions).not.toHaveBeenCalled();
+});
+
+it("keeps the trailing audio margin on a trimmed clip inside a longer pause", async () => {
+	const { input, render } = setup();
+	Object.assign(input.clipRegions[0], { sourceStartMs: 1500, endMs: 300 });
+	await render().handleRemoveDeadAir();
+	expect(render().tidyPreview).toMatchObject({
+		kind: "dead-air",
+		removedMs: 175,
+		removesAll: false,
+	});
+	render().handleApplyTidyPreview();
+	expect(input.setClipRegions).toHaveBeenCalledWith([
+		expect.objectContaining({ sourceStartMs: 1675, endMs: 125 }),
+	]);
 });

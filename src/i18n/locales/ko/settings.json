@@ -319,6 +319,7 @@
 		"tidyPreviewDeadAir": "긴 무음 구간을 줄이면 {{seconds}}초가 단축됩니다.",
 		"tidyPreviewFillers": "군더더기 말을 제거하면 {{seconds}}초가 단축됩니다.",
 		"tidyApply": "적용",
+		"tidyKeepClip": "클립을 하나 이상 남겨 주세요.",
 		"tidyCancel": "취소"
 	},
 	"crop": {

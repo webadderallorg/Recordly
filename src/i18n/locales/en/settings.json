@@ -337,6 +337,7 @@
 		"tidyPreviewDeadAir": "Shorten long pauses. Saves {{seconds}} s.",
 		"tidyPreviewFillers": "Remove filler words. Saves {{seconds}} s.",
 		"tidyApply": "Apply",
+		"tidyKeepClip": "Keep at least one clip.",
 		"tidyCancel": "Cancel"
 	},
 	"crop": {

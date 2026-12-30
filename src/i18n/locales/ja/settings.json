@@ -337,6 +337,7 @@
 		"tidyPreviewDeadAir": "長い間を詰めると{{seconds}}秒短縮できます。",
 		"tidyPreviewFillers": "フィラーを削除すると{{seconds}}秒短縮できます。",
 		"tidyApply": "適用",
+		"tidyKeepClip": "クリップを1つ以上残してください。",
 		"tidyCancel": "キャンセル"
 	},
 	"crop": {

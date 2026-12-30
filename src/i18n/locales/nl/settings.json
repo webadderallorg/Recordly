@@ -319,6 +319,7 @@
 		"tidyPreviewDeadAir": "Verkort lange pauzes en bespaar {{seconds}} s.",
 		"tidyPreviewFillers": "Verwijder stopwoorden en bespaar {{seconds}} s.",
 		"tidyApply": "Toepassen",
+		"tidyKeepClip": "Behoud minimaal één clip.",
 		"tidyCancel": "Annuleren"
 	},
 	"crop": {

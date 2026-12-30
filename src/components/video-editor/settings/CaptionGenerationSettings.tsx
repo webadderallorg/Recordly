@@ -229,6 +229,16 @@ export function CaptionGenerationSettings({
 								? tSettings("captions.tidyAnalyzing", "Analyzing audio...")
 								: tSettings("captions.removeFillers", "Remove Filler Words")}
 						</Button>
+						{speechTidyCommands.analyzing && (
+							<Button
+								type="button"
+								variant="outline"
+								onClick={speechTidyCommands.handleCancelTidyPreview}
+								className="h-9 w-full px-4 text-sm"
+							>
+								{tSettings("captions.tidyCancel", "Cancel")}
+							</Button>
+						)}
 						{tidyPreview ? (
 							<div className="space-y-2 rounded-md border border-border p-3 text-sm">
 								{tidyPreview.choices?.map(({ term, ranges, selected }) => (
@@ -248,31 +258,42 @@ export function CaptionGenerationSettings({
 										/>
 									</div>
 								))}
-								<div className="text-muted-foreground">
-									{tidyPreview.kind === "dead-air"
-										? tSettings(
-												"captions.tidyPreviewDeadAir",
-												"Shorten long pauses. Saves {{seconds}} s.",
-												{
-													seconds: (tidyPreview.removedMs / 1000).toFixed(
-														1,
-													),
-												},
-											)
-										: tSettings(
-												"captions.tidyPreviewFillers",
-												"Remove filler words. Saves {{seconds}} s.",
-												{
-													seconds: (tidyPreview.removedMs / 1000).toFixed(
-														1,
-													),
-												},
-											)}
-								</div>
+								{tidyPreview.removesAll ? (
+									<p role="alert" className="text-danger">
+										{tSettings(
+											"captions.tidyKeepClip",
+											"Keep at least one clip.",
+										)}
+									</p>
+								) : (
+									<div className="text-muted-foreground">
+										{tidyPreview.kind === "dead-air"
+											? tSettings(
+													"captions.tidyPreviewDeadAir",
+													"Shorten long pauses. Saves {{seconds}} s.",
+													{
+														seconds: (
+															tidyPreview.removedMs / 1000
+														).toFixed(1),
+													},
+												)
+											: tSettings(
+													"captions.tidyPreviewFillers",
+													"Remove filler words. Saves {{seconds}} s.",
+													{
+														seconds: (
+															tidyPreview.removedMs / 1000
+														).toFixed(1),
+													},
+												)}
+									</div>
+								)}
 								<div className="flex gap-2">
 									<Button
 										type="button"
-										disabled={tidyPreview.removedMs <= 0}
+										disabled={
+											tidyPreview.removesAll || tidyPreview.removedMs <= 0
+										}
 										onClick={speechTidyCommands.handleApplyTidyPreview}
 										className="h-9 flex-1 px-4 text-sm"
 									>

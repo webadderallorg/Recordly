@@ -319,6 +319,7 @@
 		"tidyPreviewDeadAir": "缩短较长的停顿，可节省 {{seconds}} 秒。",
 		"tidyPreviewFillers": "移除语气词，可节省 {{seconds}} 秒。",
 		"tidyApply": "应用",
+		"tidyKeepClip": "请至少保留一个片段。",
 		"tidyCancel": "取消"
 	},
 	"crop": {

@@ -319,6 +319,7 @@
 		"tidyPreviewDeadAir": "Accorcia le pause lunghe per risparmiare {{seconds}} s.",
 		"tidyPreviewFillers": "Rimuovi gli intercalari per risparmiare {{seconds}} s.",
 		"tidyApply": "Applica",
+		"tidyKeepClip": "Mantieni almeno una clip.",
 		"tidyCancel": "Annulla"
 	},
 	"crop": {

@@ -309,6 +309,7 @@ export async function detectSilenceIntervals(options: {
 	wavPath: string;
 	streamIndex?: number;
 	delayMs?: number;
+	signal?: AbortSignal;
 }): Promise<SilenceInterval[]> {
 	// ffmpeg writes silencedetect results to stderr; the null muxer just runs the filter.
 	const { stderr } = await execFileAsync(
@@ -330,7 +331,7 @@ export async function detectSilenceIntervals(options: {
 			"null",
 			"-",
 		],
-		{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024 },
+		{ timeout: 5 * 60 * 1000, maxBuffer: 20 * 1024 * 1024, signal: options.signal },
 	);
 
 	return parseSilenceIntervals(stderr ?? "");
@@ -341,6 +342,7 @@ export async function detectRecordingSilenceIntervals(
 	videoPath: string,
 	approveMedia: (file: string) => Promise<string | null>,
 	protectOtherTracks = false,
+	signal?: AbortSignal,
 ): Promise<SilenceInterval[]> {
 	const source = normalizeVideoSourcePath(videoPath);
 	const normalizedVideoPath = source && (await approveMedia(source));
@@ -374,7 +376,9 @@ export async function detectRecordingSilenceIntervals(
 		const firstStream = protectOtherTracks && candidate.inlineCopy ? 1 : 0;
 		for (let streamIndex = firstStream; ; streamIndex++) {
 			try {
+				signal?.throwIfAborted();
 				const detected = await detectSilenceIntervals({
+					signal,
 					ffmpegPath,
 					wavPath: candidate.path,
 					streamIndex,

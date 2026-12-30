@@ -337,6 +337,7 @@
 		"tidyPreviewDeadAir": "Rút ngắn các khoảng ngừng dài để tiết kiệm {{seconds}} giây.",
 		"tidyPreviewFillers": "Xóa từ đệm để tiết kiệm {{seconds}} giây.",
 		"tidyApply": "Áp dụng",
+		"tidyKeepClip": "Giữ lại ít nhất một đoạn video.",
 		"tidyCancel": "Hủy"
 	},
 	"crop": {

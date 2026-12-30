@@ -960,6 +960,7 @@ interface Window {
 				error?: string;
 			}) => void,
 		) => () => void;
+		cancelRecordingSilence: () => Promise<void>;
 		detectRecordingSilence: (options: {
 			videoPath: string;
 			protectOtherTracks?: boolean;

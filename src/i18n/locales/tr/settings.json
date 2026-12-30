@@ -337,6 +337,7 @@
 		"tidyPreviewDeadAir": "Uzun duraklamaları kısaltarak {{seconds}} sn kazanın.",
 		"tidyPreviewFillers": "Dolgu sözcüklerini kaldırarak {{seconds}} sn kazanın.",
 		"tidyApply": "Uygula",
+		"tidyKeepClip": "En az bir klip bırakın.",
 		"tidyCancel": "İptal"
 	},
 	"crop": {

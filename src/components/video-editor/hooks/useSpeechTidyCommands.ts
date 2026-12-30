@@ -42,6 +42,12 @@ export interface TidyPreview {
 	choices?: { term: string; ranges: SourceRange[]; selected: boolean }[];
 	ranges: SourceRange[];
 	removedMs: number;
+	removesAll: boolean;
+}
+
+function previewCuts(clips: ClipRegion[], ranges: SourceRange[]) {
+	const result = applySourceCuts(clips, ranges, () => "");
+	return { ranges, removedMs: result.removedMs, removesAll: result.clips.length === 0 };
 }
 
 interface UseSpeechTidyCommandsParams {
@@ -82,22 +88,28 @@ export function useSpeechTidyCommands({
 	const [analyzing, setAnalyzing] = useState<TidyKind | null>(null);
 	const [tidyPreview, setTidyPreview] = useState<TidyPreview | null>(null);
 
-	const revision = useRef(0);
+	const activeScan = useRef<symbol | null>(null);
+	const cancelScan = useCallback(() => {
+		if (!activeScan.current) return;
+		activeScan.current = null;
+		void window.electronAPI
+			.cancelRecordingSilence()
+			.catch((error) => console.warn("Could not stop audio scan", error));
+	}, []);
 	const handleCancelTidyPreview = useCallback(() => {
-		revision.current++;
+		cancelScan();
 		setTidyPreview(null);
 		setAnalyzing(null);
-	}, []);
+	}, [cancelScan]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Any change to the source, cuts or transcript invalidates the pending preview.
 	useLayoutEffect(() => {
 		handleCancelTidyPreview();
-		return () => {
-			revision.current++;
-		};
+		return cancelScan;
 	}, [
 		autoCaptions,
 		clipRegions,
 		currentSourcePath,
+		cancelScan,
 		videoPath,
 		videoSourcePath,
 		handleCancelTidyPreview,
@@ -106,7 +118,7 @@ export function useSpeechTidyCommands({
 	const analyze = useCallback(
 		async (kind: TidyKind) => {
 			handleCancelTidyPreview();
-			const request = revision.current;
+
 			const sourcePath = resolveAutoCaptionSourcePath({
 				videoSourcePath,
 				videoPath,
@@ -116,13 +128,15 @@ export function useSpeechTidyCommands({
 				toast.error(t("editor.tidy.noSource", "No source video is loaded"));
 				return;
 			}
+			const request = Symbol();
+			activeScan.current = request;
 			setAnalyzing(kind);
 			try {
 				const result = await window.electronAPI.detectRecordingSilence({
 					videoPath: sourcePath,
 					...(kind === "filler" && { protectOtherTracks: true }),
 				});
-				if (request !== revision.current) return;
+				if (request !== activeScan.current) return;
 				if (!result.success || !result.intervals) {
 					toast.error(
 						t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
@@ -152,7 +166,13 @@ export function useSpeechTidyCommands({
 						toast.info(t("editor.tidy.noFiller", "No filler words found."));
 						return;
 					}
-					setTidyPreview({ kind: "filler", choices, ranges: [], removedMs: 0 });
+					setTidyPreview({
+						kind: "filler",
+						choices,
+						ranges: [],
+						removedMs: 0,
+						removesAll: false,
+					});
 					return;
 				}
 				const sourceEndMs = clipRegions.reduce(
@@ -164,21 +184,24 @@ export function useSpeechTidyCommands({
 					toast.info(t("editor.tidy.noDeadAir", "No long pauses found."));
 					return;
 				}
-				const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
-				if (removedMs <= 0) {
+				const preview = previewCuts(clipRegions, ranges);
+				if (preview.removedMs <= 0) {
 					toast.info(
 						t("editor.tidy.nothingToRemove", "Nothing to remove on the timeline."),
 					);
 					return;
 				}
-				setTidyPreview({ kind: "dead-air", ranges, removedMs });
+				setTidyPreview({ kind: "dead-air", ...preview });
 			} catch {
-				if (request === revision.current)
+				if (request === activeScan.current)
 					toast.error(
 						t("editor.tidy.analyzeFailed", "Could not analyze the recording audio."),
 					);
 			} finally {
-				if (request === revision.current) setAnalyzing(null);
+				if (request === activeScan.current) {
+					activeScan.current = null;
+					setAnalyzing(null);
+				}
 			}
 		},
 		[
@@ -200,8 +223,7 @@ export function useSpeechTidyCommands({
 					choice.term === term ? { ...choice, selected } : choice,
 				);
 				const ranges = choices.flatMap((choice) => (choice.selected ? choice.ranges : []));
-				const { removedMs } = applySourceCuts(clipRegions, ranges, () => "");
-				return { ...current, choices, ranges, removedMs };
+				return { ...current, choices, ...previewCuts(clipRegions, ranges) };
 			});
 		},
 		[clipRegions],
@@ -214,6 +236,7 @@ export function useSpeechTidyCommands({
 			tidyPreview.ranges,
 			() => `clip-${nextClipIdRef.current++}`,
 		);
+		if (!result.clips.length) return;
 		setSourceAudioTrackSettingsByClip((current) => audioSettingsAfterCuts(current, result));
 		setClipRegions(result.clips);
 		setAutoCaptions(captionsAfterCuts(autoCaptions, result.cuts));
