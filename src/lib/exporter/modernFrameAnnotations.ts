@@ -19,6 +19,13 @@ import type { AnnotationSpriteEntry, ExportCompositeCanvasState } from "./modern
 import { configureHighQuality2DContext } from "./modernFrameUtils";
 import { SourceRedactionCanvas } from "./sourceRedaction";
 
+function clearShortcutBlur(entry: AnnotationSpriteEntry) {
+	if (!entry.revealBlur) return;
+	entry.sprite.filters = null;
+	entry.revealBlur.destroy();
+	entry.revealBlur = undefined;
+}
+
 /** Owns annotations resources for one export renderer. */
 export class FrameAnnotations {
 	constructor(
@@ -136,7 +143,7 @@ export class FrameAnnotations {
 		}
 
 		for (const entry of this.annotationSprites) {
-			entry.revealBlur?.destroy();
+			clearShortcutBlur(entry);
 			entry.sprite.destroy({ texture: false, textureSource: false });
 			entry.texture.destroy(true);
 		}
@@ -190,7 +197,10 @@ export class FrameAnnotations {
 		for (const entry of this.annotationSprites) {
 			const { sprite, annotation } = entry;
 			sprite.visible = isAnnotationActiveAtTime(annotation, currentTimeMs);
-			if (!sprite.visible || !mask) continue;
+			if (!sprite.visible || !mask) {
+				clearShortcutBlur(entry);
+				continue;
+			}
 			const pose = annotationPose(annotation, frame);
 			if (annotation.type === "shortcut") {
 				// The parent Pixi container already applies the camera transform.
@@ -214,11 +224,7 @@ export class FrameAnnotations {
 						sprite.filters = [entry.revealBlur];
 					}
 					entry.revealBlur.strength = blur;
-				} else if (entry.revealBlur) {
-					sprite.filters = null;
-					entry.revealBlur.destroy();
-					entry.revealBlur = undefined;
-				}
+				} else clearShortcutBlur(entry);
 				sprite.angle = pose?.rotation ?? 0;
 				continue;
 			}

@@ -6,6 +6,12 @@ import {
 	getClipSourceStartMs,
 } from "../types";
 
+import {
+	cursorFadeProgress,
+	DEFAULT_CURSOR_IDLE_HIDE,
+	getCursorIdleBlurPx,
+} from "../videoPlayback/cursorIdleVisibility";
+
 export const shortcutBounds = { position: { x: 26, y: 68 }, size: { width: 48, height: 20 } };
 const symbols: Record<string, string> = {
 	capslock: "⇪",
@@ -112,9 +118,23 @@ export function shortcutPlacement(pressMs: number, earliestMs: number) {
 	return { startMs, placement: { ...shortcutBounds, motion } };
 }
 
-// Use the caption reveal's opacity curve, relative to the key face.
+// Sample backwards from the edited end so a resize never leaves a blank tail.
+export function shortcutExitOpacity(region: AnnotationRegion, timeMs: number) {
+	const { startMs, endMs, motion } = region;
+	const remaining = endMs - timeMs;
+	if (remaining <= 0) return 0;
+	const maxFade = DEFAULT_CURSOR_IDLE_HIDE.fadeDurationMs;
+	if (remaining >= maxFade) return 1;
+	const lead = motion
+		? Math.max(0, leadMs - (motion.offsetMs ?? 0)) / (motion.playbackRate ?? 1)
+		: 0;
+	const fadeMs = Math.min(maxFade, (endMs - startMs - lead) / 2);
+	return fadeMs > 0 ? cursorFadeProgress(remaining / fadeMs) : 1;
+}
+
+// The visible face occupies about 76% of the keyboard artwork height.
 export function shortcutBlurPx(opacity: number, height: number) {
-	return opacity > 0 ? (1 - opacity) * height * 0.76 * 0.18 : 0;
+	return getCursorIdleBlurPx(opacity, height * 0.76);
 }
 
 export function buildShortcutBlocks(

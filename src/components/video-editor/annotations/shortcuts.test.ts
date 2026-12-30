@@ -116,3 +116,28 @@ it("truncates the reveal at cuts and occupied blocks without delaying the press"
 		expect(annotationPose(region, { timeMs: 250 })!.scale).toBeCloseTo(0.925);
 	}
 });
+
+it("fades to blur over the final 300 ms even after changing a shortcut's end", () => {
+	const [block] = buildShortcutBlocks([...markers], [], 2000, []);
+	const saved = createAnnotation({ ...block, id: "fade", endMs: 1800 });
+	const opacity = (timeMs: number) => annotationPose(saved, { timeMs })!.opacity;
+	expect(opacity(1500)).toBe(1);
+	expect(opacity(1575)).toBeCloseTo(0.84375);
+	expect(opacity(1650)).toBeCloseTo(0.5);
+	expect(shortcutBlurPx(opacity(1650), 100)).toBeCloseTo(6.84);
+	expect(opacity(1800)).toBe(0);
+	expect(opacity(250)).toBe(1);
+});
+
+it("keeps closely spaced presses sharp while shortening their exits", () => {
+	const blocks = buildShortcutBlocks(
+		[...markers],
+		[{ id: "c", startMs: 300, endMs: 1000, sourceStartMs: 1000, speed: 2 }],
+		1000,
+		[],
+	);
+	const first = createAnnotation({ ...blocks[0], id: "quick" });
+	expect(annotationPose(first, { timeMs: 500 })?.opacity).toBe(1);
+	expect(annotationPose(first, { timeMs: 575 })?.opacity).toBeCloseTo(0.5);
+	expect(annotationPose(first, { timeMs: 600 })?.opacity).toBe(0);
+});
