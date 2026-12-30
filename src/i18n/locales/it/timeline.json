@@ -29,6 +29,7 @@
 		"typingFailed": "Impossibile caricare l’attività di digitazione. Nuovo tentativo in corso…",
 		"typingEmpty": "Nessuna attività di digitazione salvata per questa registrazione",
 		"typingHint": "Su Windows o Linux X11, attiva l’attività di digitazione nelle impostazioni dello zoom prima di registrare.",
+		"typingNoneRemaining": "Nessuna attività di digitazione nelle riprese rimaste",
 		"typingNoSlots": "Nessuno spazio per gli zoom della digitazione nelle riprese rimaste",
 		"typingAdded": "Zoom aggiunti in base alla digitazione ({{count}})",
 		"suggestTypingZooms": "Suggerisci zoom dalla digitazione"

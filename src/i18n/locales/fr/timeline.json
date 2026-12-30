@@ -29,6 +29,7 @@
 		"typingFailed": "Impossible de charger l’activité de saisie. Nouvelle tentative en cours…",
 		"typingEmpty": "Aucune activité de saisie enregistrée pour cette vidéo",
 		"typingHint": "Sous Windows ou Linux X11, activez l’activité de saisie dans les réglages du zoom avant d’enregistrer.",
+		"typingNoneRemaining": "Aucune activité de saisie dans les séquences conservées",
 		"typingNoSlots": "Pas de place pour les zooms de saisie dans les séquences restantes",
 		"typingAdded": "Zooms ajoutés à partir de la saisie ({{count}})",
 		"suggestTypingZooms": "Suggérer des zooms à partir de la saisie"

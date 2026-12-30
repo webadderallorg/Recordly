@@ -29,6 +29,7 @@
 		"typingFailed": "Yazma etkinliği yüklenemedi. Yeniden deneniyor…",
 		"typingEmpty": "Bu kayıt için yazma etkinliği kaydedilmedi",
 		"typingHint": "Windows veya Linux X11’de kayda başlamadan önce yakınlaştırma ayarlarında yazma etkinliğini açın.",
+		"typingNoneRemaining": "Kalan görüntülerde yazma etkinliği yok",
 		"typingNoSlots": "Kalan görüntülerde yazmaya dayalı yakınlaştırma için yer yok",
 		"typingAdded": "Yazma etkinliğine göre eklenen yakınlaştırmalar ({{count}})",
 		"suggestTypingZooms": "Yazarken yakınlaştırma öner"

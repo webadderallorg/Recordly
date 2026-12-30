@@ -29,6 +29,7 @@
 		"typingFailed": "Die Tippaktivität konnte nicht geladen werden. Erneuter Versuch…",
 		"typingEmpty": "Für diese Aufnahme wurde keine Tippaktivität gespeichert",
 		"typingHint": "Aktiviere vor der Aufnahme unter Windows oder Linux X11 die Tippaktivität in den Zoomeinstellungen.",
+		"typingNoneRemaining": "Keine Tippaktivität im verbleibenden Videomaterial",
 		"typingNoSlots": "Im verbleibenden Video ist kein Platz für Zooms aus Eingaben",
 		"typingAdded": "Hinzugefügte Zooms aus Eingaben ({{count}})",
 		"suggestTypingZooms": "Zooms aus Eingaben vorschlagen"

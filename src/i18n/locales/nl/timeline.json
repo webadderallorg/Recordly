@@ -29,6 +29,7 @@
 		"typingFailed": "Kan de typactiviteit niet laden. Opnieuw proberen…",
 		"typingEmpty": "Voor deze opname is geen typactiviteit opgeslagen",
 		"typingHint": "Schakel vóór de opname op Windows of Linux X11 de typactiviteit in bij de zoominstellingen.",
+		"typingNoneRemaining": "Geen typactiviteit in de resterende beelden",
 		"typingNoSlots": "Geen ruimte voor zooms op basis van typen in de resterende beelden",
 		"typingAdded": "Zooms toegevoegd op basis van typen ({{count}})",
 		"suggestTypingZooms": "Zooms voorstellen op basis van typen"

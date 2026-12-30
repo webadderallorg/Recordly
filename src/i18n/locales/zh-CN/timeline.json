@@ -29,6 +29,7 @@
 		"typingFailed": "无法加载输入活动。正在重试…",
 		"typingEmpty": "此录制没有输入活动记录",
 		"typingHint": "在 Windows 或 Linux X11 上录制前，请在缩放设置中启用输入活动。",
+		"typingNoneRemaining": "保留的片段中没有输入活动",
 		"typingNoSlots": "剩余片段中没有可添加输入缩放的位置",
 		"typingAdded": "已根据输入活动添加 {{count}} 个缩放区域",
 		"suggestTypingZooms": "根据输入建议缩放"

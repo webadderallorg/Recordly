@@ -29,6 +29,7 @@
 		"typingFailed": "No se pudo cargar la actividad de escritura. Reintentando…",
 		"typingEmpty": "No se guardó actividad de escritura para esta grabación",
 		"typingHint": "En Windows o Linux X11, activa la actividad de escritura en los ajustes de zoom antes de grabar.",
+		"typingNoneRemaining": "No hay actividad de escritura en el vídeo restante",
 		"typingNoSlots": "No hay espacio para zooms de escritura en el vídeo restante",
 		"typingAdded": "Zooms añadidos a partir de la escritura ({{count}})",
 		"suggestTypingZooms": "Sugerir zooms a partir de la escritura"

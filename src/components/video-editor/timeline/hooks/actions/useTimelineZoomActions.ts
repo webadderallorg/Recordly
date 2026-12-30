@@ -248,6 +248,10 @@ export function useTimelineZoomActions({
 				.sort((a, b) => a.start - b.start),
 		});
 
+		if (result.status === "no-telemetry") {
+			timelineNotifications.info(translate("timeline.zoom.typingNoneRemaining"));
+			return;
+		}
 		if (result.status !== "ok" || result.suggestions.length === 0) {
 			timelineNotifications.info(translate("timeline.zoom.typingNoSlots"));
 			return;

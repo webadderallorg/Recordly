@@ -120,3 +120,21 @@ it("distinguishes loading, failed and empty activity, and localizes the number o
 		"已根据输入活动添加 1 个缩放区域",
 	);
 });
+
+it("reports when all recorded typing falls outside the retained clip", ({ onTestFinished }) => {
+	onTestFinished(() => setActiveLocale(getInitialLocale()));
+	setActiveLocale("en");
+	vi.clearAllMocks();
+	const { actions, params } = setup({
+		typingTelemetry: [{ timeMs: 1000, cx: 0.5, cy: 0.5 }],
+		regions: {
+			zoom: [],
+			clip: [{ id: "clip", startMs: 0, endMs: 2500, sourceStartMs: 3500, speed: 1 }],
+		},
+	});
+	actions.handleSuggestTypingZooms();
+	expect(params.onZoomSuggested).not.toHaveBeenCalled();
+	expect(timelineNotifications.info).toHaveBeenCalledExactlyOnceWith(
+		"No typing activity in the remaining footage",
+	);
+});
