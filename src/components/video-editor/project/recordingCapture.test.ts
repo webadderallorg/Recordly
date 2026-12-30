@@ -42,7 +42,7 @@ const desktop = (state: FreshDeviceState) => applyFreshDeviceDefaults(undefined,
 it("restores the original cursor and radius after consecutive phone takes without saving either transition", () => {
 	const frames = renderSourceChanges([phone, phone, desktop]);
 	expect(frames[1]).toMatchObject({ cursor: false, radius: 0 });
-	expect(frames[1].suppressSave).toBe(false);
+	expect(frames[1].suppressSave).toBe(true);
 	expect(frames[2].suppressSave).toBe(true);
 	expect(frames[3]).toMatchObject({ cursor: true, radius: 12 });
 });
@@ -68,4 +68,20 @@ it("leaves saved project settings intact after switching away from a phone take"
 	]);
 	expect(frames[2].suppressSave).toBe(false);
 	expect(frames[3]).toMatchObject({ cursor: false, radius: 16 });
+});
+
+it("keeps an explicit edit made while another phone import is pending", () => {
+	let captured: FreshDeviceState["appearance"];
+	const frames = renderSourceChanges([
+		phone,
+		({ appearance }) => {
+			captured = appearance;
+			appearance.setBorderRadius(8);
+		},
+		(state) => phone({ ...state, appearance: captured }),
+		desktop,
+	]);
+	expect(frames[2]).toMatchObject({ radius: 8, suppressSave: true });
+	expect(frames[3].radius).toBe(0);
+	expect(frames[4].radius).toBe(8);
 });

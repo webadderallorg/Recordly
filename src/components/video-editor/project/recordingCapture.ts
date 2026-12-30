@@ -26,11 +26,10 @@ export function applyFreshDeviceDefaults(
 ) {
 	const captureMetadata = normalizeProjectCaptureMetadata(metadata);
 	if (!captureMetadata && !appearance.deviceDefaultsActive) return;
-	// Keep mobile defaults local to this take when the editor saves preferences.
-	// Reapplying identical defaults won't trigger the preference effect. Don't
-	// leave a stale flag that would swallow the user's next explicit edit.
-	if (!captureMetadata || appearance.showCursor || appearance.borderRadius !== 0)
-		restoringPreferencesRef.current = true;
+	// Imports can outlive the appearance snapshot captured before IPC. Suppress
+	// the whole transition. Each import also replaces the webcam settings object,
+	// so the preference effect consumes this flag even on consecutive phone takes.
+	restoringPreferencesRef.current = true;
 	appearance.setDeviceDefaults(Boolean(captureMetadata));
 	if (!captureMetadata) return;
 	project.setCaptureMetadata(captureMetadata);
