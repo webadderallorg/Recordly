@@ -163,7 +163,14 @@
 		"imageUploadFailed": "Impossible de charger l’image",
 		"imageUploadFailedDescription": "Impossible de lire cette image. Choisissez un autre fichier ou réessayez.",
 		"arrowDirectionOption": "Direction de la flèche : {{direction}}",
-		"customColor": "Couleur personnalisée"
+		"customColor": "Couleur personnalisée",
+		"spotlight": "Projecteur",
+		"spotlightOpacity": "Opacité du projecteur : {{opacity}} %",
+		"resetSpotlightOpacity": "Réinitialiser",
+		"applySpotlightOpacityToAll": "Appliquer à tous les projecteurs",
+		"focusSpotlightStart": "Aller au début du projecteur",
+		"disableSpotlight": "Désactiver",
+		"disableSpotlightDescription": "Lorsqu’il est désactivé, le projecteur n’est pas rendu mais reste sur la timeline."
 	},
 	"fontStyles": {
 		"classic": "Classique",

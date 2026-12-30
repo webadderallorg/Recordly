@@ -11,7 +11,10 @@ import {
 } from "../annotations/model";
 import type { AnnotationRegion, AnnotationType, BlurMode, CropRegion, FigureData } from "../types";
 
+export { clampSpotlightOpacity } from "../types";
+
 interface Params {
+	handleSeek?: (time: number, options?: { pause?: boolean }) => void;
 	onSelectAnnotation: (id: string | null) => void;
 	dispatchAnnotation: Dispatch<AnnotationCommand>;
 	nextAnnotationIdRef: MutableRefObject<number>;
@@ -19,6 +22,7 @@ interface Params {
 }
 
 export function useAnnotationRegionCommands({
+	handleSeek,
 	dispatchAnnotation,
 	onSelectAnnotation,
 	nextAnnotationIdRef,
@@ -105,6 +109,16 @@ export function useAnnotationRegionCommands({
 				edit(id, { op: "style", style }),
 			handleAnnotationFigureDataChange: (id: string, data: FigureData) =>
 				edit(id, { op: "figure", data }),
+			handleAnnotationSpotlightOpacityChange: (id: string, value: number) =>
+				edit(id, { op: "spotlight-opacity", value }),
+			handleAnnotationDisabledChange: (id: string, disabled: boolean) =>
+				edit(id, { op: "spotlight-disabled", disabled }),
+			handleApplySpotlightOpacityToAll: (value: number) =>
+				dispatchAnnotation({ op: "all-spotlight-opacity", value }),
+			handleAnnotationFocusStart: (startMs: number) => {
+				if (Number.isFinite(startMs))
+					handleSeek?.(Math.max(0, startMs) / 1000, { pause: true });
+			},
 			handleAnnotationBlurIntensityChange: (id: string, blurIntensity: number) =>
 				edit(id, { op: "mask", settings: { blurIntensity } }),
 			handleAnnotationBlurModeChange: (id: string, blurMode: BlurMode) =>
@@ -118,5 +132,12 @@ export function useAnnotationRegionCommands({
 			handleAnnotationBoundsChange: (id: string, bounds: Bounds, areaIndex?: number) =>
 				edit(id, { op: "bounds", bounds, areaIndex }),
 		};
-	}, [te, dispatchAnnotation, onSelectAnnotation, nextAnnotationIdRef, nextAnnotationZIndexRef]);
+	}, [
+		te,
+		handleSeek,
+		dispatchAnnotation,
+		onSelectAnnotation,
+		nextAnnotationIdRef,
+		nextAnnotationZIndexRef,
+	]);
 }

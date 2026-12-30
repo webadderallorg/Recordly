@@ -163,7 +163,14 @@
 		"imageUploadFailed": "이미지를 불러오지 못했습니다",
 		"imageUploadFailedDescription": "이 이미지를 읽지 못했습니다. 다른 파일을 선택하거나 다시 시도하세요.",
 		"arrowDirectionOption": "화살표 방향: {{direction}}",
-		"customColor": "사용자 지정 색상"
+		"customColor": "사용자 지정 색상",
+		"spotlight": "스포트라이트",
+		"spotlightOpacity": "스포트라이트 불투명도: {{opacity}}%",
+		"resetSpotlightOpacity": "초기화",
+		"applySpotlightOpacityToAll": "모든 스포트라이트에 적용",
+		"focusSpotlightStart": "스포트라이트 시작으로 이동",
+		"disableSpotlight": "비활성화",
+		"disableSpotlightDescription": "비활성화하면 스포트라이트가 렌더링되지 않지만 타임라인에는 남아 있습니다."
 	},
 	"fontStyles": {
 		"classic": "클래식",

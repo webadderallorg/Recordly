@@ -594,9 +594,17 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 	return clips;
 }
 
-export type AnnotationType = "shortcut" | "text" | "image" | "figure" | "blur";
+export type AnnotationType = "shortcut" | "text" | "image" | "figure" | "blur" | "spotlight";
 /** How a mask hides the source: a soft blur or coarse pixel blocks. */
 export type BlurMode = "blur" | "pixelate";
+export const DEFAULT_SPOTLIGHT_OPACITY = 50;
+export const MIN_SPOTLIGHT_OPACITY = 0;
+export const MAX_SPOTLIGHT_OPACITY = 100;
+export function clampSpotlightOpacity(value: number) {
+	return Number.isFinite(value)
+		? Math.min(MAX_SPOTLIGHT_OPACITY, Math.max(MIN_SPOTLIGHT_OPACITY, value))
+		: DEFAULT_SPOTLIGHT_OPACITY;
+}
 export const BLUR_ANNOTATION_STRENGTH = 20;
 export const BASE_PREVIEW_WIDTH = 1920;
 export const BASE_PREVIEW_HEIGHT = 1080;
@@ -670,6 +678,9 @@ export interface AnnotationRegion {
 	blurColor?: string;
 	/** Defaults to `"blur"`. */
 	blurMode?: BlurMode;
+	/** Dimming outside the spotlight, from 0 to 100. */
+	spotlightOpacity?: number;
+	disabled?: boolean;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

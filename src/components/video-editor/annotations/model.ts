@@ -4,10 +4,12 @@ import {
 	type AnnotationRegion,
 	type AnnotationType,
 	BLUR_ANNOTATION_STRENGTH,
+	clampSpotlightOpacity,
 	DEFAULT_ANNOTATION_POSITION,
 	DEFAULT_ANNOTATION_SIZE,
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_FIGURE_DATA,
+	DEFAULT_SPOTLIGHT_OPACITY,
 } from "../types";
 import { shortcutBounds } from "./shortcuts";
 import { advanceMaskClock, readMaskGroup, readMaskTrack } from "./tracking";
@@ -50,7 +52,8 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		input.type === "shortcut" ||
 		input.type === "image" ||
 		input.type === "figure" ||
-		input.type === "blur"
+		input.type === "blur" ||
+		input.type === "spotlight"
 			? input.type
 			: "text";
 	const defaults =
@@ -107,6 +110,14 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		style,
 		trackIndex: track(input.trackIndex),
 		zIndex: finite(input.zIndex, index + 1),
+		...(type === "spotlight"
+			? {
+					spotlightOpacity: clampSpotlightOpacity(
+						input.spotlightOpacity ?? DEFAULT_SPOTLIGHT_OPACITY,
+					),
+					...(input.disabled === true ? { disabled: true } : {}),
+				}
+			: {}),
 		...(input.figureData || type === "figure"
 			? { figureData: { ...DEFAULT_FIGURE_DATA, ...input.figureData } }
 			: {}),
@@ -115,7 +126,9 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 			: {}),
 		...(typeof input.blurColor === "string" ? { blurColor: input.blurColor } : {}),
 		...(input.blurMode === "pixelate" ? { blurMode: "pixelate" } : {}),
-		...(type !== "blur" && input.motion ? { motion: readMotion(input) } : {}),
+		...(type !== "blur" && type !== "spotlight" && input.motion
+			? { motion: readMotion(input) }
+			: {}),
 	};
 }
 
@@ -153,6 +166,8 @@ export type AnnotationEdit =
 			op: "mask";
 			settings: Partial<Pick<AnnotationRegion, "blurColor" | "blurMode" | "blurIntensity">>;
 	  }
+	| { op: "spotlight-opacity"; value: number }
+	| { op: "spotlight-disabled"; disabled: boolean }
 	| { op: "motion"; motion: AnnotationRegion["motion"] };
 
 function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion {
@@ -252,14 +267,21 @@ function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion
 						blurIntensity: strength(edit.settings.blurIntensity ?? r.blurIntensity),
 					}
 				: r;
+		case "spotlight-opacity":
+			return r.type === "spotlight"
+				? { ...r, spotlightOpacity: clampSpotlightOpacity(edit.value) }
+				: r;
+		case "spotlight-disabled":
+			return r.type === "spotlight" ? { ...r, disabled: edit.disabled } : r;
 		case "motion":
-			return r.type === "blur" ? r : { ...r, motion: edit.motion };
+			return r.type === "blur" || r.type === "spotlight" ? r : { ...r, motion: edit.motion };
 	}
 }
 
 export type AnnotationCommand =
 	| { op: "insert"; regions: AnnotationRegion[] }
 	| { op: "delete"; id: string }
+	| { op: "all-spotlight-opacity"; value: number }
 	| { op: "clear-masks" }
 	| { op: "edit"; id: string; edit: AnnotationEdit };
 export function applyAnnotationCommand(
@@ -274,6 +296,10 @@ export function applyAnnotationCommand(
 			ids.add(id);
 		}
 		return [...regions, ...command.regions];
+	}
+	if (command.op === "all-spotlight-opacity") {
+		const spotlightOpacity = clampSpotlightOpacity(command.value);
+		return regions.map((r) => (r.type === "spotlight" ? { ...r, spotlightOpacity } : r));
 	}
 	if (command.op === "clear-masks") {
 		const kept = regions.filter((r) => r.type !== "blur");

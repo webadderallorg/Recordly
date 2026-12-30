@@ -108,6 +108,20 @@ it("keeps a translucent mask on the shared renderer instead of dropping its tint
 	).rejects.toThrow(/tint/);
 });
 
+it("skips disabled spotlights before creating Metal textures or drawing commands", async () => {
+	const spotlight = { ...solid, type: "spotlight" as const, disabled: true };
+	expect(
+		await buildMetalLayers(
+			{ ...config, annotationRegions: [spotlight] },
+			mask,
+			undefined,
+			undefined,
+			4,
+			vi.fn(),
+		),
+	).toBeUndefined();
+});
+
 it("pins shortcut textures to the output frame and shrinks them with zoom", async () => {
 	const stub = vi
 		.spyOn(renderer, "renderAnnotationToCanvas")

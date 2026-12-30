@@ -39,6 +39,23 @@ describe("annotation scene", () => {
 		expect(activeMasks(regions, 300)).toEqual([mask]);
 		expect(activeMasks(regions, 301)).toEqual([]);
 	});
+	it("keeps disabled spotlights out of the hit area unless selected for editing", () => {
+		const spotlight: AnnotationRegion = {
+			...mask,
+			type: "spotlight",
+			id: "light",
+			zIndex: 3,
+			disabled: true,
+		};
+		const scene = [layer, spotlight];
+		const visible = (selectedId?: string) =>
+			evaluateScene(scene, { timeMs: 200 }, selectedId).map(
+				({ annotation }) => annotation.id,
+			);
+		expect(visible()).toEqual(["title"]);
+		expect(visible("light")).toEqual(["title", "light"]);
+		expect(visible("title")).toEqual(["title"]);
+	});
 	it("moves artwork within the recording and keeps the mask pinned", () => {
 		const [privacy, art] = evaluateScene([layer, mask], { timeMs: 200 });
 		const bounds = { x: 10, y: 50, width: 200, height: 400 };

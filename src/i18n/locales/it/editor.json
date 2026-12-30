@@ -163,7 +163,14 @@
 		"imageUploadFailed": "Impossibile caricare l’immagine",
 		"imageUploadFailedDescription": "Impossibile leggere questa immagine. Scegli un altro file o riprova.",
 		"arrowDirectionOption": "Direzione della freccia: {{direction}}",
-		"customColor": "Colore personalizzato"
+		"customColor": "Colore personalizzato",
+		"spotlight": "Riflettore",
+		"spotlightOpacity": "Opacità del riflettore: {{opacity}}%",
+		"resetSpotlightOpacity": "Ripristina",
+		"applySpotlightOpacityToAll": "Applica a tutti i riflettori",
+		"focusSpotlightStart": "Vai all’inizio del riflettore",
+		"disableSpotlight": "Disattiva",
+		"disableSpotlightDescription": "Se disattivato, il riflettore non viene renderizzato ma resta nella timeline."
 	},
 	"fontStyles": {
 		"classic": "Classico",

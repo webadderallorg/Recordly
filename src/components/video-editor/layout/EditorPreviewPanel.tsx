@@ -30,6 +30,7 @@ import {
 	Scissors,
 	SkipBack,
 	SkipForward,
+	SunIcon,
 	TextT,
 	Trash,
 } from "@/components/ui/icons";
@@ -59,7 +60,7 @@ import { UnsplashWallpaperCredit } from "../settings/UnsplashWallpaperCredit";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { TimelineEditorHandle } from "../timeline/TimelineEditor";
-import type { ClipRegion } from "../types";
+import type { AnnotationType, ClipRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import type { VideoPlaybackProps } from "../videoPlayback/playbackTypes";
 import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
@@ -266,6 +267,21 @@ export function EditorPreviewPanel(props: Props) {
 	const importFromClipsLabel = t("ui.importFromClips");
 	const importFromDeviceLabel = t("ui.importFromDevice");
 	const annotationLabel = t("timeline.annotation.label");
+	const spotlightLabel = t("editor.annotations.spotlight");
+	const annotationDisabled = !videoPath || !isPreviewReady || isCropping;
+	function addPreviewAnnotation(type: AnnotationType) {
+		videoPlaybackRef.current?.pause();
+		setIsPlaying(false);
+		const nextTrack = timeline.annotationRegions.reduce(
+			(next, region) => Math.max(next, (region.trackIndex ?? 0) + 1),
+			0,
+		);
+		timelineRef.current?.addAnnotation(
+			nextTrack,
+			type,
+			videoPlaybackRef.current?.getAnnotationPlacement?.() ?? undefined,
+		);
+	}
 	const shortcutLabel = t("timeline.addShortcut", "Add shortcut");
 	const importLabel = t("timeline.importShortcuts", "Add recorded shortcuts");
 	const shortcutBlocks = useMemo(
@@ -434,22 +450,8 @@ export function EditorPreviewPanel(props: Props) {
 					>
 						{SHOW_ANNOTATION_TOOLBAR && (
 							<AnnotationToolbar
-								disabled={!videoPath || !isPreviewReady || isCropping}
-								onAdd={(type) => {
-									videoPlaybackRef.current?.pause();
-									setIsPlaying(false);
-									const nextTrack = timeline.annotationRegions.reduce(
-										(next, region) =>
-											Math.max(next, (region.trackIndex ?? 0) + 1),
-										0,
-									);
-									timelineRef.current?.addAnnotation(
-										nextTrack,
-										type,
-										videoPlaybackRef.current?.getAnnotationPlacement?.() ??
-											undefined,
-									);
-								}}
+								disabled={annotationDisabled}
+								onAdd={addPreviewAnnotation}
 							/>
 						)}
 						<div
@@ -612,6 +614,17 @@ export function EditorPreviewPanel(props: Props) {
 									aria-hidden="true"
 								/>
 								{annotationLabel}
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								textValue={spotlightLabel}
+								disabled={annotationDisabled}
+								onClick={() => addPreviewAnnotation("spotlight")}
+							>
+								<SunIcon
+									className="size-4 shrink-0 text-muted-foreground"
+									aria-hidden="true"
+								/>
+								{spotlightLabel}
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								textValue={shortcutLabel}

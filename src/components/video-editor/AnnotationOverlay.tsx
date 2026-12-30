@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Rnd } from "react-rnd";
 import { useScopedT } from "@/contexts/I18nContext";
+import { SPOTLIGHT_CORNER_RADIUS } from "@/lib/spotlight/spotlightMask";
 import { getSquircleCssRadius } from "@/lib/geometry/squircle";
 import { cn } from "@/lib/utils";
 import { getArrowComponent } from "./ArrowSvgs";
@@ -241,6 +242,21 @@ export function AnnotationOverlay({
 					>
 						{renderArrow()}
 					</div>
+				);
+
+			case "spotlight":
+				// The dimming itself is drawn by SpotlightMaskOverlay; this box only
+				// provides the drag and resize handles.
+				return (
+					<div
+						className={cn(
+							"h-full w-full",
+							annotation.disabled && "border border-dashed border-white/60",
+						)}
+						style={{
+							borderRadius: `${SPOTLIGHT_CORNER_RADIUS * sizeScale}px`,
+						}}
+					/>
 				);
 
 			case "blur": {

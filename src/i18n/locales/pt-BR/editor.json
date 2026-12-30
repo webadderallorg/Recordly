@@ -163,7 +163,14 @@
 		"imageUploadFailed": "Não foi possível carregar a imagem",
 		"imageUploadFailedDescription": "Não foi possível ler esta imagem. Escolha outro arquivo ou tente novamente.",
 		"arrowDirectionOption": "Direção da seta: {{direction}}",
-		"customColor": "Cor personalizada"
+		"customColor": "Cor personalizada",
+		"spotlight": "Holofote",
+		"spotlightOpacity": "Opacidade do holofote: {{opacity}}%",
+		"resetSpotlightOpacity": "Redefinir",
+		"applySpotlightOpacityToAll": "Aplicar a todos os holofotes",
+		"focusSpotlightStart": "Ir para o início do holofote",
+		"disableSpotlight": "Desativar",
+		"disableSpotlightDescription": "Quando desativado, o holofote não é renderizado, mas permanece na linha do tempo."
 	},
 	"fontStyles": {
 		"classic": "Clássico",

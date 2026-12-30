@@ -163,7 +163,14 @@
 		"imageUploadFailed": "Görsel yüklenemedi",
 		"imageUploadFailedDescription": "Bu görsel okunamadı. Başka bir dosya seçin veya tekrar deneyin.",
 		"arrowDirectionOption": "Ok yönü: {{direction}}",
-		"customColor": "Özel renk"
+		"customColor": "Özel renk",
+		"spotlight": "Spot ışığı",
+		"spotlightOpacity": "Spot ışığı opaklığı: %{{opacity}}",
+		"resetSpotlightOpacity": "Sıfırla",
+		"applySpotlightOpacityToAll": "Tüm spot ışıklarına uygula",
+		"focusSpotlightStart": "Spot ışığının başlangıcına git",
+		"disableSpotlight": "Devre dışı bırak",
+		"disableSpotlightDescription": "Devre dışı bırakıldığında spot ışığı zaman çizelgesinde kalır ancak görüntülenmez."
 	},
 	"fontStyles": {
 		"classic": "Klasik",

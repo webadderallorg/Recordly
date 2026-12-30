@@ -163,7 +163,14 @@
 		"imageUploadFailed": "Không tải được ảnh",
 		"imageUploadFailedDescription": "Không đọc được ảnh này. Hãy chọn tệp khác hoặc thử lại.",
 		"arrowDirectionOption": "Hướng mũi tên: {{direction}}",
-		"customColor": "Màu tùy chỉnh"
+		"customColor": "Màu tùy chỉnh",
+		"spotlight": "Vùng nổi bật",
+		"spotlightOpacity": "Độ mờ vùng nổi bật: {{opacity}}%",
+		"resetSpotlightOpacity": "Đặt lại",
+		"applySpotlightOpacityToAll": "Áp dụng cho mọi vùng nổi bật",
+		"focusSpotlightStart": "Đến đầu vùng nổi bật",
+		"disableSpotlight": "Tắt",
+		"disableSpotlightDescription": "Khi tắt, vùng nổi bật vẫn nằm trên dòng thời gian nhưng không hiển thị trong video."
 	},
 	"fontStyles": {
 		"classic": "Cổ điển",

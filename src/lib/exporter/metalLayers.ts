@@ -32,7 +32,9 @@ export async function buildMetalLayers(
 	check: () => void,
 ) {
 	const viewport = { x: 0, y: 0, width: config.width, height: config.height };
-	const annotations = [...(config.annotationRegions ?? [])].sort(byLayer);
+	const annotations = (config.annotationRegions ?? [])
+		.filter((region) => region.type !== "spotlight" || !region.disabled)
+		.sort(byLayer);
 	const assets = await preloadAnnotationAssets(annotations);
 	const images: string[] = [];
 	let bytes = 0;
