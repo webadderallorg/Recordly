@@ -48,7 +48,7 @@ it("keeps device audio when selecting or disabling narration", () => {
 	choices.get("Mac microphone")!();
 	expect(enable).toHaveBeenCalledWith({ deviceAudio: true, microphoneToken: "mic" });
 	const disable = menu("mic");
-	choices.get("ios.narrationOff")!();
+	choices.get("recording.turnOffMicrophone")!();
 	expect(disable).toHaveBeenCalledWith({ deviceAudio: true, microphoneToken: null });
 });
 

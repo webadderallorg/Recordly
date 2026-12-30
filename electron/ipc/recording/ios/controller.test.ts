@@ -605,11 +605,14 @@ it("discards only the active take when confirmed before stopping", async () => {
 	});
 	await started;
 	const cancelled = h.controller.cancel(id, true);
+	expect(h.controller.getSnapshot()).toMatchObject({ phase: "stopping", discarding: true });
 	h.nativeFinished();
 	await cancelled;
 	expect(discard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: id }));
 	expect(h.committed).not.toHaveBeenCalled();
 	expect(h.controller.getSnapshot().phase).toBe("cancelled");
+	await h.ready();
+	expect(h.controller.getSnapshot().discarding).toBe(false);
 });
 
 it("releases the recording lease if stopped while the start journal is pending", async () => {
@@ -919,4 +922,24 @@ it.each([
 		phase: "finalising",
 		acceptedVideoSamples: 1,
 	});
+});
+it("reserves one webcam stream for the renderer that started this take", async () => {
+	const h = harness();
+	const id = await h.ready();
+	const filename = `ios-${id}-webcam.webm`;
+	const started = h.controller.start(id, 7);
+	expect(() => h.controller.claimWebcamStorage(filename, 7)).toThrow("INVALID_REQUEST");
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	expect(() => h.controller.claimWebcamStorage(filename, 8)).toThrow("INVALID_REQUEST");
+	expect(() => h.controller.claimWebcamStorage(`../${filename}`, 7)).toThrow("INVALID_REQUEST");
+	const stop = h.controller.stop(id);
+	h.nativeFinished();
+	await stop;
+	// A short take can finish before the first webcam chunk reaches the main process.
+	expect(h.controller.claimWebcamStorage(filename, 7)).toMatchObject({ sessionId: id });
+	expect(() => h.controller.claimWebcamStorage(filename, 7)).toThrow("INVALID_REQUEST");
 });

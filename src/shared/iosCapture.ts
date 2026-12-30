@@ -106,6 +106,8 @@ export interface IOSCaptureSnapshot {
 	mode: IOSCaptureMode | null;
 	elapsedMs: number;
 	acceptedVideoSamples: number;
+	/** True only after main confirms a discard for this take. */
+	discarding?: boolean;
 	warningCodes: readonly string[];
 	error: IOSCaptureFailure | null;
 }

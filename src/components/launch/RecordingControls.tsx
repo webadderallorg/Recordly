@@ -8,7 +8,7 @@ interface RecordingControlsProps {
 	paused: boolean;
 	busy?: boolean;
 	elapsed: number;
-	onPauseResume: () => void;
+	onPauseResume?: () => void;
 	onStopRecording: () => void;
 	onCancelRecording: () => void | Promise<unknown>;
 	formatTime: (seconds: number) => string;
@@ -51,25 +51,27 @@ export function RecordingControls({
 				</span>
 			</div>
 			<span aria-hidden="true" className={styles.captureDivider} />
-			<Tooltip>
-				<Button
-					isIconOnly
-					variant="ghost"
-					isDisabled={busy}
-					className={styles.hudAction}
-					onPress={onPauseResume}
-					aria-label={paused ? t("recording.resume") : t("recording.pause")}
-				>
-					{paused ? (
-						<PlayIcon weight="fill" className="size-5" />
-					) : (
-						<PauseIcon weight="fill" className="size-5" />
-					)}
-				</Button>
-				<Tooltip.Content>
-					{paused ? t("recording.resume") : t("recording.pause")}
-				</Tooltip.Content>
-			</Tooltip>
+			{onPauseResume && (
+				<Tooltip>
+					<Button
+						isIconOnly
+						variant="ghost"
+						isDisabled={busy}
+						className={styles.hudAction}
+						onPress={onPauseResume}
+						aria-label={paused ? t("recording.resume") : t("recording.pause")}
+					>
+						{paused ? (
+							<PlayIcon weight="fill" className="size-5" />
+						) : (
+							<PauseIcon weight="fill" className="size-5" />
+						)}
+					</Button>
+					<Tooltip.Content>
+						{paused ? t("recording.resume") : t("recording.pause")}
+					</Tooltip.Content>
+				</Tooltip>
+			)}
 			<Tooltip>
 				<Button
 					isIconOnly

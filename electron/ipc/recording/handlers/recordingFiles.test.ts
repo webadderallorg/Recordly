@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	directory: "",
+	claimWebcamStorage: vi.fn(),
 	finish: vi.fn(),
 	finalize: vi.fn(),
 	validate: vi.fn(),
@@ -17,6 +18,9 @@ vi.mock("electron", () => ({ ipcMain: { handle: vi.fn() } }));
 vi.mock("../../../trustedRenderer", () => ({ isTrustedRenderer: mocks.trusted }));
 vi.mock("../../ffmpeg/binary", () => ({ getFfmpegBinaryPath: () => "/ffmpeg" }));
 vi.mock("../../project/manager", () => ({ rememberApprovedLocalReadPath: mocks.approve }));
+vi.mock("../../register/iosCapture", () => ({
+	getIOSCaptureController: () => ({ claimWebcamStorage: mocks.claimWebcamStorage }),
+}));
 vi.mock("../../utils", () => ({ getRecordingsDir: async () => mocks.directory }));
 vi.mock("../diagnostics", () => ({ validateRecordedVideo: mocks.validate }));
 vi.mock("../mac", () => ({ finalizeStoredVideo: mocks.finalize }));
@@ -223,4 +227,43 @@ it.each([
 		await ipc.get("close-recording-file-stream")!(owner, streamId);
 		expect(mocks.finalize).toHaveBeenCalledExactlyOnceWith(saved, first);
 	}
+});
+it.each([
+	"webm",
+	"mp4",
+])("streams the iOS webcam into the session folder and finalizes its %s sidecar", async (extension) => {
+	const ipc = new Map(vi.mocked(ipcMain.handle).mock.calls);
+	const frame = {};
+	const sender = Object.assign(new EventEmitter(), {
+		id: 7,
+		mainFrame: frame,
+		isDestroyed: () => false,
+	});
+	const owner = { sender, senderFrame: frame } as unknown as Electron.IpcMainInvokeEvent;
+	const sessionId = "3d594650-3436-4a5a-b6a7-5ff45ecf73d0";
+	const directory = path.join(mocks.directory, `ios-${sessionId}`);
+	await fs.mkdir(directory);
+	const fileName = `ios-${sessionId}-webcam.webm`;
+	const target = path.join(directory, fileName.replace(/webm$/, extension));
+	mocks.claimWebcamStorage.mockReturnValueOnce({
+		sessionId,
+		directory,
+		journalPath: path.join(directory, "capture-journal.json"),
+	});
+	const opened = await ipc.get("open-recording-file-stream")!(owner, fileName, "video/webm");
+	expect(opened).toMatchObject({ success: true, path: path.join(directory, fileName) });
+	expect(mocks.claimWebcamStorage).toHaveBeenCalledWith(fileName, 7);
+	await ipc.get("append-recording-file-stream")!(owner, opened.streamId, data());
+	if (extension === "mp4")
+		mocks.finish.mockImplementationOnce(async (_, source) => {
+			await fs.rename(source, target);
+			return target;
+		});
+	await expect(
+		ipc.get("close-recording-file-stream")!(owner, opened.streamId),
+	).resolves.toMatchObject({ success: true, path: target });
+	expect(await fs.readFile(target, "utf8")).toBe("captured webcam bytes");
+	expect(mocks.approve).toHaveBeenCalledWith(target);
+	expect(mocks.validate).toHaveBeenCalledWith(target);
+	expect(mocks.finalize).not.toHaveBeenCalled();
 });

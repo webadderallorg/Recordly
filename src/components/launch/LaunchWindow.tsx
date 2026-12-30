@@ -10,10 +10,7 @@ import { Spinner } from "@heroui/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
 	House,
-	MicrophoneIcon,
-	MicrophoneSlashIcon,
 	MonitorIcon,
-	SpeakerHighIcon,
 	VideoCameraIcon,
 	VideoCameraSlashIcon,
 	XIcon,
@@ -120,7 +117,8 @@ function LaunchWindowContent() {
 		systemAudioEnabled,
 		setSystemAudioEnabled,
 		webcamEnabled,
-		webcamRecordingError,
+		webcamRecordingError: desktopCameraError,
+		iosWebcam,
 		setWebcamEnabled,
 		webcamDeviceId,
 		setWebcamDeviceId,
@@ -128,8 +126,9 @@ function LaunchWindowContent() {
 		setCountdownDelay,
 		preparePermissions,
 	} = useScreenRecorder();
-	const ios = useIOSDeviceRecorder();
+	const ios = useIOSDeviceRecorder(iosWebcam);
 	const mobile = !!ios.snapshot.source && !desktopRecording && !desktopFinalizing;
+	const webcamRecordingError = mobile ? iosWebcam.webcamRecordingError : desktopCameraError;
 	const [iosCountdown, setIOSCountdown] = useState(false);
 	const iosStarting = useRef(false);
 	const iosCancelled = useRef(false);
@@ -209,7 +208,7 @@ function LaunchWindowContent() {
 	}, [selectedDeviceId, setMicrophoneDeviceId]);
 
 	const webcamPreview = useWebcamPreviewOverlay({
-		webcamEnabled: !mobile && webcamEnabled && (cameraAllowed || Boolean(webcamRecordingError)),
+		webcamEnabled: webcamEnabled && (cameraAllowed || Boolean(webcamRecordingError)),
 		webcamDeviceId,
 		webcamRecordingError,
 		showWebcamControls,
@@ -222,7 +221,7 @@ function LaunchWindowContent() {
 		selectedDeviceId: selectedVideoDeviceId,
 		setSelectedDeviceId: setSelectedVideoDeviceId,
 	} = useVideoDevices(
-		!mobile && cameraAllowed && (webcamEnabled || webcamPopoverOpen),
+		cameraAllowed && (webcamEnabled || webcamPopoverOpen),
 		webcamDeviceId,
 		webcamPopoverOpen && !webcamPreview.editorMode,
 	);
@@ -530,10 +529,35 @@ function LaunchWindowContent() {
 		</>
 	);
 
+	const hasDeviceChoices = ios.enabled && ios.snapshot.devices.length > 0;
+	const desktopSourceButton = (
+		<Button
+			variant="ghost"
+			size="lg"
+			className={`${styles.electronNoDrag} ${styles.sourceControl} group gap-2`}
+			aria-label={captureT("chooseSource")}
+			aria-describedby={hasSelectedSource ? sourceDescriptionId : undefined}
+			disabled={isPickerPending || !sourceReady || recording || finalizing}
+			onClick={hasDeviceChoices ? undefined : () => void handlePickOnScreen()}
+		>
+			<SelectedSourceIcon
+				key={`${selectedSourceId ?? ""}:${selectedSource}`}
+				sourceId={selectedSourceId}
+			/>
+			<div className="min-w-0 overflow-hidden">
+				{hasSelectedSource ? (
+					<MarqueeText text={selectedSource} />
+				) : (
+					<span>{captureT("pickSource")}</span>
+				)}
+			</div>
+		</Button>
+	);
 	const idleControls = (
 		<div
 			role="group"
 			aria-label={captureT("recordingSetup")}
+			data-device-connected={hasDeviceChoices || mobile || undefined}
 			className={`${styles.recordingControls} sliding-highlight-group`}
 		>
 			<SlidingHighlight items=".button--ghost" />
@@ -561,47 +585,30 @@ function LaunchWindowContent() {
 					setDiscoveryError={setDiscoveryError}
 					onDismiss={dismissDevicePrompt}
 					onPickDesktop={() => void handlePickOnScreen()}
+					desktopTrigger={hasDeviceChoices ? desktopSourceButton : undefined}
 				/>
+			)}
+			{!mobile && !hasDeviceChoices && (
+				<HudTooltip
+					label={
+						hasSelectedSource
+							? t("recording.settingValue", "{{setting}}: {{value}}", {
+									setting: captureT("chooseSource"),
+									value: selectedSource,
+								})
+							: captureT("chooseSource")
+					}
+				>
+					{desktopSourceButton}
+				</HudTooltip>
+			)}
+			{!mobile && hasSelectedSource && (
+				<span id={sourceDescriptionId} className="sr-only">
+					{selectedSource}
+				</span>
 			)}
 			{!mobile && (
 				<>
-					<HudTooltip
-						label={
-							hasSelectedSource
-								? t("recording.settingValue", "{{setting}}: {{value}}", {
-										setting: captureT("chooseSource"),
-										value: selectedSource,
-									})
-								: captureT("chooseSource")
-						}
-					>
-						<Button
-							variant="ghost"
-							size="lg"
-							className={`${styles.electronNoDrag} ${styles.sourceControl} group gap-2`}
-							aria-label={captureT("chooseSource")}
-							aria-describedby={hasSelectedSource ? sourceDescriptionId : undefined}
-							disabled={isPickerPending || !sourceReady || recording || finalizing}
-							onClick={() => void handlePickOnScreen()}
-						>
-							<SelectedSourceIcon
-								key={`${selectedSourceId ?? ""}:${selectedSource}`}
-								sourceId={selectedSourceId}
-							/>
-							<div className="min-w-0 overflow-hidden">
-								{hasSelectedSource ? (
-									<MarqueeText text={selectedSource} />
-								) : (
-									<span>{captureT("pickSource")}</span>
-								)}
-							</div>
-						</Button>
-					</HudTooltip>
-					{hasSelectedSource && (
-						<span id={sourceDescriptionId} className="sr-only">
-							{selectedSource}
-						</span>
-					)}
 					<span aria-hidden="true" className={styles.sourceDivider} />
 					<MicPopover
 						disabled={recording || countdownActive}
@@ -617,81 +624,54 @@ function LaunchWindowContent() {
 							setSelectedDeviceId(deviceId);
 							setMicrophoneDeviceId(deviceId === "default" ? undefined : deviceId);
 						}}
-						trigger={
-							<Button
-								variant="ghost"
-								size="icon"
-								iconSize="lg"
-								disabled={countdownActive}
-								aria-label={t("recording.audioSettings", "Audio settings")}
-								className={
-									microphoneEnabled || systemAudioEnabled ? "text-accent" : ""
-								}
-							>
-								{microphoneEnabled ? (
-									<MicrophoneIcon
-										weight={microphoneEnabled ? "fill" : "regular"}
-										className="size-5"
-										size={18}
-									/>
-								) : systemAudioEnabled ? (
-									<SpeakerHighIcon className="size-5" />
-								) : (
-									<MicrophoneSlashIcon className="size-5" />
-								)}
-							</Button>
-						}
-					/>
-
-					<WebcamPopover
-						disabled={recording || countdownActive}
-						cameraPermission={cameraPermission}
-						webcamEnabled={webcamEnabled}
-						onDisableWebcam={() => setWebcamEnabled(false)}
-						canToggleFloatingPreview={
-							cameraAllowed &&
-							canToggleFloatingWebcamPreview(hudOverlayMousePassthroughSupported)
-						}
-						showFloatingWebcamPreview={showFloatingWebcamPreview}
-						onToggleFloatingPreview={() =>
-							setShowFloatingWebcamPreview((current) => !current)
-						}
-						showWebcamControls={showWebcamControls && !showRecordingWebcamPreview}
-						previewError={webcamPreview.webcamPreviewError}
-						roundness={webcamPreviewRoundness}
-						shape={webcamPreviewShape}
-						setWebcamPreviewNode={setWebcamPreviewNode}
-						videoDevices={videoDevices}
-						webcamDeviceId={webcamDeviceId}
-						selectedVideoDeviceId={selectedVideoDeviceId}
-						onSelectVideoDevice={(deviceId) => {
-							setWebcamEnabled(true);
-							setSelectedVideoDeviceId(deviceId);
-							setWebcamDeviceId(deviceId);
-						}}
-						trigger={
-							<Button
-								variant="ghost"
-								size="icon"
-								iconSize="lg"
-								disabled={countdownActive}
-								aria-label={t("recording.cameraSettings", "Camera settings")}
-								className={webcamEnabled ? "text-accent" : ""}
-							>
-								{webcamEnabled ? (
-									<VideoCameraIcon
-										weight={webcamEnabled ? "fill" : "regular"}
-										className="size-5"
-										size={18}
-									/>
-								) : (
-									<VideoCameraSlashIcon className="size-5" />
-								)}
-							</Button>
-						}
 					/>
 				</>
 			)}
+			<WebcamPopover
+				disabled={recording || countdownActive}
+				cameraPermission={cameraPermission}
+				webcamEnabled={webcamEnabled}
+				onDisableWebcam={() => setWebcamEnabled(false)}
+				canToggleFloatingPreview={
+					cameraAllowed &&
+					canToggleFloatingWebcamPreview(hudOverlayMousePassthroughSupported)
+				}
+				showFloatingWebcamPreview={showFloatingWebcamPreview}
+				onToggleFloatingPreview={() => setShowFloatingWebcamPreview((current) => !current)}
+				showWebcamControls={showWebcamControls && !showRecordingWebcamPreview}
+				previewError={webcamPreview.webcamPreviewError}
+				roundness={webcamPreviewRoundness}
+				shape={webcamPreviewShape}
+				setWebcamPreviewNode={setWebcamPreviewNode}
+				videoDevices={videoDevices}
+				webcamDeviceId={webcamDeviceId}
+				selectedVideoDeviceId={selectedVideoDeviceId}
+				onSelectVideoDevice={(deviceId) => {
+					setWebcamEnabled(true);
+					setSelectedVideoDeviceId(deviceId);
+					setWebcamDeviceId(deviceId);
+				}}
+				trigger={
+					<Button
+						variant="ghost"
+						size="icon"
+						iconSize="lg"
+						disabled={countdownActive}
+						aria-label={t("recording.cameraSettings", "Camera settings")}
+						className={webcamEnabled ? "text-accent" : ""}
+					>
+						{webcamEnabled ? (
+							<VideoCameraIcon
+								weight={webcamEnabled ? "fill" : "regular"}
+								className="size-5"
+								size={18}
+							/>
+						) : (
+							<VideoCameraSlashIcon className="size-5" />
+						)}
+					</Button>
+				}
+			/>
 			<CountdownPopover
 				countdownDelay={countdownDelay}
 				onSelectDelay={setCountdownDelay}

@@ -101,7 +101,7 @@ export function HudPopover({
 	trigger,
 	children,
 	align = "center",
-	sideOffset = 8,
+	sideOffset = 16,
 	label,
 	tooltip,
 	description,

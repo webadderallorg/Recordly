@@ -36,8 +36,22 @@ describe("device recording UI", () => {
 		);
 		expect(html).toContain('aria-live="polite"');
 		expect(html).toContain("1:05");
+		expect(html).toContain('role="timer"');
 		expect(html).not.toContain("recording.pause");
 		expect(html).not.toContain("webcam");
+	});
+	it("offers connected phones and desktop capture before a source is selected", () => {
+		const html = renderToStaticMarkup(
+			<IOSDevicePanel
+				snapshot={{ ...EMPTY_IOS_SNAPSHOT, phase: "idle", devices: [source] }}
+				previewUrl={null}
+				onSelectDevice={() => undefined}
+				onRetry={() => undefined}
+				onRelease={() => undefined}
+			/>,
+		);
+		expect(html).toContain("Phone");
+		expect(html).toContain("ios.desktop");
 	});
 	it("keeps duplicate device names distinguishable and fits observed preview aspect", () => {
 		const html = renderToStaticMarkup(

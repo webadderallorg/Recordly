@@ -120,124 +120,136 @@ export function useRecorderWebcam({
 	}, [releaseWebcamCapture]);
 
 	/** Acquire and prepare the webcam; begin capture only after the main recording starts. */
-	const prepareWebcamRecorder = useCallback(async () => {
-		setWebcamFailure(null);
-		if (!webcamEnabled) {
-			toast.dismiss("recording-webcam-unavailable");
-			resolvedWebcamPath.current = null;
-			pendingWebcamPathPromise.current = Promise.resolve(null);
-			webcamStartTime.current = null;
-			webcamTimeOffsetMs.current = 0;
-			return;
-		}
-
-		const generation = webcamCaptureGeneration.current;
-		try {
-			if (isMacOS) {
-				const permission = await window.electronAPI.getMediaPermissionStatus();
-				if (!permission.success || permission.camera !== "granted")
-					throw new Error("Camera access must be granted in Camera settings.");
-			}
-			const capture = await acquireWebcamCapture(
-				webcamDeviceId,
-				"recording",
-				() => generation === webcamCaptureGeneration.current,
-			);
-			if (generation !== webcamCaptureGeneration.current) {
-				capture.release();
+	const prepareWebcamRecorder = useCallback(
+		async (iosSessionId?: string) => {
+			setWebcamFailure(null);
+			if (!webcamEnabled) {
+				toast.dismiss("recording-webcam-unavailable");
+				resolvedWebcamPath.current = null;
+				pendingWebcamPathPromise.current = Promise.resolve(null);
+				webcamStartTime.current = null;
+				webcamTimeOffsetMs.current = 0;
 				return;
 			}
-			webcamCapture.current = capture;
 
-			const settings = readWebcamSettings(capture.stream);
-			console.info("[Recorder] Webcam capture settings", {
-				requestedFrameRate: 60,
-				frameRate: settings?.frameRate ?? null,
-				width: settings?.width ?? null,
-				height: settings?.height ?? null,
-			});
-
-			const mimeType = selectWebcamRecordingMimeType();
-			if (!mimeType) throw new Error("This browser cannot safely record the webcam as WebM.");
-
-			resolvedWebcamPath.current = null;
-			webcamStopPromise.current = new Promise((resolve) => {
-				webcamStopResolver.current = resolve;
-			});
-			pendingWebcamPathPromise.current = webcamStopPromise.current;
-
-			const recorder = new MediaRecorder(capture.stream, {
-				videoBitsPerSecond: WEBCAM_BITRATE,
-				...(mimeType ? { mimeType } : {}),
-			});
-
-			const webcamMimeType = recorder.mimeType || mimeType;
-			const sessionTimestamp = recordingSessionTimestamp.current ?? Date.now();
-			const writer = new RecordingFileWriter(
-				window.electronAPI,
-				`${RECORDING_FILE_PREFIX}${sessionTimestamp}${WEBCAM_SUFFIX}${getVideoExtensionForMimeType(webcamMimeType)}`,
-				webcamMimeType || "video/webm",
-				(message) => {
-					markWebcamUnavailable(message);
-					toast.error(
-						diskFullErrorCode(message)
-							? message
-							: `Webcam recording stopped: ${message}`,
-					);
-					if (recorder.state !== "inactive") recorder.stop();
-				},
-			);
-			webcamWriter.current = writer;
-			const resolveWebcam = webcamStopResolver.current;
-			webcamRecorder.current = recorder;
-			recorder.ondataavailable = (event) => writer.write(event.data);
-			recorder.onerror = (event) => {
-				markWebcamUnavailable(
-					"error" in event ? event.error : "The webcam recorder failed.",
-				);
-				toast.error("The webcam recorder failed. The partial recording will be preserved.");
-			};
-			recorder.onstop = async () => {
-				try {
-					const result = await writer.finish(
-						Math.max(
-							0,
-							getRecordingDurationMs(Date.now()) - webcamTimeOffsetMs.current,
-						),
-					);
-					if (!result.success && !writer.isCancelled)
-						toast.error(
-							result.message || result.error || "Failed to save webcam recording.",
-						);
-					resolveWebcam?.(result.success ? (result.path ?? null) : null);
-				} catch (error) {
-					if (!writer.isCancelled)
-						toast.error(`Failed to save webcam recording: ${getErrorMessage(error)}`);
-					resolveWebcam?.(null);
-				} finally {
-					if (webcamRecorder.current === recorder) {
-						webcamStopResolver.current = null;
-						webcamRecorder.current = null;
-						webcamWriter.current = null;
-						webcamStartTime.current = null;
-						releaseWebcamCapture();
-					}
+			const generation = webcamCaptureGeneration.current;
+			try {
+				if (isMacOS) {
+					const permission = await window.electronAPI.getMediaPermissionStatus();
+					if (!permission.success || permission.camera !== "granted")
+						throw new Error("Camera access must be granted in Camera settings.");
 				}
-			};
-			toast.dismiss("recording-webcam-unavailable");
-		} catch (error) {
-			if (generation === webcamCaptureGeneration.current) releaseUnavailableWebcam(error);
-		}
-	}, [
-		getRecordingDurationMs,
-		isMacOS,
-		markWebcamUnavailable,
-		recordingSessionTimestamp,
-		releaseWebcamCapture,
-		releaseUnavailableWebcam,
-		webcamDeviceId,
-		webcamEnabled,
-	]);
+				const capture = await acquireWebcamCapture(
+					webcamDeviceId,
+					"recording",
+					() => generation === webcamCaptureGeneration.current,
+				);
+				if (generation !== webcamCaptureGeneration.current) {
+					capture.release();
+					return;
+				}
+				webcamCapture.current = capture;
+
+				const settings = readWebcamSettings(capture.stream);
+				console.info("[Recorder] Webcam capture settings", {
+					requestedFrameRate: 60,
+					frameRate: settings?.frameRate ?? null,
+					width: settings?.width ?? null,
+					height: settings?.height ?? null,
+				});
+
+				const mimeType = selectWebcamRecordingMimeType();
+				if (!mimeType)
+					throw new Error("This browser cannot safely record the webcam as WebM.");
+
+				resolvedWebcamPath.current = null;
+				webcamStopPromise.current = new Promise((resolve) => {
+					webcamStopResolver.current = resolve;
+				});
+				pendingWebcamPathPromise.current = webcamStopPromise.current;
+
+				const recorder = new MediaRecorder(capture.stream, {
+					videoBitsPerSecond: WEBCAM_BITRATE,
+					...(mimeType ? { mimeType } : {}),
+				});
+
+				const webcamMimeType = recorder.mimeType || mimeType;
+				const baseName = iosSessionId
+					? `ios-${iosSessionId}`
+					: `${RECORDING_FILE_PREFIX}${recordingSessionTimestamp.current ?? Date.now()}`;
+				const writer = new RecordingFileWriter(
+					window.electronAPI,
+					`${baseName}${WEBCAM_SUFFIX}${getVideoExtensionForMimeType(webcamMimeType)}`,
+					webcamMimeType || "video/webm",
+					(message) => {
+						markWebcamUnavailable(message);
+						toast.error(
+							diskFullErrorCode(message)
+								? message
+								: `Webcam recording stopped: ${message}`,
+						);
+						if (recorder.state !== "inactive") recorder.stop();
+					},
+				);
+				webcamWriter.current = writer;
+				const resolveWebcam = webcamStopResolver.current;
+				webcamRecorder.current = recorder;
+				recorder.ondataavailable = (event) => writer.write(event.data);
+				recorder.onerror = (event) => {
+					markWebcamUnavailable(
+						"error" in event ? event.error : "The webcam recorder failed.",
+					);
+					toast.error(
+						"The webcam recorder failed. The partial recording will be preserved.",
+					);
+				};
+				recorder.onstop = async () => {
+					try {
+						const result = await writer.finish(
+							Math.max(
+								0,
+								getRecordingDurationMs(Date.now()) - webcamTimeOffsetMs.current,
+							),
+						);
+						if (!result.success && !writer.isCancelled)
+							toast.error(
+								result.message ||
+									result.error ||
+									"Failed to save webcam recording.",
+							);
+						resolveWebcam?.(result.success ? (result.path ?? null) : null);
+					} catch (error) {
+						if (!writer.isCancelled)
+							toast.error(
+								`Failed to save webcam recording: ${getErrorMessage(error)}`,
+							);
+						resolveWebcam?.(null);
+					} finally {
+						if (webcamRecorder.current === recorder) {
+							webcamStopResolver.current = null;
+							webcamRecorder.current = null;
+							webcamWriter.current = null;
+							webcamStartTime.current = null;
+							releaseWebcamCapture();
+						}
+					}
+				};
+				toast.dismiss("recording-webcam-unavailable");
+			} catch (error) {
+				if (generation === webcamCaptureGeneration.current) releaseUnavailableWebcam(error);
+			}
+		},
+		[
+			getRecordingDurationMs,
+			isMacOS,
+			markWebcamUnavailable,
+			recordingSessionTimestamp,
+			releaseWebcamCapture,
+			releaseUnavailableWebcam,
+			webcamDeviceId,
+			webcamEnabled,
+		],
+	);
 
 	/** Start the prepared webcam MediaRecorder after the main recording begins. */
 	const beginWebcamCapture = useCallback(() => {

@@ -59,6 +59,10 @@
 	gap: 8px;
 }
 
+.recordingControls[data-device-connected] {
+	--source-control-width: 148px;
+}
+
 .hudAction,
 .recordingControls > button {
 	width: 36px;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
 	IOS_CAPTURE_CAPABILITIES,
 	type IOSCaptureSnapshot,
@@ -6,6 +6,7 @@ import {
 	type IOSRecordingOptions,
 } from "@/shared/iosCapture";
 import type { IOSCaptureAPI } from "@/shared/iosCaptureAPI";
+import { type IOSWebcam, prepareIOSWebcam } from "./iosWebcam";
 
 export const EMPTY_IOS_SNAPSHOT: IOSCaptureSnapshot = {
 	sequence: 0,
@@ -25,7 +26,17 @@ export const EMPTY_IOS_SNAPSHOT: IOSCaptureSnapshot = {
 };
 
 /** View adapter only. Session lifetime and editor handoff belong to main. */
-export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
+export function createIOSRecorderAdapter(
+	api: IOSCaptureAPI | undefined,
+	getCamera?: () => IOSWebcam | undefined,
+) {
+	let camera: ReturnType<typeof prepareIOSWebcam> | undefined;
+	let closingCamera: Promise<string | null> | undefined;
+	function closeCamera(discard = false) {
+		if (!camera) return;
+		closingCamera = camera.close(discard);
+		camera = undefined;
+	}
 	let snapshot = EMPTY_IOS_SNAPSHOT;
 	let preparationEpoch = 0;
 	const listeners = new Set<() => void>();
@@ -35,6 +46,19 @@ export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 		// A cancelled quit can release the session before a permission prompt settles.
 		if (snapshot.sessionId && !next.sessionId) preparationEpoch++;
 		snapshot = next;
+		if (camera) {
+			if (next.sessionId !== camera.sessionId) closeCamera();
+			else if (next.discarding) closeCamera(true);
+			else if (next.phase === "recording") camera.begin(next.elapsedMs);
+			else if (["stopping", "finalising", "completed", "interrupted"].includes(next.phase)) {
+				// A native interruption or tray action can finish the take without a HUD click.
+				void stop(camera.sessionId).catch(() => {
+					// Main reports cancellation or failure through the authoritative snapshot.
+				});
+				closeCamera();
+			} else if (["cancelled", "failed", "recoveryAvailable"].includes(next.phase))
+				closeCamera();
+		}
 		listeners.forEach((listener) => listener());
 	};
 	const requireAPI = () => {
@@ -54,8 +78,20 @@ export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 		pending.set(key, promise);
 		return promise;
 	};
+	function stop(id: string) {
+		const companion = camera?.sessionId === id ? camera : undefined;
+		return once(`stop:${id}`, async () => {
+			const committed = await requireAPI().stop(id);
+			if (companion) {
+				if (camera === companion) closeCamera();
+				await companion.attach(committed);
+			}
+			return committed;
+		});
+	}
 	return {
 		accept,
+		closeCamera,
 		getSnapshot: () => snapshot,
 		subscribe: (listener: () => void) => {
 			listeners.add(listener);
@@ -87,19 +123,38 @@ export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 				if (next.sessionId !== expectedSessionId) throw new Error("INVALID_REQUEST");
 				if (next.phase !== "ready" || !next.format || !next.mode || !next.sessionId)
 					throw new Error("NO_VIDEO_SAMPLES");
-				accept(await requireAPI().start(next.sessionId));
+				const webcam = getCamera?.();
+				if (webcam?.enabled) {
+					if (closingCamera) await closingCamera;
+					if (isCancelled?.()) return;
+					if (snapshot.sessionId !== next.sessionId || snapshot.phase !== "ready")
+						throw new Error("INVALID_REQUEST");
+					camera = prepareIOSWebcam(webcam, next.sessionId);
+				}
+				try {
+					accept(await requireAPI().start(next.sessionId));
+				} catch (error) {
+					if (camera?.sessionId === next.sessionId) closeCamera();
+					throw error;
+				}
 			}),
-		stop: () => once("stop", () => requireAPI().stop(session())),
+		stop: () => stop(session()),
 		cancel: (discardAcceptedMedia: boolean) =>
 			once("cancel", () => requireAPI().cancel(session(), discardAcceptedMedia)),
 		release: () => once("release", () => requireAPI().release(session())),
-		capabilities: IOS_CAPTURE_CAPABILITIES,
+		capabilities: { ...IOS_CAPTURE_CAPABILITIES, supportsWebcam: Boolean(getCamera) },
 	};
 }
 
-export function useIOSDeviceRecorder() {
+export function useIOSDeviceRecorder(iosWebcam?: IOSWebcam) {
 	const api = window.electronAPI?.iosCapture;
-	const adapter = useMemo(() => createIOSRecorderAdapter(api), [api]);
+	const camera = useRef(iosWebcam);
+	camera.current = iosWebcam;
+	const supportsWebcam = !!iosWebcam;
+	const adapter = useMemo(
+		() => createIOSRecorderAdapter(api, supportsWebcam ? () => camera.current : undefined),
+		[api, supportsWebcam],
+	);
 	const snapshot = useSyncExternalStore(
 		adapter.subscribe,
 		adapter.getSnapshot,
@@ -120,6 +175,7 @@ export function useIOSDeviceRecorder() {
 		return () => {
 			live = false;
 			off();
+			adapter.closeCamera();
 		};
 	}, [api, adapter]);
 	return { ...adapter, snapshot, enabled };

@@ -8,6 +8,7 @@ import { rememberApprovedLocalReadPath } from "../../project/manager";
 import type { CursorTelemetryPoint } from "../../types";
 import { getRecordingsDir } from "../../utils";
 import { validateRecordedVideo } from "../diagnostics";
+import { validateIOSStorage } from "../ios/storage";
 import { finalizeStoredVideo } from "../mac";
 import {
 	finalizeKeepingPath,
@@ -93,7 +94,21 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 				let filePath: string;
 				let streamId: string;
 				try {
-					const recordingsDir = await fs.realpath(await getRecordingsDir());
+					if (fileName.startsWith("ios-")) {
+						const { getIOSCaptureController } = await import(
+							"../../register/iosCapture"
+						);
+						const storage = getIOSCaptureController()?.claimWebcamStorage(
+							fileName,
+							sender.id,
+						);
+						if (!storage) throw new Error("Invalid iOS webcam session");
+						await validateIOSStorage(storage);
+						filePath = path.join(storage.directory, fileName);
+					} else {
+						const recordingsDir = await fs.realpath(await getRecordingsDir());
+						filePath = resolveRecordedVideoStoragePath(recordingsDir, fileName);
+					}
 					if (
 						gone ||
 						sender.isDestroyed() ||
@@ -101,7 +116,6 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 						!isTrustedRenderer(event)
 					)
 						throw new Error("Recording renderer went away");
-					filePath = resolveRecordedVideoStoragePath(recordingsDir, fileName);
 					streamId = await recordingStreams.open(filePath, sender.id);
 				} finally {
 					sender.removeListener("destroyed", onGone);

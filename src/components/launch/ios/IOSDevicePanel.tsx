@@ -117,7 +117,7 @@ export function IOSDevicePanel({
 					{t("ios.refresh")}
 				</Button>
 			)}
-			{canRelease && (
+			{(canRelease || !snapshot.source) && (
 				<Button
 					variant="ghost"
 					className="w-full justify-start gap-2 px-3"

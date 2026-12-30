@@ -115,6 +115,18 @@ describe("recorder webcam sidecar", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("uses the iOS session identifier for the companion stream instead of a desktop timestamp", async () => {
+		const webcam = createWebcam();
+		const sessionId = "12345678-1234-4123-8123-123456789abc";
+		await webcam.prepareWebcamRecorder(sessionId);
+		webcam.beginWebcamCapture();
+		await webcam.stopWebcamRecorder();
+		expect(openRecordingFileStream).toHaveBeenCalledWith(
+			`ios-${sessionId}-webcam.webm`,
+			expect.stringMatching(/^video\/webm/),
+		);
+	});
+
 	it("does not open the camera on macOS when its permission has not been granted", async () => {
 		window.electronAPI.getMediaPermissionStatus = vi.fn().mockResolvedValue({
 			success: true,

@@ -334,10 +334,12 @@ export function registerIOSCaptureHandlers(input: {
 		return state;
 	});
 	for (const command of ["start", "stop", "release"] as const)
-		handle(command, (_event, value) => {
+		handle(command, (event, value) => {
 			const sessionId = session(value);
 			parseIOSCaptureCommand({ protocolVersion: 1, requestId: "ipc", command, sessionId });
-			return controller[command](sessionId);
+			return command === "start"
+				? controller.start(sessionId, event.sender.id)
+				: controller[command](sessionId);
 		});
 	handle("cancel", async (_event, value) => {
 		if (!value || typeof value !== "object") throw new Error("INVALID_REQUEST");

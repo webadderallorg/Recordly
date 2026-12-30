@@ -1,5 +1,5 @@
 import { IOSAudioPopover } from "./IOSAudioPopover";
-import { useCallback, useState, useRef, useEffect } from "react";
+import { type ReactElement, useCallback, useState, useRef, useEffect } from "react";
 import { DeviceMobileIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -18,6 +18,7 @@ export function IOSDevicePopover({
 	setDiscoveryError,
 	onDismiss,
 	onPickDesktop,
+	desktopTrigger,
 }: {
 	ios: ReturnType<typeof useIOSDeviceRecorder>;
 	disabled: boolean;
@@ -26,8 +27,10 @@ export function IOSDevicePopover({
 	setDiscoveryError: (failed: boolean) => void;
 	onDismiss: () => void;
 	onPickDesktop: () => void;
+	desktopTrigger?: ReactElement;
 }) {
 	const t = useScopedT("launch");
+	const captureT = useScopedT("capture");
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const deviceVisible = isOpen("ios");
 	const deviceName = ios.snapshot.source?.displayName ?? t("ios.category");
@@ -106,8 +109,8 @@ export function IOSDevicePopover({
 		refreshDevices,
 	]);
 	useEffect(() => {
-		if (!ios.snapshot.source && deviceVisible) requestClose("ios");
-	}, [deviceVisible, ios.snapshot.source, requestClose]);
+		if (!ios.snapshot.source && !desktopTrigger && deviceVisible) requestClose("ios");
+	}, [deviceVisible, desktopTrigger, ios.snapshot.source, requestClose]);
 	useEffect(
 		() => () => {
 			pendingPreparation.current = null;
@@ -151,9 +154,8 @@ export function IOSDevicePopover({
 				: null,
 		});
 	};
-	if (!ios.snapshot.source) {
-		if (!promptDevices.length && !discoveryError) return null;
-		return (
+	const prompt =
+		!ios.snapshot.source && (promptDevices.length > 0 || discoveryError) ? (
 			<div
 				data-hud-interactive=""
 				className={styles.devicePrompt}
@@ -223,30 +225,34 @@ export function IOSDevicePopover({
 					<XIcon />
 				</Button>
 			</div>
-		);
-	}
+		) : null;
+	if (!ios.snapshot.source && !desktopTrigger) return prompt;
 	return (
 		<>
+			{prompt}
 			<HudPopover
 				open={deviceVisible}
-				label={t("ios.category")}
-				tooltip={deviceName}
-				description={deviceName}
-				sideOffset={16}
+				label={captureT("chooseSource")}
+				tooltip={ios.snapshot.source ? deviceName : captureT("chooseSource")}
+				description={ios.snapshot.source ? deviceName : undefined}
 				onOpenChange={(open) => (open ? requestOpen("ios") : requestClose("ios"))}
 				trigger={
-					<Button
-						variant="ghost"
-						size="lg"
-						className={`${styles.sourceControl} group [--source-control-width:160px]`}
-						disabled={disabled}
-						aria-label={t("ios.category")}
-					>
-						<DeviceMobileIcon className="size-5 shrink-0" />
-						<div className="min-w-0 overflow-hidden">
-							<MarqueeText text={deviceName} />
-						</div>
-					</Button>
+					!ios.snapshot.source && desktopTrigger ? (
+						desktopTrigger
+					) : (
+						<Button
+							variant="ghost"
+							size="lg"
+							className={`${styles.electronNoDrag} ${styles.sourceControl} group gap-2`}
+							disabled={disabled}
+							aria-label={t("ios.category")}
+						>
+							<DeviceMobileIcon className="size-5 shrink-0" />
+							<div className="min-w-0 overflow-hidden">
+								<MarqueeText text={deviceName} />
+							</div>
+						</Button>
+					)
 				}
 			>
 				<div className="w-full">
@@ -262,6 +268,10 @@ export function IOSDevicePopover({
 						onRetry={() => void refreshDevices()}
 						onRelease={() => {
 							requestClose("ios");
+							if (!ios.snapshot.source) {
+								onPickDesktop();
+								return;
+							}
 							void ios
 								.release()
 								.then(onPickDesktop)
@@ -273,30 +283,34 @@ export function IOSDevicePopover({
 					/>
 				</div>
 			</HudPopover>
-			<span aria-hidden="true" className={styles.sourceDivider} />
-			<IOSAudioPopover
-				snapshot={ios.snapshot}
-				disabled={disabled || ios.snapshot.phase !== "ready"}
-				onChange={(options) => {
-					if (disabled || pendingPreparation.current) return;
-					setDeviceOptions(options);
-					try {
-						localStorage.setItem(
-							"recordly.iosCapture.deviceAudio",
-							String(options.deviceAudio),
-						);
-					} catch {
-						/* Keep session preference if storage is unavailable. */
-					}
-					if (ios.snapshot.source)
-						void prepareDevice(
-							ios.snapshot.devices.find(
-								(device) => device.id === ios.snapshot.source?.id,
-							) ?? ios.snapshot.source,
-							options,
-						);
-				}}
-			/>
+			{ios.snapshot.source && (
+				<>
+					<span aria-hidden="true" className={styles.sourceDivider} />
+					<IOSAudioPopover
+						snapshot={ios.snapshot}
+						disabled={disabled || ios.snapshot.phase !== "ready"}
+						onChange={(options) => {
+							if (disabled || pendingPreparation.current) return;
+							setDeviceOptions(options);
+							try {
+								localStorage.setItem(
+									"recordly.iosCapture.deviceAudio",
+									String(options.deviceAudio),
+								);
+							} catch {
+								/* Keep session preference if storage is unavailable. */
+							}
+							if (ios.snapshot.source)
+								void prepareDevice(
+									ios.snapshot.devices.find(
+										(device) => device.id === ios.snapshot.source?.id,
+									) ?? ios.snapshot.source,
+									options,
+								);
+						}}
+					/>
+				</>
+			)}
 		</>
 	);
 }
