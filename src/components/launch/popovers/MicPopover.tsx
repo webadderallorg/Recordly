@@ -42,7 +42,7 @@ export function MicPopover({
 	const t = useScopedT("launch");
 	const { isOpen, openId, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
-	const [names, setNames] = useState(loadMicrophoneNames);
+	const [names, setNames] = useState(() => loadMicrophoneNames() ?? []);
 	const canRestoreMenu = useRef(false);
 	useLayoutEffect(() => {
 		canRestoreMenu.current = !disabled && (openId === null || openId === POPOVER_ID);
@@ -80,7 +80,8 @@ export function MicPopover({
 				setNames(next);
 				return;
 			}
-			setNames(loadMicrophoneNames());
+			const refreshed = loadMicrophoneNames();
+			if (refreshed) setNames(refreshed);
 		} catch (error) {
 			console.error("Could not rename microphone", error);
 		}

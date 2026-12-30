@@ -1,4 +1,4 @@
-import { loadAppSetting, readAppSetting, saveAppSetting } from "./appSettings";
+import { readAppSetting, saveAppSetting } from "./appSettings";
 
 export const MICROPHONE_NAMES_KEY = "recordly.microphoneNames.v1";
 
@@ -15,8 +15,10 @@ export function canNameMicrophone({ deviceId, label, labelUnavailable }: Input) 
 	);
 }
 
-export function loadMicrophoneNames(): MicrophoneName[] {
-	return parseMicrophoneNames(loadAppSetting<unknown>(MICROPHONE_NAMES_KEY));
+export function loadMicrophoneNames(): MicrophoneName[] | undefined {
+	const snapshot = readAppSetting(MICROPHONE_NAMES_KEY);
+	if (!snapshot) return;
+	return snapshot.found ? parseMicrophoneNames(snapshot.value) : [];
 }
 
 function parseMicrophoneNames(stored: unknown): MicrophoneName[] {

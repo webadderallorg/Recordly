@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { loadAppSetting, readAppSetting, saveAppSetting } from "./appSettings";
+import { readAppSetting, saveAppSetting } from "./appSettings";
 import {
 	canNameMicrophone,
 	findMicrophoneName,
@@ -11,7 +11,6 @@ import {
 } from "./microphoneNames";
 
 vi.mock("./appSettings", () => ({
-	loadAppSetting: vi.fn(),
 	readAppSetting: vi.fn(),
 	saveAppSetting: vi.fn(),
 }));
@@ -77,10 +76,25 @@ it("does not name system routes or inputs without a device label", () => {
 });
 
 it("reads old profiles and discards invalid entries without hiding valid names", () => {
-	vi.mocked(loadAppSetting).mockReturnValue(null);
+	vi.mocked(readAppSetting).mockReturnValueOnce({ found: false, value: null });
 	expect(loadMicrophoneNames()).toEqual([]);
-	vi.mocked(loadAppSetting).mockReturnValue([null, "old", { id: 3 }, ...names]);
+	vi.mocked(readAppSetting).mockReturnValueOnce({
+		found: true,
+		value: [null, "old", { id: 3 }, ...names],
+	});
 	expect(loadMicrophoneNames()).toEqual(names);
+});
+
+it("distinguishes a failed reload after a rename from a confirmed removal", () => {
+	vi.mocked(readAppSetting)
+		.mockReturnValueOnce({ found: true, value: names })
+		.mockReturnValueOnce(undefined)
+		.mockReturnValueOnce(undefined)
+		.mockReturnValueOnce({ found: false, value: null });
+	expect(loadMicrophoneNames()).toEqual(names);
+	expect(saveMicrophoneName(laptop, inputs, origin, "Desk")).toBeUndefined();
+	expect(loadMicrophoneNames()).toBeUndefined();
+	expect(loadMicrophoneNames()).toEqual([]);
 });
 
 it("does not replace aliases after an unavailable or incomplete read", () => {
