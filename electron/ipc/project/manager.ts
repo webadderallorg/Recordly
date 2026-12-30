@@ -454,7 +454,22 @@ export async function rememberRecentProject(projectPath: string) {
 		return;
 	}
 
-	await updateRecentProjectPaths((paths) => [projectPath, ...paths]);
+	const target = normalizePath(projectPath);
+	const replaced: string[] = [];
+	await updateRecentProjectPaths(async (paths) => {
+		// A new capitalization can still open under its old name, so the old entry
+		// would never be pruned as missing.
+		for (const saved of paths) {
+			const previous = normalizePath(saved);
+			if (previous === target || previous.toLowerCase() !== target.toLowerCase()) continue;
+			const [before, after] = await Promise.all(
+				[previous, target].map((file) => fs.realpath(file).catch(() => file)),
+			);
+			if (before === after) replaced.push(previous);
+		}
+		return [target, ...paths.filter((saved) => !replaced.includes(normalizePath(saved)))];
+	});
+	for (const previous of replaced) forgetPendingProjectCopy(previous);
 }
 
 export type ProjectThumbnailReady = { path: string; thumbnailPath: string; updatedAt: number };

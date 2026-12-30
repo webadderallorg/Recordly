@@ -15,8 +15,10 @@ import { nativeT } from "../../nativeI18n";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
+import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
 import {
 	createProjectFileExclusively,
+	getLegacyProjectBackupPath,
 	getProjectBackupPaths,
 	writeProjectFileAtomically,
 } from "../project/atomicSave";
@@ -55,7 +57,7 @@ import {
 import { withProjectAccess, withStableProjectNames } from "../project/projectAccess";
 import { persistRecentMetadata } from "../project/recentMetadata";
 import { relinkProjectRecording } from "../project/relinkRecording";
-import { renameLibraryProject } from "../project/renameLibraryProject";
+import { filesOnlyUnder, renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
 import { removeThumbnail } from "../project/thumbnailOwnership";
 import { trashLibraryProjects } from "../project/trashProjects";
@@ -871,6 +873,11 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				// Filesystem copies can share a document ID, but own independent checkpoints.
 				const renaming =
 					isSavingToDifferentPath && activeProjectPath && namedSaveMode === "rename";
+				// A new capitalization can keep the same managed recovery files.
+				const sharesFiles =
+					renaming &&
+					(await checkpointScopePath(activeProjectPath)) ===
+						(await checkpointScopePath(targetProjectPath));
 				const contents = JSON.stringify(preparedProject.projectData, null, 2);
 				const publish = async () => {
 					if (renaming) {
@@ -890,11 +897,27 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 						// Only exclusive creation proves there was no live destination.
 						// As in Library Rename, detach an orphan key, never its snapshots.
 						try {
-							await fs.rm(await checkpointScopePath(targetProjectPath), {
-								force: true,
-							});
+							if (!sharesFiles)
+								await fs.rm(await checkpointScopePath(targetProjectPath), {
+									force: true,
+								});
+							// A backup from an older version can be the only one. Keep it under
+							// the new name before the old name's files are removed.
+							else
+								await linkOrCopyExclusive(
+									getLegacyProjectBackupPath(activeProjectPath),
+									getLegacyProjectBackupPath(targetProjectPath),
+								).catch((error: NodeJS.ErrnoException) => {
+									if (error.code !== "ENOENT") throw error;
+								});
 						} catch (error) {
 							await fs.unlink(targetProjectPath);
+							if ((error as NodeJS.ErrnoException).code === "EEXIST")
+								return {
+									success: false,
+									message:
+										"Project recovery files conflict. Save the project before renaming it.",
+								};
 							throw error;
 						}
 					} else {
@@ -927,7 +950,10 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 					) {
 						forgetPendingProjectCopy(activeProjectPath);
 						// Retire recovery files before a contended preview lock can delay cleanup.
-						const backups = await getProjectBackupPaths(activeProjectPath);
+						const backups = await filesOnlyUnder(
+							await getProjectBackupPaths(activeProjectPath),
+							await getProjectBackupPaths(targetProjectPath),
+						);
 						const vacant = await fs.stat(activeProjectPath).then(
 							() => false,
 							(error: NodeJS.ErrnoException) => error.code === "ENOENT",
@@ -938,14 +964,17 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 									fs.rm(backupPath, { force: true }).catch(() => undefined),
 								),
 							);
+						const thumbnails = await filesOnlyUnder(
+							await getProjectThumbnailPaths(activeProjectPath),
+							await getProjectThumbnailPaths(targetProjectPath),
+						);
 						await Promise.all(
-							(await getProjectThumbnailPaths(activeProjectPath)).map(
-								(thumbnailPath) =>
-									removeThumbnail(
-										thumbnailPath,
-										(item) => fs.rm(item, { force: true }),
-										activeProjectPath,
-									).catch(() => undefined),
+							thumbnails.map((thumbnailPath) =>
+								removeThumbnail(
+									thumbnailPath,
+									(item) => fs.rm(item, { force: true }),
+									activeProjectPath,
+								).catch(() => undefined),
 							),
 						);
 						warning ??= await persistRecentMetadata(() =>

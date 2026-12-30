@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { linkOrCopyExclusive } from "../linkOrCopyExclusive";
-import { queueProjectWrite } from "./atomicSave";
+import { getProjectStorageKey, queueProjectWrite } from "./atomicSave";
 import { withProjectAccess } from "./projectAccess";
 import { publishProjectCopy } from "./recentMetadata";
 import { removeThumbnail } from "./thumbnailOwnership";
@@ -40,8 +40,17 @@ export async function renameLibraryProject(
 	// contents and removal in the same queue as those replacements.
 	await queueProjectWrite(source, () =>
 		withProjectAccess("rename", target, async () => {
-			await moveProject(source, target, sidecars);
+			// When only the capitalization of one file changes, both names already
+			// open the same recovery files and thumbnails.
+			const sameFile =
+				(await getProjectStorageKey(source)) === (await getProjectStorageKey(target)) &&
+				(await isSameFile(source, target));
+			if (sameFile) {
+				await moveOlderFiles(source, target, sidecars);
+				await fs.rename(source, target);
+			} else await moveProject(source, target, sidecars);
 			publishProjectCopy(target, source);
+			if (sameFile) return;
 			// Keep the destination reserved until disposable PNG transfer finishes.
 			// WebP cleanup remains independent and checks ownership under its cache lock.
 			if (previewPaths)
@@ -49,6 +58,57 @@ export async function renameLibraryProject(
 		}),
 	);
 	return target;
+}
+
+/** True when both names open one directory entry. Hard links and symlinks are separate entries. */
+async function isSameFile(source: string, target: string) {
+	const stat = (file: string) =>
+		fs.lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		});
+	const [from, to] = await Promise.all([stat(source), stat(target)]);
+	if (!from || !to || from.dev !== to.dev || from.ino !== to.ino) return false;
+	return (await fs.realpath(source)) === (await fs.realpath(target));
+}
+
+/** The old name's files that the new name does not also open. Files that cannot be checked are kept. */
+export async function filesOnlyUnder(previous: string[], next: string[]) {
+	const only: string[] = [];
+	for (const file of previous) {
+		const shared = await Promise.all(
+			next.map((kept) => kept === file || isSameFile(file, kept).catch(() => true)),
+		);
+		if (!shared.includes(true)) only.push(file);
+	}
+	return only;
+}
+
+/** Older versions hashed the exact spelling. Move those files to the path both names share. */
+async function moveOlderFiles(
+	source: string,
+	target: string,
+	sidecars: (path: string) => ProjectSidecar[] | Promise<ProjectSidecar[]>,
+) {
+	const previous = (await sidecars(source)).map(sidecarGroup);
+	const next = (await sidecars(target)).map(sidecarGroup);
+	for (let i = 0; i < previous.length; i++) {
+		const [shared] = next[i].paths;
+		for (const file of await filesOnlyUnder(previous[i].paths, next[i].paths)) {
+			try {
+				await linkOrCopyExclusive(file, shared);
+			} catch (error) {
+				const { code } = error as NodeJS.ErrnoException;
+				if (code === "ENOENT") continue;
+				if (code !== "EEXIST") throw error;
+				if (!(await fs.readFile(file)).equals(await fs.readFile(shared)))
+					throw new Error(
+						"Project recovery files conflict. Save the project before renaming it.",
+					);
+			}
+			await fs.rm(file, { force: true });
+		}
+	}
 }
 
 async function moveProject(
@@ -92,6 +152,8 @@ async function moveProject(
 					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 				}
 			}
+			// Names that differ only in capitalization can share managed files.
+			if (existing && next[i].paths.includes(existing.path)) continue;
 			if (next[i].kind === "checkpoint") {
 				// Exclusive creation proved the destination had no live project.
 				// Detach any orphan identity without deleting its checkpoint data.
@@ -128,10 +190,12 @@ async function moveProject(
 		throw error;
 	}
 	// Auxiliary files can be cleaned up independently once the project has moved.
+	const files = async (project: string) =>
+		(await sidecars(project)).flatMap((value) => sidecarGroup(value).paths);
 	await Promise.all(
-		(await sidecars(source))
-			.flatMap((value) => sidecarGroup(value).paths)
-			.map((file) => fs.rm(file, { force: true }).catch(() => undefined)),
+		(await filesOnlyUnder(await files(source), await files(target))).map((file) =>
+			fs.rm(file, { force: true }).catch(() => undefined),
+		),
 	);
 	return target;
 }
@@ -141,7 +205,9 @@ async function movePreviews(
 	target: string,
 	previewPaths: (path: string) => string[] | Promise<string[]>,
 ) {
-	const previous = await previewPaths(source);
+	const sourcePaths = await previewPaths(source);
+	const targetPaths = await previewPaths(target);
+	const previous = await filesOnlyUnder(sourcePaths, targetPaths);
 	// A managed WebP is tied to a path and a project revision. Never publish it at
 	// the new key here; Home can regenerate it through the owner-first writer.
 	for (const file of previous.filter((file) => file.endsWith(".webp"))) {
@@ -151,7 +217,9 @@ async function movePreviews(
 	}
 
 	const oldPngs = previous.filter((file) => file.endsWith(".png"));
-	const newPngs = (await previewPaths(target)).filter((file) => file.endsWith(".png"));
+	const newPngs = (await filesOnlyUnder(targetPaths, sourcePaths)).filter((file) =>
+		file.endsWith(".png"),
+	);
 	let newest: { path: string; modifiedAt: number } | undefined;
 	for (const file of oldPngs) {
 		const stat = await fs.lstat(file).catch(() => null);
