@@ -39,6 +39,7 @@ interface Registered {
 }
 export class IOSRecoveryRegistry {
 	private readonly sessions = new Map<IOSSessionId, Registered>();
+	private scanInvalidations = new Set<IOSSessionId>();
 	private readonly discarding = new Set<IOSSessionId>();
 	private readonly pending = new Map<IOSSessionId, Promise<CommittedIOSRecording>>();
 	constructor(
@@ -49,6 +50,10 @@ export class IOSRecoveryRegistry {
 		recordingsRoot: string,
 		excludedSessionIds: ReadonlySet<string> = new Set(),
 	): Promise<readonly IOSRecoveryCandidate[]> {
+		// Only the latest scan can publish results. A completed recovery or discard
+		// can invalidate one entry while this scan is awaiting media inspection.
+		const invalidated = new Set<IOSSessionId>();
+		this.scanInvalidations = invalidated;
 		this.sessions.clear();
 		if (!this.platformSupported) return [];
 		const root = await fs.realpath(recordingsRoot);
@@ -176,6 +181,8 @@ export class IOSRecoveryRegistry {
 					/* Missing optional evidence must not acquire inferred values. */
 				}
 			}
+			if (this.scanInvalidations !== invalidated) return [];
+			if (invalidated.has(sessionId)) continue;
 			const candidate = { sessionId, status, durationMs, reasonCode };
 			this.sessions.set(sessionId, {
 				storage,
@@ -188,7 +195,12 @@ export class IOSRecoveryRegistry {
 						: undefined,
 			});
 		}
+		if (this.scanInvalidations !== invalidated) return [];
 		return [...this.sessions.values()].map((s) => s.candidate);
+	}
+	private invalidate(sessionId: IOSSessionId) {
+		this.scanInvalidations.add(sessionId);
+		this.sessions.delete(sessionId);
 	}
 	recover(input: {
 		sessionId: IOSSessionId;
@@ -232,7 +244,7 @@ export class IOSRecoveryRegistry {
 		})();
 		this.pending.set(input.sessionId, work);
 		void work
-			.then(() => this.sessions.delete(input.sessionId))
+			.then(() => this.invalidate(input.sessionId))
 			.finally(() => this.pending.delete(input.sessionId))
 			.catch(() => undefined);
 		return work;
@@ -249,8 +261,17 @@ export class IOSRecoveryRegistry {
 		this.discarding.add(sessionId);
 		try {
 			const directory = await this.resolveDirectory(sessionId);
+			const journal = await readIOSJournal({
+				sessionId,
+				directory,
+				journalPath: path.join(directory, "capture-journal.json"),
+			});
+			if (journal.state === "committed") {
+				this.invalidate(sessionId);
+				throw new Error("ALREADY_COMMITTED");
+			}
 			await fs.rm(directory, { recursive: true, force: false });
-			this.sessions.delete(sessionId);
+			this.invalidate(sessionId);
 		} finally {
 			this.discarding.delete(sessionId);
 		}

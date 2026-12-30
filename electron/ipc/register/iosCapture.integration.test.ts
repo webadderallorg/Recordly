@@ -564,3 +564,15 @@ it("drops pending preview frames on reload without stopping an active take", asy
 	});
 	await invoke("ios-capture:stop", event(h.main), ready.sessionId);
 });
+
+it("excludes a previous take from recovery while its movie is still being saved", async () => {
+	const h = await register();
+	const previous = "8fdcaa71-9c59-47a1-891f-22cc72c564a3";
+	vi.spyOn(h.controller, "getSavingSessions").mockReturnValue(new Set([previous]));
+	await invoke("ios-capture:recovery-list", event(h.main));
+	expect(mocks.scan.mock.calls.at(-1)?.[1]).toEqual(new Set([previous]));
+	await expect(invoke("ios-capture:recovery-discard", event(h.main), previous)).rejects.toThrow(
+		"RECORDING_BUSY",
+	);
+	expect(mocks.discard).not.toHaveBeenCalled();
+});

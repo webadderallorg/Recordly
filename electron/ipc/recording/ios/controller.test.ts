@@ -707,10 +707,12 @@ it.each([
 	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
 	const replacement = await h.ready();
 	const lease = getRecordingLease();
+	expect(h.controller.getSavingSessions().has(first)).toBe(true);
 	resume();
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	expect(h.controller.getSnapshot()).toMatchObject({ sessionId: replacement, phase: "ready" });
 	expect(getRecordingLease()).toBe(lease);
+	expect(h.controller.getSavingSessions().has(first)).toBe(false);
 	expect(h.controller.getCommitted()).toBeUndefined();
 	if (outcome === "success") {
 		expect(h.committed).toHaveBeenCalledExactlyOnceWith(
@@ -742,4 +744,36 @@ it("delivers a take that completes within the shutdown grace period", async () =
 	expect(h.committed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: id }));
 	expect(h.controller.getSnapshot().phase).toBe("completed");
 	expect(getRecordingLease()).toBeNull();
+});
+
+it("marks a saved current take complete after a helper exits during finalization", async () => {
+	const h = harness();
+	let resume!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		resume = resolve;
+	});
+	const finalize = h.finalize.getMockImplementation()!;
+	h.finalize.mockImplementationOnce(async (...args) => {
+		await gate;
+		return finalize(...args);
+	});
+	const id = await h.ready();
+	const started = h.controller.start(id);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	h.nativeFinished();
+	h.exit();
+	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
+	resume();
+	await vi.waitFor(() => expect(h.committed).toHaveBeenCalledOnce());
+	expect(h.controller.getSnapshot()).toMatchObject({
+		phase: "completed",
+		sessionId: id,
+		error: null,
+	});
+	expect(h.controller.getCommitted()?.sessionId).toBe(id);
+	expect((await h.controller.stop(id)).sessionId).toBe(id);
 });

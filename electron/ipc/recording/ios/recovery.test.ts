@@ -143,3 +143,47 @@ it("reserves a session for discard before checking its directory and releases it
 	await expect(registry.discard(id)).rejects.toThrow("RECOVERY_BUSY");
 	expect((await recovery).videoPath).toBe(path.join(storage.directory, "source-video.mov"));
 });
+it("does not register a stale scan that finishes after recovery commits", async () => {
+	const { root, storage } = await fixture();
+	const inspect = vi.fn(inspectMedia);
+	const registry = new IOSRecoveryRegistry({ inspectMedia: inspect }, true);
+	await registry.scan(root);
+
+	let finishRecovery!: () => void;
+	let finishScan!: () => void;
+	inspect.mockImplementationOnce(async () => {
+		await new Promise<void>((resolve) => {
+			finishRecovery = resolve;
+		});
+		return inspectMedia();
+	});
+	const recovery = registry.recover({ sessionId: id, mode: "video-only" });
+	await vi.waitFor(() => expect(finishRecovery).toBeDefined());
+	inspect.mockImplementationOnce(async () => {
+		await new Promise<void>((resolve) => {
+			finishScan = resolve;
+		});
+		return inspectMedia();
+	});
+	const scan = registry.scan(root);
+	await vi.waitFor(() => expect(finishScan).toBeDefined());
+	finishRecovery();
+	await recovery;
+	finishScan();
+	expect(await scan).toEqual([]);
+	await expect(registry.discard(id)).rejects.toThrow("INVALID_RECOVERY_REQUEST");
+	expect(await fs.readFile(path.join(storage.directory, "source-video.mov"), "utf8")).toBe(
+		"video",
+	);
+});
+it("rechecks the journal on discard when another registry committed the recording", async () => {
+	const { root, storage } = await fixture();
+	const registry = new IOSRecoveryRegistry({ inspectMedia }, true);
+	await registry.scan(root);
+	await updateIOSJournal(storage, { state: "committed", committedFile: "source-video.mov" });
+	await expect(registry.discard(id)).rejects.toThrow("ALREADY_COMMITTED");
+	expect(await fs.readFile(path.join(storage.directory, "source-video.mov"), "utf8")).toBe(
+		"video",
+	);
+	expect(await registry.scan(root)).toEqual([]);
+});

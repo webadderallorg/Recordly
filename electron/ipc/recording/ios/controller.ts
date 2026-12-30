@@ -91,6 +91,8 @@ export class IOSCaptureController {
 	private prepareWait?: Deferred<IOSCaptureSnapshot>;
 	private startWait?: Deferred<IOSCaptureSnapshot>;
 	private terminal?: Deferred<CommittedIOSRecording>;
+	// A native helper can exit before media assembly finishes and another take starts.
+	private readonly savingSessions = new Set<string>();
 	private finalization?: Promise<void>;
 	private finalizationAbort?: AbortController;
 	private timer?: ReturnType<typeof setTimeout>;
@@ -106,6 +108,9 @@ export class IOSCaptureController {
 	}
 	getSnapshot(): IOSCaptureSnapshot {
 		return structuredClone(this.state);
+	}
+	getSavingSessions(): ReadonlySet<string> {
+		return this.savingSessions;
 	}
 	getCommitted(): CommittedIOSRecording | undefined {
 		return this.committed;
@@ -630,6 +635,7 @@ export class IOSCaptureController {
 		// A helper failure can release the lease while muxing continues. Only the
 		// owning finalizer may change the controller, even if the old movie saves.
 		const ownsSession = () => this.finalizationAbort === abort;
+		this.savingSessions.add(storage.sessionId);
 		this.finalization = (async () => {
 			try {
 				this.update({ phase: "finalising" });
@@ -646,15 +652,18 @@ export class IOSCaptureController {
 				if (abort.signal.aborted) throw new Error("FINALIZATION_FAILED");
 				if (ownsSession()) await this.closeHelper();
 				await this.deps.onCommitted(recording);
-				if (!ownsSession()) return;
+				if (this.storage !== storage || this.state.sessionId !== storage.sessionId) return;
 				this.committed = recording;
-				this.releaseLease();
+				if (ownsSession()) this.releaseLease();
 				this.update({
+					error: null,
 					phase: recording.captureMetadata.interrupted ? "interrupted" : "completed",
 				});
 				terminal?.resolve(recording);
 			} catch (error) {
 				if (ownsSession()) this.fail(error as Error);
+			} finally {
+				this.savingSessions.delete(storage.sessionId);
 			}
 		})();
 	}

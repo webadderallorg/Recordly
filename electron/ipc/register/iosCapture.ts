@@ -368,13 +368,12 @@ export function registerIOSCaptureHandlers(input: {
 	});
 	handle("recovery-list", async () => {
 		const state = controller.getSnapshot();
-		const excluded =
-			state.sessionId && !canRecoverSession(state.sessionId)
-				? new Set([state.sessionId])
-				: new Set<string>();
+		const excluded = new Set(controller.getSavingSessions());
+		if (state.sessionId && !canRecoverSession(state.sessionId)) excluded.add(state.sessionId);
 		return recovery.scan(await root(), excluded);
 	});
 	function canRecoverSession(id: string) {
+		if (controller.getSavingSessions().has(id)) return false;
 		const state = controller.getSnapshot();
 		return (
 			id !== state.sessionId ||
