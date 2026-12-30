@@ -156,14 +156,14 @@ export function updateCaptionCuesForEditedTarget(
 		})
 		.filter((segment) => Number.isFinite(segment.startMs) && Number.isFinite(segment.endMs));
 	const editedWordsByCue = new Map<string, CaptionCueWord[]>();
-	const tokenCountsByCue =
+	const tokenCounts =
 		tokens.length === target.words.length
-			? new Map([...targetWordsByCue].map(([id, words]) => [id, words.length]))
-			: distributeEditedTokensAcrossCueSegments(tokens.length, cueSegments);
+			? cueSegments.map(({ cue }) => targetWordsByCue.get(cue.id)?.length ?? 0)
+			: distributeCaptionTokens(tokens.length, cueSegments);
 	let tokenCursor = 0;
 
-	for (const segment of cueSegments) {
-		const tokenCount = tokenCountsByCue.get(segment.cue.id) ?? 0;
+	for (const [index, segment] of cueSegments.entries()) {
+		const tokenCount = tokenCounts[index];
 		if (tokenCount <= 0) {
 			continue;
 		}
@@ -218,26 +218,21 @@ export function updateCaptionCuesForEditedTarget(
 	});
 }
 
-function distributeEditedTokensAcrossCueSegments(
+/** Give each retained span a word when possible, favoring longer spans for short text. */
+export function distributeCaptionTokens(
 	tokenCount: number,
-	segments: Array<{ cue: CaptionCue; startMs: number; endMs: number }>,
-) {
-	const tokenCountsByCue = new Map<string, number>();
-	if (tokenCount <= 0 || segments.length === 0) {
-		return tokenCountsByCue;
-	}
-
+	segments: { startMs: number; endMs: number }[],
+): number[] {
 	if (tokenCount < segments.length) {
-		const largestSegments = [...segments]
-			.sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs))
-			.slice(0, tokenCount);
-		const selectedCueIds = new Set(largestSegments.map((segment) => segment.cue.id));
-		for (const segment of segments) {
-			tokenCountsByCue.set(segment.cue.id, selectedCueIds.has(segment.cue.id) ? 1 : 0);
-		}
-		return tokenCountsByCue;
+		const selected = new Set(
+			segments
+				.map(({ startMs, endMs }, index) => ({ index, duration: endMs - startMs }))
+				.sort((a, b) => b.duration - a.duration)
+				.slice(0, tokenCount)
+				.map((item) => item.index),
+		);
+		return segments.map((_, index) => (selected.has(index) ? 1 : 0));
 	}
-
 	const baseTokenCount = 1;
 	const remainingTokens = tokenCount - segments.length;
 	const totalDuration = Math.max(
@@ -252,7 +247,6 @@ function distributeEditedTokensAcrossCueSegments(
 			(Math.max(1, segment.endMs - segment.startMs) / totalDuration) * remainingTokens;
 		const extraCount = Math.floor(exactCount);
 		return {
-			segment,
 			count: baseTokenCount + extraCount,
 			remainder: exactCount - extraCount,
 		};
@@ -268,9 +262,5 @@ function distributeEditedTokensAcrossCueSegments(
 		assignedTokens += 1;
 	}
 
-	for (const item of weightedCounts) {
-		tokenCountsByCue.set(item.segment.cue.id, item.count);
-	}
-
-	return tokenCountsByCue;
+	return weightedCounts.map((item) => item.count);
 }

@@ -1,3 +1,4 @@
+import { withSourceEnd } from "./clipSpanChange";
 import {
 	type CaptionCue,
 	type ClipRegion,
@@ -176,18 +177,22 @@ export function planSourceRangeRemoval(params: {
 	clipRegions: ClipRegion[];
 	ranges: SourceRemovalRange[];
 	createId: () => string;
-}): { pieces: ClipRegion[]; inheritedFrom: Record<string, string> } | null {
+}): {
+	pieces: ClipRegion[];
+	cuts: SourceRemovalRange[];
+	inheritedFrom: Record<string, string>;
+} | null {
 	const ranges = mergeRanges(params.ranges);
 	if (ranges.length === 0) return null;
 
 	const pieces: ClipRegion[] = [];
 	const inheritedFrom: Record<string, string> = {};
-	let changed = false;
+	const appliedCuts: SourceRemovalRange[] = [];
 
 	for (const clip of sortClipRegions(params.clipRegions)) {
 		const speed = Number.isFinite(clip.speed) && clip.speed > 0 ? clip.speed : 1;
 		const sourceStart = getClipSourceStartMs(clip);
-		const sourceEnd = Math.round(sourceStart + (clip.endMs - clip.startMs) * speed);
+		const sourceEnd = getClipSourceEndMs(clip);
 
 		const kept: Array<[number, number]> = [];
 		let cursor = sourceStart;
@@ -199,6 +204,11 @@ export function planSourceRangeRemoval(params: {
 		);
 		for (const range of cuts) {
 			if (range.endMs <= cursor || range.startMs >= sourceEnd) continue;
+			appliedCuts.push({
+				...range,
+				startMs: Math.max(range.startMs, cursor),
+				endMs: Math.min(range.endMs, sourceEnd),
+			});
 			if (range.startMs > cursor) kept.push([cursor, range.startMs]);
 			cursor = Math.max(cursor, range.endMs);
 		}
@@ -209,7 +219,6 @@ export function planSourceRangeRemoval(params: {
 			pieces.push(clip);
 			continue;
 		}
-		changed = true;
 		viable.forEach(([from, to], index) => {
 			const startMs = clip.startMs + Math.round((from - sourceStart) / speed);
 			const piece: ClipRegion = {
@@ -220,9 +229,9 @@ export function planSourceRangeRemoval(params: {
 				endMs: startMs + Math.max(1, Math.round((to - from) / speed)),
 			};
 			if (index > 0) inheritedFrom[piece.id] = clip.id;
-			pieces.push(piece);
+			pieces.push(withSourceEnd(piece, to));
 		});
 	}
 
-	return changed ? { pieces, inheritedFrom } : null;
+	return appliedCuts.length ? { pieces, inheritedFrom, cuts: mergeRanges(appliedCuts) } : null;
 }
