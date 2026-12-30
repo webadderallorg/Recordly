@@ -74,6 +74,7 @@ export function usePreviewSceneState() {
 		height: number;
 		renderWidth?: number;
 		renderHeight?: number;
+		portraitSource?: import("../types").CropRegion;
 		sourceCrop?: {
 			x: number;
 			y: number;
@@ -91,7 +92,8 @@ export function usePreviewSceneState() {
 		height: number;
 	} | null>(null);
 
-	const layoutVideoContentRef = useRef<(() => void) | null>(null);
+	const layoutVideoContentRef = useRef<((composing?: boolean) => void) | null>(null);
+	const pendingLayoutRef = useRef(false);
 	return {
 		previewFrameRef,
 		composedFrameRef,
@@ -128,5 +130,6 @@ export function usePreviewSceneState() {
 		maskGraphicsRef,
 		lockedVideoDimensionsRef,
 		layoutVideoContentRef,
+		pendingLayoutRef,
 	};
 }

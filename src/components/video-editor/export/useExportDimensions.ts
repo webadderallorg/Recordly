@@ -11,7 +11,7 @@ import {
 	type SupportedMp4Dimensions,
 } from "@/lib/exporter";
 import { getSourceQualityBitrate } from "@/lib/exporter/exportBitrate";
-import type { AspectRatio } from "@/utils/aspectRatioUtils";
+import { type AspectRatio, getAspectRatioValue } from "@/utils/aspectRatioUtils";
 import { capShareDimensions, type ShareResolution } from "../cloud/shareResolution";
 import {
 	calculateMp4ExportDimensions,
@@ -24,6 +24,7 @@ import {
 import type { Mp4ExportRouting } from "../mp4ExportRouting";
 import type { CropRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { getEffectiveNativeAspectRatio } from "../videoPlayback/playbackTypes";
 import { getSourceVideoDimensions } from "../videoPlayback/sourceVideoDimensions";
 
 const MP4_CROP_PROBE_DEBOUNCE_MS = 200;
@@ -237,6 +238,10 @@ export function useExportDimensions({
 	}, [sourceDimensions, desiredSourceDimensions, aspectRatio, mp4FrameRate]);
 
 	return {
+		previewAspectRatioValue: getAspectRatioValue(
+			aspectRatio,
+			getEffectiveNativeAspectRatio(source, cropRegion),
+		),
 		gifOutputDimensions,
 		canvasDimensions: desiredSourceDimensions,
 		mp4OutputDimensions: outputDimensions,

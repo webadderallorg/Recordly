@@ -37,6 +37,7 @@ export class FrameGeometry {
 			height,
 			padding,
 			frameInsets: null,
+			portraitMouseFollow: this.context.config.portraitMouseFollow,
 			cropRegion,
 			videoWidth,
 			videoHeight,
@@ -73,7 +74,7 @@ export class FrameGeometry {
 		this.layoutCache = {
 			stageSize: { width, height },
 			videoSize: {
-				width: videoWidth * cropRegion.width,
+				width: videoWidth * layout.visibleCrop.width,
 				height: videoHeight * cropRegion.height,
 			},
 			baseScale: layout.scale,
@@ -83,7 +84,8 @@ export class FrameGeometry {
 				y: layout.centerOffsetY,
 				width: layout.croppedDisplayWidth,
 				height: layout.croppedDisplayHeight,
-				sourceCrop: cropRegion,
+				sourceCrop: layout.visibleCrop,
+				portraitSource: layout.portraitSource,
 			},
 		};
 	}

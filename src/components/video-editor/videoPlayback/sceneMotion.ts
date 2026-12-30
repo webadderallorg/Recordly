@@ -89,6 +89,7 @@ export function resolveSceneZoomTarget({
 	zoomClassicMode,
 	cursorTelemetry,
 	cursorFollowCamera,
+	panning,
 	sourceCrop,
 }: {
 	zoomRegions: ZoomRegion[];
@@ -102,6 +103,7 @@ export function resolveSceneZoomTarget({
 	zoomClassicMode?: boolean;
 	cursorTelemetry?: CursorTelemetryPoint[];
 	cursorFollowCamera: CursorFollowCameraState;
+	panning?: boolean;
 	sourceCrop?: CropRegion;
 }): SceneZoomTarget {
 	const { region, strength, zoomingOut, blendedScale, transition, completedTransition } =
@@ -150,7 +152,12 @@ export function resolveSceneZoomTarget({
 						transition.endScale,
 						strength,
 						transition.endFocus,
-						{ snapToEdgesRatio: SNAP_TO_EDGES_RATIO_AUTO, sourceCrop, zoomingOut },
+						{
+							snapToEdgesRatio: SNAP_TO_EDGES_RATIO_AUTO,
+							sourceCrop,
+							zoomingOut,
+							panning,
+						},
 					)
 				: transition.endFocus;
 		return {
@@ -206,7 +213,7 @@ export function resolveSceneZoomTarget({
 			scale,
 			strength,
 			region.focus,
-			{ snapToEdgesRatio: SNAP_TO_EDGES_RATIO_AUTO, sourceCrop, zoomingOut },
+			{ snapToEdgesRatio: SNAP_TO_EDGES_RATIO_AUTO, sourceCrop, zoomingOut, panning },
 		);
 	} else {
 		// Manual/classic framing owns the camera until automatic follow resumes.

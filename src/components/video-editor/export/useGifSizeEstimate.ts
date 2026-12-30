@@ -49,6 +49,7 @@ export function useGifSizeEstimate(input: ExportRunnerInput) {
 				loop: settings.gifLoop,
 				sizePreset: settings.gifSizePreset,
 				...buildExportRenderOptions({
+					previewAspectRatioValue: input.previewAspectRatioValue,
 					appearance: input.appearance,
 					timeline: input.timeline,
 					effectiveSpeedRegions: input.effectiveSpeedRegions,

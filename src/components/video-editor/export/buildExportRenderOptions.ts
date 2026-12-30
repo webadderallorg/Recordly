@@ -3,6 +3,7 @@ import { toFileUrl } from "../projectPersistence";
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, SpeedRegion, ZoomRegion } from "../types";
+import { shouldFollowPortrait } from "../videoPlayback/portraitPan";
 
 type AppearanceState = ReturnType<typeof useAppearanceState>;
 type TimelineState = ReturnType<typeof useTimelineState>;
@@ -14,6 +15,7 @@ type BuildExportRenderOptionsInput = {
 	effectiveZoomRegions: ZoomRegion[];
 	effectiveCursorTelemetry: CursorTelemetryPoint[];
 	effectiveShowCursor: boolean;
+	previewAspectRatioValue: number;
 	previewWidth: number;
 	previewHeight: number;
 	shadowIntensity: number;
@@ -27,6 +29,7 @@ export function buildExportRenderOptions({
 	effectiveZoomRegions,
 	effectiveCursorTelemetry,
 	effectiveShowCursor,
+	previewAspectRatioValue,
 	previewWidth,
 	previewHeight,
 	shadowIntensity,
@@ -75,6 +78,11 @@ export function buildExportRenderOptions({
 		cameraSpringMassMultiplier: appearance.cameraSpringMassMultiplier,
 		zoomSmoothness: appearance.zoomSmoothness,
 		zoomClassicMode: appearance.zoomClassicMode,
+		portraitMouseFollow: shouldFollowPortrait(
+			previewAspectRatioValue,
+			effectiveCursorTelemetry,
+			timeline.annotationRegions,
+		),
 		cursorMotionBlur: appearance.cursorMotionBlur,
 		cursorClickEffect: appearance.cursorClickEffect,
 		cursorClickEffectColor: appearance.cursorClickEffectColor,

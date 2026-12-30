@@ -82,6 +82,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	cursorIdleHide?: CursorIdleHideSettings;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
+	portraitMouseFollow?: boolean;
 	nativeReadbackMode?: "pixels" | "canvas";
 }
 
@@ -106,6 +107,7 @@ export interface LayoutCache {
 		width: number;
 		height: number;
 		sourceCrop: CropRegion;
+		portraitSource?: CropRegion;
 	};
 }
 

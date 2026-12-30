@@ -511,6 +511,7 @@ export function EditorPreviewPanel(props: Props) {
 									onWebcamProxyError={(url) => proxy.fallback("webcam", url)}
 									previewVersion={previewVersion}
 									aspectRatio={aspectRatio}
+									previewAspectRatioValue={previewAspectRatioValue}
 									playbackRef={videoPlaybackRef}
 									currentTime={currentTime}
 									isPlaying={isPlaying && !isCropping}

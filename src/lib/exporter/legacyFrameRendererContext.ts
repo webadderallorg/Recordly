@@ -25,6 +25,7 @@ import { WebcamMotionBlur } from "@/components/video-editor/webcamMotionBlur";
 import type { MotionBlurFilter } from "@/lib/exporter/motionBlurFilter";
 import type { ZoomBlurFilter } from "@/lib/exporter/zoomBlurFilter";
 import { ForwardFrameSource } from "./forwardFrameSource";
+import type { createPortraitExportCamera } from "./portraitExportCamera";
 import type { SourceRedactionCanvas } from "./sourceRedaction";
 import type { ExportDiagnosticCallbacks } from "./types";
 import type { WebcamFrameSource } from "./webcamFrameSource";
@@ -79,6 +80,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	cameraSpringMassMultiplier?: number;
 	zoomSmoothness?: number;
 	zoomClassicMode?: boolean;
+	portraitMouseFollow?: boolean;
 	cursorMotionBlur?: number;
 	cursorClickEffect?: CursorClickEffectStyle;
 	cursorClickEffectColor?: string;
@@ -149,6 +151,7 @@ export interface LayoutCache {
 		width: number;
 		height: number;
 		sourceCrop: CropRegion;
+		portraitSource?: CropRegion;
 	};
 }
 
@@ -219,6 +222,9 @@ export interface LegacyFrameRendererContext {
 	springY: SpringState;
 	cursorFollowCamera: CursorFollowCameraState;
 	lastContentTimeMs: number | null;
+
+	/** Persistent 60 Hz portrait-follow sampler (created lazily). */
+	portraitCameraSampler?: ReturnType<typeof createPortraitExportCamera>;
 	cursorOverlay: PixiCursorOverlay | null;
 	webcamForwardFrameSource: WebcamFrameSource | null;
 	webcamDecodedFrame: VideoFrame | null;

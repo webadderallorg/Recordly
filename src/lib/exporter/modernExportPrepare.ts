@@ -393,6 +393,7 @@ export async function prepareExportAttempt(
 		cursorIdleHide: session.config.cursorIdleHide,
 		zoomSmoothness: session.config.zoomSmoothness,
 		zoomClassicMode: session.config.zoomClassicMode,
+		portraitMouseFollow: session.config.portraitMouseFollow,
 	});
 	await session.browser.renderer.initialize();
 	control.inRendererStage = false;

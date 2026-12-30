@@ -36,12 +36,15 @@ export type usePlaybackTickerInput = Pick<
 	| "zoomBlurFilterRef"
 	| "motionBlurFilterRef"
 	| "stageSizeRef"
+	| "pendingLayoutRef"
+	| "layoutVideoContentRef"
 	| "baseMaskRef"
 	| "isPlayingRef"
 	| "zoomMotionBlurRef"
 	| "zoomMotionBlurTuningRef"
 	| "motionBlurStateRef"
 	| "timelineTimeRef"
+	| "applyPortraitPan"
 	| "annotationFrameStore"
 	| "suspendRenderingRef"
 	| "lastRenderedContentTimeRef"
@@ -87,12 +90,15 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomBlurFilterRef,
 		motionBlurFilterRef,
 		stageSizeRef,
+		pendingLayoutRef,
+		layoutVideoContentRef,
 		baseMaskRef,
 		isPlayingRef,
 		zoomMotionBlurRef,
 		zoomMotionBlurTuningRef,
 		motionBlurStateRef,
 		timelineTimeRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		suspendRenderingRef,
 		lastRenderedContentTimeRef,
@@ -184,6 +190,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		};
 
 		const sampleCamera = createCameraSampler();
+
 		const ticker = () => {
 			if (suspendRenderingRef.current) {
 				return;
@@ -220,6 +227,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const video = videoRef.current;
 			const isSeeking = isSeekingRef.current || Boolean(video?.seeking);
 			if (
+				(isSeeking || !pendingLayoutRef.current) &&
 				!shouldComposePreviewFrame({
 					motionMode,
 					isSeeking,
@@ -236,6 +244,15 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				}
 				return;
 			}
+			// Retry the latest layout before sampling. Sampling the old mask first
+			// would restart the pan clock with the previous crop on every tick.
+			if (pendingLayoutRef.current) {
+				layoutVideoContentRef.current?.(true);
+				if (pendingLayoutRef.current) return;
+			}
+			const mask = baseMaskRef.current;
+			const frameAt = applyPortraitPan(mask, videoSprite);
+			if (frameAt === null) return;
 			lastRenderedContentTimeRef.current = contentTimeMs;
 			updatePreviewTextureRef.current?.();
 
@@ -243,9 +260,10 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			// A cut or a rate change needs separate source and timeline clocks.
 			const direct = !requiresClipTimelineRendering(clips);
 			const fixedCamera =
-				direct &&
-				!zoomClassicModeRef.current &&
-				zoomRegionsRef.current.some((region) => region.mode !== "manual");
+				(frameAt && zoomRegionsRef.current.length > 0) ||
+				(direct &&
+					!zoomClassicModeRef.current &&
+					zoomRegionsRef.current.some((region) => region.mode !== "manual"));
 			const options = {
 				zoomRegions: zoomRegionsRef.current,
 				connectZooms: connectZoomsRef.current,
@@ -261,6 +279,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 				? sampleCamera(
 						{
 							...options,
+							frameAt,
+							sourceCrop: mask.portraitSource ?? mask.sourceCrop,
 							stageSize: stageSizeRef.current,
 							baseMask: baseMaskRef.current,
 							zoomSmoothness: zoomSmoothnessRef.current,
@@ -438,12 +458,15 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomBlurFilterRef,
 		motionBlurFilterRef,
 		stageSizeRef,
+		pendingLayoutRef,
+		layoutVideoContentRef,
 		baseMaskRef,
 		isPlayingRef,
 		zoomMotionBlurRef,
 		zoomMotionBlurTuningRef,
 		motionBlurStateRef,
 		timelineTimeRef,
+		applyPortraitPan,
 		annotationFrameStore,
 		suspendRenderingRef,
 		lastRenderedContentTimeRef,

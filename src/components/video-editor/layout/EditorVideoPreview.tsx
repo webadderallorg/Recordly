@@ -6,6 +6,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, ZoomRegion } from "../types";
 import VideoPlayback, { type VideoPlaybackRef } from "../VideoPlayback";
+import { shouldFollowPortrait } from "../videoPlayback/portraitPan";
 
 type PlaybackProps = ComponentProps<typeof VideoPlayback>;
 type Handlers = Pick<
@@ -27,6 +28,8 @@ type Props = {
 	onWebcamProxyError?: (url: string) => void;
 	previewVersion: number;
 	aspectRatio: AspectRatio;
+	/** Effective ratio including native source dimensions (for `native`). */
+	previewAspectRatioValue: number;
 	playbackRef: RefObject<VideoPlaybackRef | null>;
 	currentTime: number;
 	isPlaying: boolean;
@@ -53,6 +56,7 @@ export function EditorVideoPreview({
 	onWebcamProxyError,
 	previewVersion,
 	aspectRatio,
+	previewAspectRatioValue,
 	playbackRef,
 	currentTime,
 	isPlaying,
@@ -137,6 +141,11 @@ export function EditorVideoPreview({
 			cameraSpringMassMultiplier={appearance.cameraSpringMassMultiplier}
 			zoomSmoothness={appearance.zoomSmoothness}
 			zoomClassicMode={appearance.zoomClassicMode}
+			portraitMouseFollow={shouldFollowPortrait(
+				previewAspectRatioValue,
+				effectiveCursorTelemetry,
+				timeline.annotationRegions,
+			)}
 			zoomMotionBlur={appearance.zoomMotionBlur}
 			zoomMotionBlurTuning={appearance.zoomMotionBlurTuning}
 			cursorMotionBlur={appearance.cursorMotionBlur}

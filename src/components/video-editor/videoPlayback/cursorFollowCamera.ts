@@ -37,6 +37,9 @@ export interface CursorFollowCameraState {
 }
 
 export interface CursorFollowConfig {
+	/** A portrait pan moves the picture under the same viewport. Preserve
+	 * the zoom's focus inside that viewport as the horizontal offset changes. */
+	panning?: boolean;
 	/** Shared envelope phase, including shallow zooms that never reach full strength. */
 	zoomingOut?: boolean;
 	/**
@@ -149,7 +152,7 @@ export function computeCursorFollowFocus(
 	const crop = config.sourceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
 	const previousCrop = state.sourceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
 	if (
-		crop.x !== previousCrop.x ||
+		(!config.panning && crop.x !== previousCrop.x) ||
 		crop.y !== previousCrop.y ||
 		crop.width !== previousCrop.width ||
 		crop.height !== previousCrop.height
