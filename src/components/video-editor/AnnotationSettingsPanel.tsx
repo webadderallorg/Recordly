@@ -11,6 +11,7 @@ import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { useScopedT } from "../../contexts/I18nContext";
 import { getArrowComponent } from "./ArrowSvgs";
 import { isOpaqueHexColor } from "./annotations/mask";
+import { ShortcutCaps } from "./annotations/ShortcutCaps";
 import { annotationTools } from "./annotationTools";
 import { AnnotationTextSettings } from "./settings/AnnotationTextSettings";
 import { useScrollFade } from "./settings/useScrollFade";
@@ -172,15 +173,29 @@ export function AnnotationSettingsPanel({
 									}
 									className="grid grid-cols-[1.3fr_1fr_1fr] gap-1.5"
 								>
-									<ChoiceItem value="keyboard">
-										{t("annotations.keyboard", "Keyboard")}
-									</ChoiceItem>
-									<ChoiceItem value="flat">
-										{t("annotations.flat", "Flat")}
-									</ChoiceItem>
-									<ChoiceItem value="raised">
-										{t("annotations.raised", "Raised")}
-									</ChoiceItem>
+									{(
+										[
+											["keyboard", t("annotations.keyboard", "Keyboard")],
+											["flat", t("annotations.flat", "Flat")],
+											["raised", t("annotations.raised", "Raised")],
+										] as const
+									).map(([style, label]) => (
+										<ChoiceItem
+											key={style}
+											value={style}
+											textValue={label}
+											className="flex-col gap-1.5 py-2"
+										>
+											<span
+												aria-hidden="true"
+												inert
+												className="pointer-events-none h-8 w-16 max-w-full"
+											>
+												<ShortcutCaps content="Cmd+C" shortcutStyle={style} />
+											</span>
+											{label}
+										</ChoiceItem>
+									))}
 								</ChoiceGroup>
 							</>
 						) : (
