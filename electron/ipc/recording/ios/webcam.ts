@@ -64,12 +64,19 @@ export async function beginIOSWebcam(storage: IOSSessionStorage, timeOffsetMs: u
 	}
 }
 
-export async function settleIOSWebcam(source: string, output?: string) {
+export async function settleIOSWebcam(
+	source: string,
+	output?: string,
+	onFailure: "remove" | "recover" = "remove",
+) {
 	const claim = pending.get(source);
 	if (!claim) return;
 	const { storage, timeOffsetMs } = claim;
 	try {
 		if (!output) {
+			// Close or validation may fail after writing usable media. Keep the
+			// pending timing record so recovery can validate a copy of either format.
+			if (onFailure === "recover") return;
 			try {
 				await fs.rm(await resolveIOSArtifact(storage, "webcam.json"), { force: true });
 			} catch (error) {

@@ -94,7 +94,11 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 								if (item.cursorSamples?.length)
 									await persistCursorSnapshot(recoveredPath, item.cursorSamples);
 							} finally {
-								await settleIOSWebcam(item.path, webcamOutput);
+								await settleIOSWebcam(
+									item.path,
+									webcamOutput,
+									item.bytesWritten ? "recover" : "remove",
+								);
 							}
 						}),
 					).catch((error) =>
@@ -165,9 +169,11 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 			if (typeof streamId !== "string") throw new Error("Invalid recording stream");
 			const source = recordingStreams.ownedPath(streamId, event.sender.id);
 			let output: string | undefined;
+			let empty = false;
 			try {
 				const closed = await recordingStreams.close(streamId, event.sender.id);
 				if (!closed.bytesWritten) {
+					empty = true;
 					await fs.rm(closed.path, { force: true });
 					return { success: false, message: "No video frames were captured." };
 				}
@@ -176,7 +182,7 @@ export function registerRecordingFiles(recordingStreams = new RecordingFileStrea
 				if (result.success) output = saved;
 				return result;
 			} finally {
-				await settleIOSWebcam(source, output);
+				await settleIOSWebcam(source, output, empty ? "remove" : "recover");
 			}
 		} catch (error) {
 			return {
