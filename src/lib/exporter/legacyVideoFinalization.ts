@@ -32,6 +32,7 @@ export async function finishNativeVideoExport(
 		const audioProcessor = new AudioProcessor(() =>
 			context.activeFinalizationProgressWatchdog?.refreshProgress(),
 		);
+		audioProcessor.setLoudnessTarget(context.config.loudnessTargetLufs);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {
@@ -146,6 +147,7 @@ export async function finalizeExportWithFfmpegAudio(
 		const audioProcessor = new AudioProcessor(() =>
 			context.activeFinalizationProgressWatchdog?.refreshProgress(),
 		);
+		audioProcessor.setLoudnessTarget(context.config.loudnessTargetLufs);
 		context.audioProcessor?.cancel();
 		context.audioProcessor = audioProcessor;
 		audioProcessor.setOnProgress((progress) => {

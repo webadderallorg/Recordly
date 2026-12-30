@@ -23,6 +23,7 @@ type NativeAudioConfig = Pick<
 	| "sourceAudioFallbackStartDelayMsByPath"
 	| "sourceAudioTrackSettings"
 	| "sourceAudioTrackSettingsByClip"
+	| "loudnessTargetLufs"
 >;
 
 export type NativeAudioPlan =
@@ -101,6 +102,15 @@ export function buildNativeAudioPlan(
 
 	if (!videoInfo.hasAudio && sourceAudioFallbackPaths.length === 0 && audioRegions.length === 0) {
 		return { audioMode: "none" };
+	}
+
+	// Loudness normalization measures the final mix, which only the offline renderer produces.
+	if (typeof config.loudnessTargetLufs === "number") {
+		return {
+			audioMode: "edited-track",
+			strategy: "offline-render-fallback",
+			sourceAudioFallbackPaths,
+		};
 	}
 
 	if (

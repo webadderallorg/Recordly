@@ -14,6 +14,7 @@ const baseOptions = {
 	gifFrameRate: 20 as const,
 	gifLoop: true,
 	gifSizePreset: "medium" as const,
+	loudnessNormalization: "podcast" as const,
 };
 
 describe("resolveExportStartSettings", () => {
@@ -26,6 +27,7 @@ describe("resolveExportStartSettings", () => {
 			backendPreference: "auto",
 			pipelineModel: "modern",
 			quality: "good",
+			loudnessNormalization: "podcast",
 			gifConfig: undefined,
 		});
 	});
@@ -49,6 +51,7 @@ describe("resolveExportStartSettings", () => {
 			backendPreference: undefined,
 			pipelineModel: undefined,
 			quality: undefined,
+			loudnessNormalization: undefined,
 			gifConfig: {
 				frameRate: 15,
 				loop: false,

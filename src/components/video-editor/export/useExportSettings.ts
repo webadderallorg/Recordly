@@ -4,6 +4,7 @@ import type {
 	ExportBackendPreference,
 	ExportEncodingMode,
 	ExportFormat,
+	ExportLoudnessNormalization,
 	ExportMp4FrameRate,
 	ExportPipelineModel,
 	ExportQuality,
@@ -60,6 +61,9 @@ export function useExportSettings(
 	const [gifOptimizeSize, setGifOptimizeSize] = useState(false);
 	const [gifLoop, setGifLoop] = useState(preferences.gifLoop);
 	const [gifSizePreset, setGifSizePreset] = useState<GifSizePreset>(preferences.gifSizePreset);
+	const [loudnessNormalization, setLoudnessNormalization] = useState<ExportLoudnessNormalization>(
+		preferences.loudnessNormalization,
+	);
 	useEffect(() => {
 		saveEditorPreferences({
 			advancedExportSettings,
@@ -75,6 +79,7 @@ export function useExportSettings(
 			gifFrameRate,
 			gifLoop,
 			gifSizePreset,
+			loudnessNormalization,
 		});
 	}, [
 		advancedExportSettings,
@@ -90,6 +95,7 @@ export function useExportSettings(
 		gifFrameRate,
 		gifLoop,
 		gifSizePreset,
+		loudnessNormalization,
 	]);
 
 	const captionSidecarCues = useMemo(
@@ -139,6 +145,8 @@ export function useExportSettings(
 		setGifOptimizeSize,
 		gifSizePreset,
 		setGifSizePreset,
+		loudnessNormalization: advancedExportSettings ? loudnessNormalization : ("off" as const),
+		setLoudnessNormalization,
 		captionSidecarCues,
 	};
 }

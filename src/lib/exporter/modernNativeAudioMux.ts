@@ -31,6 +31,7 @@ export async function renderEditedAudioForNativeMux(
 		() => session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
 		session.sourceVideoInfo?.hasAudio,
 	);
+	audioProcessor.setLoudnessTarget(session.config.loudnessTargetLufs);
 	session.browser.audioProcessor?.cancel();
 	session.browser.audioProcessor = audioProcessor;
 	audioProcessor.setOnProgress((progress) => {

@@ -7,6 +7,7 @@ import { useScopedT } from "@/contexts/I18nContext";
 import type {
 	ExportEncodingMode,
 	ExportFormat,
+	ExportLoudnessNormalization,
 	ExportMp4FrameRate,
 	ExportPipelineModel,
 	ExportQuality,
@@ -14,6 +15,7 @@ import type {
 	GifSizePreset,
 } from "@/lib/exporter";
 import { GIF_FRAME_RATES, GIF_SIZE_PRESETS, MP4_FRAME_RATES } from "@/lib/exporter";
+import { EXPORT_LOUDNESS_TARGET_LUFS } from "@/lib/exporter/loudness";
 import type { GifSizeEstimateState } from "./export/useGifSizeEstimate";
 import { isValidCustomExportResolution } from "./exportDimensions";
 import { GifOptimizeSizeCheckbox } from "./GifOptimizeSizeCheckbox";
@@ -33,6 +35,8 @@ interface ExportSettingsMenuProps {
 	onExportEncodingModeChange?: (encodingMode: ExportEncodingMode) => void;
 	mp4FrameRate: ExportMp4FrameRate;
 	onMp4FrameRateChange?: (frameRate: ExportMp4FrameRate) => void;
+	loudnessNormalization?: ExportLoudnessNormalization;
+	onLoudnessNormalizationChange?: (value: ExportLoudnessNormalization) => void;
 	exportPipelineModel?: ExportPipelineModel;
 	nativeMetalExport?: boolean;
 	onNativeMetalExportChange?: (enabled: boolean) => void;
@@ -72,6 +76,8 @@ export function ExportSettingsMenu({
 	onExportEncodingModeChange,
 	mp4FrameRate,
 	onMp4FrameRateChange,
+	loudnessNormalization = "off",
+	onLoudnessNormalizationChange,
 	exportPipelineModel = "modern",
 	nativeMetalExport,
 	onNativeMetalExportChange,
@@ -306,6 +312,41 @@ export function ExportSettingsMenu({
 										}),
 									)}
 								/>
+								<div className="flex flex-col gap-1">
+									<ExportChoices<ExportLoudnessNormalization>
+										label={tSettings("export.loudness.title", "Loudness")}
+										value={loudnessNormalization}
+										onChange={onLoudnessNormalizationChange}
+										options={[
+											{
+												value: "off",
+												label: tSettings("export.loudness.off", "Off"),
+											},
+											{
+												value: "social",
+												label: tSettings(
+													"export.loudness.social",
+													"Social",
+												),
+												description: `${EXPORT_LOUDNESS_TARGET_LUFS.social} LUFS`,
+											},
+											{
+												value: "podcast",
+												label: tSettings(
+													"export.loudness.podcast",
+													"Podcast",
+												),
+												description: `${EXPORT_LOUDNESS_TARGET_LUFS.podcast} LUFS`,
+											},
+										]}
+									/>
+									<Description>
+										{tSettings(
+											"export.loudness.hint",
+											"For measurable audio, adjusts loudness toward the target and limits peaks to about −1 dBTP.",
+										)}
+									</Description>
+								</div>
 								{!isLegacyModel && nvidiaCudaExportAvailable && (
 									<Switch
 										disabled={!nvidiaCudaExportAvailable}

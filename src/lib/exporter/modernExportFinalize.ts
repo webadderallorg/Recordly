@@ -130,6 +130,7 @@ export async function finalizeExportAttempt(
 			() => session.progress.activeFinalizationProgressWatchdog?.refreshProgress(),
 			session.sourceVideoInfo?.hasAudio,
 		);
+		session.browser.audioProcessor.setLoudnessTarget(session.config.loudnessTargetLufs);
 		session.browser.audioProcessor.setOnProgress((progress) => {
 			session.progress.reportFinalizingProgress(totalFrames, 99, progress);
 		});

@@ -430,6 +430,13 @@
 			"title": "Esporta file dei sottotitoli",
 			"hint": "Salva i file .srt e .vtt accanto al video esportato."
 		},
+		"loudness": {
+			"title": "Loudness",
+			"off": "Disattivata",
+			"social": "Social",
+			"podcast": "Podcast",
+			"hint": "Se il volume è misurabile, lo avvicina al valore desiderato e limita i picchi a circa −1 dBTP."
+		},
 		"size": "Dimensione",
 		"optimizeTargetHint": "Mira a ridurre le dimensioni del 90% diminuendo colori e risoluzione. Le dimensioni effettive possono variare.",
 		"optimizeSize": "Ottimizza dimensioni",

@@ -430,6 +430,13 @@
 			"title": "Exportar arquivo de legendas",
 			"hint": "Salve arquivos .srt e .vtt junto ao vídeo exportado."
 		},
+		"loudness": {
+			"title": "Loudness",
+			"off": "Desativado",
+			"social": "Redes sociais",
+			"podcast": "Podcast",
+			"hint": "Quando é possível medir o volume, aproxima-o do alvo e limita os picos a cerca de −1 dBTP."
+		},
 		"size": "Tamanho",
 		"optimizeTargetHint": "Busca reduzir o tamanho em 90% diminuindo as cores e a resolução. O tamanho real pode variar.",
 		"optimizeSize": "Otimizar tamanho",

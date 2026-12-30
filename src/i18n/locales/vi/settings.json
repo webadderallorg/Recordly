@@ -432,6 +432,13 @@
 			"title": "Xuất tệp phụ đề",
 			"hint": "Lưu tệp .srt và .vtt cùng thư mục với video đã xuất."
 		},
+		"loudness": {
+			"title": "Độ lớn âm thanh",
+			"off": "Tắt",
+			"social": "Mạng xã hội",
+			"podcast": "Podcast",
+			"hint": "Nếu đo được âm lượng, ứng dụng sẽ điều chỉnh âm lượng gần mức mục tiêu và giới hạn đỉnh ở khoảng −1 dBTP."
+		},
 		"size": "Kích thước",
 		"optimizeTargetHint": "Cố gắng giảm 90% dung lượng bằng cách giảm số màu và độ phân giải. Kết quả thực tế có thể khác.",
 		"optimizeSize": "Giảm dung lượng",

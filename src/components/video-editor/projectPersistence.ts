@@ -332,6 +332,7 @@ export function stripProjectUserPreferences<T extends object>(editor: T): T {
 		"gifSizePreset",
 		"publishDestination",
 		"includeCaptionSidecar",
+		"loudnessNormalization",
 		"whisperExecutablePath",
 		"whisperModelPath",
 	]) {
