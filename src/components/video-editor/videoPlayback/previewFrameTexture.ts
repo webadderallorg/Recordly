@@ -1,7 +1,45 @@
 import { CanvasSource, Texture, type VideoSource } from "pixi.js";
 import { SourceRedactionCanvas } from "@/lib/exporter/sourceRedaction";
+import type { CropRegion } from "../types";
 
 type RedactionOptions = Omit<Parameters<SourceRedactionCanvas["render"]>[1], "width" | "height">;
+
+// Decoding can finish before a portrait replay. An earlier frame may stay
+// visible only if its privacy masks still describe the same source pixels.
+export function resolvePreviewUpload({
+	decoded,
+	layoutPending,
+	portrait,
+	composedTimeMs,
+	timeMs,
+	privacyKey,
+	lastPrivacyKey,
+	crop,
+	lastCrop,
+}: {
+	decoded: boolean;
+	layoutPending: boolean;
+	portrait: boolean;
+	composedTimeMs: number | null;
+	timeMs: number;
+	privacyKey: string;
+	lastPrivacyKey: string | null;
+	crop: CropRegion;
+	lastCrop: CropRegion | null;
+}) {
+	if (decoded && !layoutPending && (!portrait || composedTimeMs === timeMs)) return "upload";
+	if (privacyKey !== lastPrivacyKey) return "hide";
+	if (
+		privacyKey !== "[]" &&
+		(!lastCrop ||
+			crop.x !== lastCrop.x ||
+			crop.y !== lastCrop.y ||
+			crop.width !== lastCrop.width ||
+			crop.height !== lastCrop.height)
+	)
+		return "hide";
+	return "retain";
+}
 
 const INVALIDATE_PAUSED_FRAME = ["seeking", "seeked", "emptied", "loadeddata", "play"];
 

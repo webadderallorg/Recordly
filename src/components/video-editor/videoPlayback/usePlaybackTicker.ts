@@ -36,6 +36,8 @@ export type usePlaybackTickerInput = Pick<
 	| "zoomBlurFilterRef"
 	| "motionBlurFilterRef"
 	| "stageSizeRef"
+	| "pendingLayoutRef"
+	| "layoutVideoContentRef"
 	| "baseMaskRef"
 	| "isPlayingRef"
 	| "zoomMotionBlurRef"
@@ -88,6 +90,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomBlurFilterRef,
 		motionBlurFilterRef,
 		stageSizeRef,
+		pendingLayoutRef,
+		layoutVideoContentRef,
 		baseMaskRef,
 		isPlayingRef,
 		zoomMotionBlurRef,
@@ -223,6 +227,7 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 			const video = videoRef.current;
 			const isSeeking = isSeekingRef.current || Boolean(video?.seeking);
 			if (
+				(isSeeking || !pendingLayoutRef.current) &&
 				!shouldComposePreviewFrame({
 					motionMode,
 					isSeeking,
@@ -238,6 +243,12 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 						recordComposedFrame();
 				}
 				return;
+			}
+			// Retry the latest layout before sampling. Sampling the old mask first
+			// would restart the pan clock with the previous crop on every tick.
+			if (pendingLayoutRef.current) {
+				layoutVideoContentRef.current?.(true);
+				if (pendingLayoutRef.current) return;
 			}
 			const mask = baseMaskRef.current;
 			const frameAt = applyPortraitPan(mask, videoSprite);
@@ -447,6 +458,8 @@ export function usePlaybackTicker(input: usePlaybackTickerInput) {
 		zoomBlurFilterRef,
 		motionBlurFilterRef,
 		stageSizeRef,
+		pendingLayoutRef,
+		layoutVideoContentRef,
 		baseMaskRef,
 		isPlayingRef,
 		zoomMotionBlurRef,

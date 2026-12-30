@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { Graphics } from "pixi.js";
+import { describe, expect, it, vi } from "vitest";
 
 import { ADVANCED_VERTICAL_PADDING_MAX } from "../types";
-import { computePaddedLayout, scalePreviewBorderRadius } from "./layoutUtils";
+import { computePaddedLayout, layoutVideoContent, scalePreviewBorderRadius } from "./layoutUtils";
 
 const BASE_LAYOUT_PARAMS = {
 	width: 1000,
@@ -88,4 +89,35 @@ describe("scalePreviewBorderRadius", () => {
 		expect(scalePreviewBorderRadius(960, 0, 16)).toBe(0);
 		expect(scalePreviewBorderRadius(960, 540, -8)).toBe(0);
 	});
+});
+
+it("commits a portrait resize only once the pan is ready", () => {
+	const resize = vi.fn();
+	const position = vi.fn();
+	const maskGraphics = new Graphics();
+	const params = {
+		container: { clientWidth: 540, clientHeight: 960 },
+		videoElement: { videoWidth: 1920, videoHeight: 1080 },
+		app: { renderer: { resize }, canvas: { style: {} } },
+		videoSprite: { scale: { set: vi.fn() }, position: { set: position } },
+		maskGraphics,
+		cropRegion: { x: 0.1, y: 0, width: 0.8, height: 1 },
+		portraitMouseFollow: true,
+		applyPortraitPan: () => null,
+	} as unknown as Parameters<typeof layoutVideoContent>[0];
+	expect(layoutVideoContent(params)).toBe("pending");
+	expect(resize).not.toHaveBeenCalled();
+	expect(position).not.toHaveBeenCalled();
+	const ready = layoutVideoContent({
+		...params,
+		applyPortraitPan(mask, sprite) {
+			const crop = mask.sourceCrop!;
+			mask.sourceCrop = { ...crop, x: 0.9 - crop.width };
+			sprite.x = mask.x - (mask.sourceCrop.x * mask.width) / crop.width;
+		},
+	});
+	expect(ready).toMatchObject({ maskRect: { sourceCrop: { x: 0.58359375 } } });
+	expect(resize).toHaveBeenCalledOnce();
+	expect(position.mock.calls[0][0]).toBeCloseTo(-996);
+	maskGraphics.destroy();
 });

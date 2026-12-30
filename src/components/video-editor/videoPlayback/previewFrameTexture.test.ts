@@ -2,7 +2,7 @@ import { DOMAdapter, VideoSource } from "pixi.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SourceRedactionOptions } from "@/lib/exporter/sourceRedaction";
 import { type AnnotationRegion, DEFAULT_ANNOTATION_STYLE } from "../types";
-import { PreviewFrameTexture } from "./previewFrameTexture";
+import { PreviewFrameTexture, resolvePreviewUpload } from "./previewFrameTexture";
 
 const originalAdapter = DOMAdapter.get();
 beforeAll(() => {
@@ -190,4 +190,24 @@ describe("PreviewFrameTexture", () => {
 		expect(canvas).toMatchObject({ width: 1920, height: 1080 });
 		expect(redaction.dispose).toHaveBeenCalledOnce();
 	});
+});
+
+it("retains a paused frame until the destination pan is ready, unless privacy changes", () => {
+	const seek = {
+		decoded: true,
+		layoutPending: false,
+		portrait: true,
+		composedTimeMs: 1000,
+		timeMs: 3600000,
+		privacyKey: "[]",
+		lastPrivacyKey: "[]",
+		crop: cropRegion,
+		lastCrop: cropRegion,
+	};
+	expect(resolvePreviewUpload(seek)).toBe("retain");
+	expect(resolvePreviewUpload({ ...seek, privacyKey: "[mask]" })).toBe("hide");
+	expect(resolvePreviewUpload({ ...seek, portrait: false })).toBe("upload");
+	const ready = { ...seek, composedTimeMs: seek.timeMs };
+	expect(resolvePreviewUpload(ready)).toBe("upload");
+	expect(resolvePreviewUpload({ ...ready, layoutPending: true })).toBe("retain");
 });

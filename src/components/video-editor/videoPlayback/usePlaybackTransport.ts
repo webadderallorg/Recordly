@@ -5,7 +5,7 @@ import { createBasicPreview } from "./basicPreview";
 import { createClipPlayback, findPreviewClipAtTimelineTime } from "./clipPlayback";
 import type { PlaybackProps } from "./playbackProps";
 import { createPlaybackAnimationState } from "./playbackTypes";
-import { PreviewFrameTexture } from "./previewFrameTexture";
+import { PreviewFrameTexture, resolvePreviewUpload } from "./previewFrameTexture";
 import { subscribePreviewReadiness } from "./previewReadiness";
 import type { usePlaybackState } from "./usePlaybackState";
 export type usePlaybackTransportInput = Pick<
@@ -48,6 +48,7 @@ export type usePlaybackTransportInput = Pick<
 	| "clipPlaybackRef"
 	| "autoPlay"
 	| "isSeekingRef"
+	| "pendingLayoutRef"
 	| "baseMaskRef"
 	| "sourceRedactionRef"
 	| "updatePreviewTextureRef"
@@ -92,6 +93,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		clipPlaybackRef,
 		autoPlay,
 		isSeekingRef,
+		pendingLayoutRef,
 		baseMaskRef,
 		sourceRedactionRef,
 		updatePreviewTextureRef,
@@ -258,19 +260,20 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			const { annotationRegions, privacyKey } = sourceRedactionRef.current;
 			const crop = baseMaskRef.current.portraitSource ??
 				baseMaskRef.current.sourceCrop ?? { x: 0, y: 0, width: 1, height: 1 };
-			if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-				// Keep the already-uploaded, privacy-composed image while decoding.
-				// An output edit invalidates that image until its masks can be rebuilt.
-				if (
-					privacyKey !== lastFramePrivacyKey ||
-					(privacyKey !== "[]" &&
-						(!lastFrameCrop ||
-							crop.x !== lastFrameCrop.x ||
-							crop.y !== lastFrameCrop.y ||
-							crop.width !== lastFrameCrop.width ||
-							crop.height !== lastFrameCrop.height))
-				)
-					videoSprite.visible = false;
+			const timeMs = timelineTimeRef.current * 1000;
+			const action = resolvePreviewUpload({
+				decoded: !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+				layoutPending: pendingLayoutRef.current || baseMaskRef.current.width <= 0,
+				portrait: Boolean(baseMaskRef.current.portraitSource),
+				composedTimeMs: lastRenderedContentTimeRef.current,
+				timeMs,
+				privacyKey,
+				lastPrivacyKey: lastFramePrivacyKey,
+				crop,
+				lastCrop: lastFrameCrop,
+			});
+			if (action !== "upload") {
+				if (action === "hide") videoSprite.visible = false;
 				return;
 			}
 			const uploadFrame = () => {
@@ -278,7 +281,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 					annotations: annotationRegions,
 					// Match the crop already applied to the sprite, including during edits.
 					cropRegion: crop,
-					timeMs: timelineTimeRef.current * 1000,
+					timeMs,
 				});
 				if (
 					texture.destroyed ||
@@ -325,7 +328,6 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			}
 		};
 		updatePreviewTextureRef.current = updatePreviewTexture;
-		updatePreviewTexture();
 
 		const maskGraphics = new Graphics();
 		videoContainer.addChild(videoSprite);
@@ -469,6 +471,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		shouldSnapPausedFrameRef,
 		shouldRegenerateFrameRef,
 		suspendRenderingRef,
+		pendingLayoutRef,
 		baseMaskRef,
 		sourceRedactionRef,
 		updatePreviewTextureRef,

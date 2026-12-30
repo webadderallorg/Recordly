@@ -15,6 +15,7 @@ export type usePlaybackLayoutInput = Pick<
 	| "stageSizeRef"
 	| "overlayRef"
 	| "focusIndicatorRef"
+	| "pendingLayoutRef"
 	| "baseMaskRef"
 	| "isPlayingRef"
 	| "appRef"
@@ -57,6 +58,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		stageSizeRef,
 		overlayRef,
 		focusIndicatorRef,
+		pendingLayoutRef,
 		baseMaskRef,
 		isPlayingRef,
 		appRef,
@@ -163,7 +165,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		cursorOverlayRef,
 	]);
 
-	const layoutVideoContent = useCallback(() => {
+	const layoutVideoContent = useCallback((composing = false) => {
 		const container = containerRef.current;
 		const app = appRef.current;
 		const videoSprite = videoSpriteRef.current;
@@ -196,6 +198,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 
 		const { width: previousWidth, height: previousHeight } = laidOutStageSizeRef.current;
 		const result = layoutVideoContentUtil({
+			applyPortraitPan,
 			container,
 			app,
 			videoSprite,
@@ -210,9 +213,13 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 			resolution: (window.devicePixelRatio || 1) * previewResolutionScaleRef.current,
 		});
 
+		if (result === "pending") {
+			pendingLayoutRef.current = true;
+			return;
+		}
 		if (result) {
+			pendingLayoutRef.current = false;
 			const { width, height } = result.stageSize;
-			applyPortraitPan(result.maskRect, videoSprite);
 			if (
 				previousWidth > 0 &&
 				previousHeight > 0 &&
@@ -281,6 +288,8 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 
 			updateOverlayForRegion(activeRegion);
 			applyWebcamBubbleLayout(animationStateRef.current.appliedScale || 1);
+			// A ticker retry composes the texture and draws after updating the camera.
+			if (composing) return;
 			// Crop geometry and source privacy coordinates must become visible together.
 			updatePreviewTextureRef.current?.();
 			if (!app.ticker.started) app.render();
@@ -306,6 +315,7 @@ export function usePlaybackLayout(input: usePlaybackLayoutInput) {
 		videoSizeRef,
 		baseScaleRef,
 		baseOffsetRef,
+		pendingLayoutRef,
 		baseMaskRef,
 		setAnnotationRecordingRect,
 		cropBoundsRef,

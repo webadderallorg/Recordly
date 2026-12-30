@@ -183,6 +183,7 @@ export function computePaddedLayout(params: {
 }
 
 interface LayoutParams {
+	applyPortraitPan: (mask: LayoutResult["maskRect"], sprite: { x: number }) => unknown;
 	container: HTMLDivElement;
 	app: Application;
 	resolution?: number;
@@ -214,7 +215,7 @@ interface LayoutResult {
 	cropBounds: { startX: number; endX: number; startY: number; endY: number };
 }
 
-export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
+export function layoutVideoContent(params: LayoutParams): LayoutResult | "pending" | null {
 	const {
 		container,
 		app,
@@ -243,10 +244,6 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		return null;
 	}
 
-	app.renderer.resize(width, height, resolution);
-	app.canvas.style.width = "100%";
-	app.canvas.style.height = "100%";
-
 	const crop = cropRegion || { x: 0, y: 0, width: 1, height: 1 };
 	const layout = computePaddedLayout({
 		width,
@@ -259,8 +256,25 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		videoHeight,
 	});
 
+	const maskRect = {
+		x: layout.centerOffsetX,
+		y: layout.centerOffsetY,
+		width: layout.croppedDisplayWidth,
+		height: layout.croppedDisplayHeight,
+		sourceCrop: layout.visibleCrop,
+		portraitSource: layout.portraitSource,
+	};
+	// A cold replay can span several ticks. Stage the pan before touching the
+	// live sprite or resizing the canvas, which clears its previous frame.
+	const position = { x: layout.spriteX };
+	if (params.applyPortraitPan(maskRect, position) === null) return "pending";
+
+	app.renderer.resize(width, height, resolution);
+	app.canvas.style.width = "100%";
+	app.canvas.style.height = "100%";
+
 	videoSprite.scale.set(layout.scale);
-	videoSprite.position.set(layout.spriteX, layout.spriteY);
+	videoSprite.position.set(position.x, layout.spriteY);
 
 	maskGraphics.clear();
 	drawSquircleOnGraphics(maskGraphics, {
@@ -285,14 +299,7 @@ export function layoutVideoContent(params: LayoutParams): LayoutResult | null {
 		},
 		baseScale: layout.scale,
 		baseOffset: { x: layout.spriteX, y: layout.spriteY },
-		maskRect: {
-			x: layout.centerOffsetX,
-			y: layout.centerOffsetY,
-			width: layout.croppedDisplayWidth,
-			height: layout.croppedDisplayHeight,
-			sourceCrop: layout.visibleCrop,
-			portraitSource: layout.portraitSource,
-		},
+		maskRect,
 		cropBounds: {
 			startX: layout.cropStartX,
 			endX: layout.cropStartX + videoWidth * layout.visibleCrop.width,
