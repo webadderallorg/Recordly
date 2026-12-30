@@ -67,6 +67,24 @@ function blurAnnotation(overrides: Partial<AnnotationRegion> = {}): AnnotationRe
 	};
 }
 
+it("preloads the keyboard face for shortcut-only exports", async () => {
+	const { preloadAnnotationAssets } = await import("./annotationRenderer");
+	const load = vi.fn().mockResolvedValue([]);
+	vi.stubGlobal("document", { fonts: { load } });
+	try {
+		await preloadAnnotationAssets([
+			blurAnnotation({ type: "shortcut", shortcutStyle: "flat" }),
+		]);
+		expect(load).not.toHaveBeenCalled();
+		await preloadAnnotationAssets([
+			blurAnnotation({ type: "shortcut", content: "Caps Lock On" }),
+		]);
+		expect(load).toHaveBeenCalledWith('500 16px "Webadderall Sans"');
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
 describe("blur annotation sampling at canvas edges", () => {
 	let renderAnnotations: typeof import("./annotationRenderer").renderAnnotations;
 	let scratch: CanvasStub[];

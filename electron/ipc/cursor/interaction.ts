@@ -22,6 +22,7 @@ import {
 } from "../state";
 import type {
 	CursorInteractionType,
+	HookEventListener,
 	HookMouseEvent,
 	UiohookLike,
 	UiohookModuleNamespace,
@@ -306,9 +307,7 @@ function readX11CapsLock(onState: (enabled: boolean) => void) {
 
 // Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
 // represent AltGr text entry on international keyboards.
-export function createCommandListener(
-	keys: Record<string, number>,
-): import("../types").HookEventListener {
+export function createCommandListener(keys: Record<string, number>) {
 	const plain = new Map<number, RecordedCommand>();
 	const shifted = new Map<number, RecordedCommand>();
 	const standalone = new Map<number, RecordedCommand>();
@@ -325,9 +324,14 @@ export function createCommandListener(
 	}
 	let capsQuery = 0;
 	let lastCapsState: boolean | undefined;
-	return (event) => {
-		if (!event.keycode || !isCursorCaptureActive) return;
+	const held = new Set<number>();
+	const keyup: HookEventListener = ({ keycode }) => {
+		if (keycode) held.delete(keycode);
+	};
+	const keydown: HookEventListener = (event) => {
+		if (!event.keycode || !isCursorCaptureActive || held.has(event.keycode)) return;
 		if (process.platform === "linux" && event.keycode === keys?.CapsLock) {
+			held.add(event.keycode);
 			const query = ++capsQuery;
 			if (isCursorCapturePaused()) {
 				lastCapsState = undefined;
@@ -341,16 +345,15 @@ export function createCommandListener(
 			return;
 		}
 		if (event.altKey || event.metaKey || isCursorCapturePaused()) return;
-		if (!event.ctrlKey) {
-			if (!event.shiftKey) {
-				const key = standalone.get(event.keycode);
-				if (key) captureShortcut(key, "Ctrl");
-			}
-			return;
+		if (!event.ctrlKey && event.shiftKey) return;
+		const modified = event.shiftKey ? shifted : plain;
+		const command = (event.ctrlKey ? modified : standalone).get(event.keycode);
+		if (command) {
+			held.add(event.keycode);
+			captureShortcut(command, "Ctrl");
 		}
-		const command = (event.shiftKey ? shifted : plain).get(event.keycode);
-		if (command) captureShortcut(command, "Ctrl");
 	};
+	return { keydown, keyup };
 }
 
 export async function startInteractionCapture(shortcuts = false) {
@@ -453,7 +456,10 @@ export async function startInteractionCapture(shortcuts = false) {
 		const onCommand = shortcuts
 			? createCommandListener(nodeRequire("uiohook-napi").UiohookKey)
 			: undefined;
-		if (onCommand) hook.on("keydown", onCommand);
+		if (onCommand) {
+			hook.on("keydown", onCommand.keydown);
+			hook.on("keyup", onCommand.keyup);
+		}
 		hook.on("mousedown", onMouseDown);
 		hook.on("mouseup", onMouseUp);
 		if (process.platform === "linux") {
@@ -463,14 +469,20 @@ export async function startInteractionCapture(shortcuts = false) {
 		setInteractionCaptureCleanup(() => {
 			try {
 				if (typeof hook.off === "function") {
-					if (onCommand) hook.off("keydown", onCommand);
+					if (onCommand) {
+						hook.off("keydown", onCommand.keydown);
+						hook.off("keyup", onCommand.keyup);
+					}
 					hook.off("mousedown", onMouseDown);
 					hook.off("mouseup", onMouseUp);
 					if (process.platform === "linux") {
 						hook.off("mousemove", onMouseMove);
 					}
 				} else if (typeof hook.removeListener === "function") {
-					if (onCommand) hook.removeListener("keydown", onCommand);
+					if (onCommand) {
+						hook.removeListener("keydown", onCommand.keydown);
+						hook.removeListener("keyup", onCommand.keyup);
+					}
 					hook.removeListener("mousedown", onMouseDown);
 					hook.removeListener("mouseup", onMouseUp);
 					if (process.platform === "linux") {

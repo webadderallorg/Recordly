@@ -415,7 +415,7 @@ let showCommands = CommandLine.arguments.contains("--shortcut-commands") && CGPr
 // produce a flagsChanged event without changing Caps Lock.
 var capsLockOn = showCommands && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
 let editingCommands: [Int64: String] = [
- 8: "copy", 9: "paste", 7: "cut", 6: "undo", 0: "selectAll", 1: "save", 3: "find",
+ 8: "copy", 9: "paste", 7: "cut", 6: "undo", 16: "redoY", 0: "selectAll", 1: "save", 3: "find",
  17: "newTab", 13: "closeTab", 35: "print", 11: "bold", 34: "italic", 32: "underline",
  31: "open", 15: "refresh",
 ]

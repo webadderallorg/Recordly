@@ -172,7 +172,7 @@ export type NativeMacWindowSource = {
 	ownerPid?: number;
 };
 
-export type HookEventName = "keydown" | "mousedown" | "mouseup" | "mousemove";
+export type HookEventName = "keydown" | "keyup" | "mousedown" | "mouseup" | "mousemove";
 
 export type HookMouseEvent = {
 	button?: number;

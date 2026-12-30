@@ -89,6 +89,16 @@ function loadAnnotationImage(source: string): Promise<HTMLImageElement | null> {
 export async function preloadAnnotationAssets(
 	annotations: AnnotationRegion[] = [],
 ): Promise<AnnotationRenderAssets> {
+	// Exporters can bake a shortcut into a texture before the first preview paints.
+	if (
+		typeof document !== "undefined" &&
+		document.fonts &&
+		annotations.some(
+			(a) => a.type === "shortcut" && (a.shortcutStyle ?? "keyboard") === "keyboard",
+		)
+	) {
+		await document.fonts.load('500 16px "Webadderall Sans"');
+	}
 	const uniqueSources = [
 		...new Set(
 			annotations

@@ -190,7 +190,7 @@ describe("repairBundledUiohookBinaryForCurrentArch", () => {
 });
 
 it("excludes ordinary typing, Shift, AltGr, single keys and unlisted chords", () => {
-	const handler = createCommandListener({ C: 1, P: 2 });
+	const { keydown: handler, keyup } = createCommandListener({ C: 1, P: 2 });
 	setIsCursorCaptureActive(true);
 	try {
 		for (const event of [
@@ -201,6 +201,7 @@ it("excludes ordinary typing, Shift, AltGr, single keys and unlisted chords", ()
 			{ keycode: 99, ctrlKey: true },
 		]) {
 			handler(event);
+			keyup(event);
 		}
 		expect(captureShortcut).not.toHaveBeenCalled();
 		handler({ keycode: 1, ctrlKey: true });
@@ -216,7 +217,7 @@ it("excludes ordinary typing, Shift, AltGr, single keys and unlisted chords", ()
 
 it("accepts standalone navigation keys but excludes typing and modified navigation", () => {
 	vi.mocked(captureShortcut).mockClear();
-	const handler = createCommandListener({
+	const { keydown: handler, keyup } = createCommandListener({
 		Escape: 1,
 		Enter: 28,
 		NumpadEnter: 3612,
@@ -227,7 +228,10 @@ it("accepts standalone navigation keys but excludes typing and modified navigati
 	});
 	setIsCursorCaptureActive(true);
 	try {
-		for (const keycode of [1, 28, 3612, 57419, 15, 30, 57, 2, 14]) handler({ keycode });
+		for (const keycode of [1, 28, 3612, 57419, 15, 30, 57, 2, 14]) {
+			handler({ keycode });
+			keyup({ keycode });
+		}
 		for (const modifier of ["ctrlKey", "altKey", "metaKey", "shiftKey"])
 			handler({ keycode: 15, [modifier]: true });
 		expect(vi.mocked(captureShortcut).mock.calls.map(([key]) => key)).toEqual([
@@ -236,6 +240,28 @@ it("accepts standalone navigation keys but excludes typing and modified navigati
 			"Enter",
 			"ArrowLeft",
 			"Tab",
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+	}
+});
+
+it("records held shortcuts only once until release", () => {
+	vi.mocked(captureShortcut).mockClear();
+	const { keydown, keyup } = createCommandListener({ C: 1, ArrowUp: 2 });
+	setIsCursorCaptureActive(true);
+	try {
+		for (const event of [{ keycode: 1, ctrlKey: true }, { keycode: 2 }]) {
+			keydown(event);
+			keydown(event);
+			keyup(event);
+			keydown(event);
+		}
+		expect(vi.mocked(captureShortcut).mock.calls.map(([key]) => key)).toEqual([
+			"copy",
+			"copy",
+			"ArrowUp",
+			"ArrowUp",
 		]);
 	} finally {
 		setIsCursorCaptureActive(false);

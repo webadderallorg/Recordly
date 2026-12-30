@@ -625,13 +625,7 @@ export const TimelineCanvasRows = memo(function TimelineCanvasRows({
 					id={rowId}
 					onBlockHover={setHoveredRow}
 					isEmpty={rowItems.length === 0}
-					hint={
-						rowId === SHORTCUT_ROW_ID
-							? "Shortcuts"
-							: index === 0
-								? hintAnnotation
-								: undefined
-					}
+					hint={index === 0 ? hintAnnotation : undefined}
 				>
 					{rowItems.map((item) => (
 						<Item
