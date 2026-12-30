@@ -51,12 +51,8 @@ export function mergeAudioOutputLevels(
 	return next;
 }
 
-export function useAudioOutputLevels(options: {
-	enabled: boolean;
-	deviceIds: string[];
-}): Record<string, number> {
+export function useAudioOutputLevels(options: { enabled: boolean }): Record<string, number> {
 	const [levels, setLevels] = useState<Record<string, number>>({});
-	const deviceFingerprint = options.deviceIds.join("\u0000");
 
 	useEffect(() => {
 		let mounted = true;
@@ -80,14 +76,10 @@ export function useAudioOutputLevels(options: {
 			setLevels((currentLevels) => mergeAudioOutputLevels(currentLevels, payload));
 		});
 
-		const monitorDeviceFingerprint = deviceFingerprint;
+		// The native monitor follows output hotplug without restarting the stream.
 		void api.startAudioOutputLevelMonitor().then((result) => {
 			if (!result.success) {
-				console.warn(
-					"System audio level monitor unavailable:",
-					result.error,
-					monitorDeviceFingerprint,
-				);
+				console.warn("System audio level monitor unavailable:", result.error);
 			}
 		});
 
@@ -97,7 +89,7 @@ export function useAudioOutputLevels(options: {
 			void api.stopAudioOutputLevelMonitor();
 			setLevels({});
 		};
-	}, [deviceFingerprint, options.enabled]);
+	}, [options.enabled]);
 
 	return levels;
 }

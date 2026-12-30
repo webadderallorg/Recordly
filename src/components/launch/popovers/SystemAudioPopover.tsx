@@ -27,10 +27,7 @@ export function SystemAudioPopover({
 		preferredDeviceId,
 		preferredDeviceName,
 	);
-	const levels = useAudioOutputLevels({
-		enabled: devices.length > 0,
-		deviceIds: devices.map((device) => device.deviceId),
-	});
+	const levels = useAudioOutputLevels({ enabled: devices.length > 0 });
 	return (
 		<>
 			{!systemAudioEnabled && (

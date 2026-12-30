@@ -98,7 +98,7 @@ it("reports split loopback failure markers once while video recording continues"
 		recordingProcessGuard: { track: (child: unknown) => child },
 		ownerRecovery: { sessionToken: 1, captureExited: vi.fn() },
 	} as unknown as RecordingHandlerContext;
-	const failed = vi.fn();
+	const changed = vi.fn();
 	vi.mocked(spawn).mockReturnValueOnce(proc as unknown as ReturnType<typeof spawn>);
 	vi.mocked(waitForWindowsCaptureStart).mockResolvedValueOnce({
 		captureSize: null,
@@ -109,13 +109,16 @@ it("reports split loopback failure markers once while video recording continues"
 			context,
 			{ id: "window:123:0", name: "Editor" },
 			{ capturesSystemAudio: true },
-			failed,
+			changed,
 		);
 		expect(started).toMatchObject({ success: true });
 		proc.stderr.write("SYSTEM_AUDIO_CAP");
-		expect(failed).not.toHaveBeenCalled();
+		expect(changed).not.toHaveBeenCalled();
 		proc.stderr.write("TURE_FAILED\r\nSYSTEM_AUDIO_CAPTURE_FAILED\n");
-		expect(failed).toHaveBeenCalledOnce();
+		expect(changed).toHaveBeenCalledExactlyOnceWith(false);
+		proc.stderr.write("SYSTEM_AUDIO_CAPTURE_RECOVERED\nSYSTEM_AUDIO_CAPTURE_RECOVERED\n");
+		proc.stderr.write("SYSTEM_AUDIO_CAPTURE_FAILED\n");
+		expect(changed.mock.calls).toEqual([[false], [true], [false]]);
 	} finally {
 		proc.stdout.end();
 		proc.stderr.end();

@@ -59,10 +59,10 @@ export function useRecorderState(
 
 	const nativeWindowsRecording = useRef(false);
 	const nativeSystemAudioFailed = useRef(false);
-	const onNativeSystemAudioFailed = useCallback(() => {
+	const onNativeSystemAudioChanged = useCallback((active: boolean) => {
 		// A helper can lose its audio device while the start IPC or countdown is pending.
-		nativeSystemAudioFailed.current = true;
-		if (nativeScreenRecording.current) setRecordingSystemAudio(false);
+		nativeSystemAudioFailed.current = !active;
+		if (nativeScreenRecording.current) setRecordingSystemAudio(active);
 	}, []);
 
 	const nativeWarmStartActive = useRef(false);
@@ -128,7 +128,7 @@ export function useRecorderState(
 		nativeScreenRecording,
 		nativeWindowsRecording,
 		nativeSystemAudioFailed,
-		onNativeSystemAudioFailed,
+		onNativeSystemAudioChanged,
 		nativeWarmStartActive,
 		pendingNativeCleanupPath,
 		recordingStartGeneration,

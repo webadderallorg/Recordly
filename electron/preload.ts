@@ -816,10 +816,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("recording-state-changed", listener);
 		return () => ipcRenderer.removeListener("recording-state-changed", listener);
 	},
-	onRecordingSystemAudioFailed: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("recording-system-audio-failed", listener);
-		return () => ipcRenderer.removeListener("recording-system-audio-failed", listener);
+	onRecordingSystemAudioChanged: (callback: (active: boolean) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, active: boolean) => callback(active);
+		ipcRenderer.on("recording-system-audio-changed", listener);
+		return () => ipcRenderer.removeListener("recording-system-audio-changed", listener);
 	},
 	onRecordingInterrupted: (callback: (state: { reason: string; message: string }) => void) => {
 		const listener = (

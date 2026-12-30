@@ -67,17 +67,28 @@ int main() {
     const std::string marker = "\nSYSTEM_AUDIO_CAPTURE_FAILED\n";
     std::ostringstream retries, worker;
     failure.reset(true);
-    std::thread capture([&] { failure.report(worker); });
-    for (int retry = 0; retry < 3000; ++retry) failure.report(retries);
+    std::thread capture([&] { failure.workerFailed(worker); });
+    for (int retry = 0; retry < 3000; ++retry) failure.resumeResult(false, retries);
     capture.join();
     if (retries.str() + worker.str() != marker) return 12;
 
     std::ostringstream next;
     failure.reset(false);
-    failure.report(next);
+    failure.workerFailed(next);
     if (!next.str().empty()) return 13;
     failure.reset(true);
-    failure.report(next);
+    failure.workerFailed(next);
+    failure.resumeResult(true, next);
     if (next.str() != marker) return 14;
+
+    std::ostringstream transient;
+    failure.reset(true);
+    failure.resumeResult(true, transient);
+    for (int retry = 0; retry < 3000; ++retry) failure.resumeResult(false, transient);
+    failure.resumeResult(true, transient);
+    failure.resumeResult(true, transient);
+    failure.workerFailed(transient);
+    failure.resumeResult(true, transient);
+    if (transient.str() != marker + "\nSYSTEM_AUDIO_CAPTURE_RECOVERED\n" + marker) return 15;
     return 0;
 }

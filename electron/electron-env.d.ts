@@ -774,7 +774,7 @@ interface Window {
 		onRecordingSessionChanged: (
 			callback: (session: RendererRecordingSessionData | null) => void,
 		) => () => void;
-		onRecordingSystemAudioFailed: (callback: () => void) => () => void;
+		onRecordingSystemAudioChanged: (callback: (active: boolean) => void) => () => void;
 		onRecordingInterrupted: (
 			callback: (state: { reason: string; message: string }) => void,
 		) => () => void;

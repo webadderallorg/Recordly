@@ -128,7 +128,10 @@ describe("registerNativeStart", () => {
 		await getStartHandler()({ sender }, source, { capturesSystemAudio: true });
 		const [options] = mocks.startLinuxPortalCapture.mock.calls[0];
 		options.onSystemAudioFailed();
-		expect(sender.send).toHaveBeenCalledExactlyOnceWith("recording-system-audio-failed");
+		expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+			"recording-system-audio-changed",
+			false,
+		);
 		sender.isDestroyed.mockReturnValue(true);
 		options.onSystemAudioFailed();
 		expect(sender.send).toHaveBeenCalledOnce();

@@ -34,13 +34,13 @@ export function registerNativeStart(context: RecordingHandlerContext) {
 		) => {
 			beginHudCaptureProtection();
 			const ownerSession = ownerRecovery.sessionToken;
-			const onSystemAudioFailed = () => {
+			const onSystemAudioChanged = (active: boolean) => {
 				if (ownerRecovery.sessionToken === ownerSession && !event.sender.isDestroyed()) {
-					event.sender.send("recording-system-audio-failed");
+					event.sender.send("recording-system-audio-changed", active);
 				}
 			};
 			if (process.platform === "win32") {
-				return await startWindowsCapture(context, source, options, onSystemAudioFailed);
+				return await startWindowsCapture(context, source, options, onSystemAudioChanged);
 			}
 			const visibleWindowBounds = source.id?.startsWith("window:")
 				? await bringSelectedWindowForward(source)
@@ -56,7 +56,7 @@ export function registerNativeStart(context: RecordingHandlerContext) {
 				try {
 					await startLinuxPortalCapture({
 						systemAudio: capturesSystemAudio === true,
-						onSystemAudioFailed,
+						onSystemAudioFailed: () => onSystemAudioChanged(false),
 						...(options?.startLinuxCapturePaused === true ? { startPaused: true } : {}),
 						trackProcess: (child) => recordingProcessGuard.track(child),
 						onUnexpectedExit: () => {

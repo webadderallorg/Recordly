@@ -295,10 +295,8 @@ bool WasapiCapture::resume() {
     const int64_t resumedQpcHns = queryPerformanceCounterHns();
     const int64_t pauseStartQpcHns = pauseStartQpcHns_.load();
     HRESULT hr = audioClient_ ? audioClient_->Start() : E_FAIL;
-    if (FAILED(hr)) {
-        loopbackFailure_.report(std::cerr);
-        return false;
-    }
+    loopbackFailure_.resumeResult(SUCCEEDED(hr), std::cerr);
+    if (FAILED(hr)) return false;
     if (pauseStartQpcHns > 0 && resumedQpcHns > pauseStartQpcHns) {
         accumulatedPausedQpcHns_.fetch_add(resumedQpcHns - pauseStartQpcHns);
     }
@@ -589,7 +587,11 @@ void WasapiCapture::captureThread() {
                 pcmBuffer.assign(totalSamples, 0);
             }
 
-            captureClient_->ReleaseBuffer(numFrames);
+            hr = captureClient_->ReleaseBuffer(numFrames);
+            if (FAILED(hr)) {
+                std::cerr << "WASAPI: ReleaseBuffer failed hr=0x" << std::hex << hr << std::dec << std::endl;
+                break;
+            }
 
             const bool validPcm = hasReliableTimestamp && !placement.rejectedTimestamp &&
                 !isSilentPacket && placement.trimFrames < numFrames;
@@ -616,10 +618,11 @@ void WasapiCapture::captureThread() {
                 break;
             }
         }
+        if (FAILED(hr)) break;
     }
 
     // A normal stop clears capturing_ before joining. Keep it set on failure so
     // stop() can still join this worker and finalize any partial WAV.
-    if (capturing_) loopbackFailure_.report(std::cerr);
+    if (capturing_) loopbackFailure_.workerFailed(std::cerr);
     CoUninitialize();
 }

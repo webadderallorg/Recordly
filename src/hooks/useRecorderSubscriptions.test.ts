@@ -36,7 +36,7 @@ afterEach(() => {
 });
 it("preserves track state across broadcasts and clears only audio on native device loss", () => {
 	let broadcast!: (state: { recording: boolean }) => void;
-	let failed!: () => void;
+	let changed!: (active: boolean) => void;
 	const unsubscribe = vi.fn();
 	vi.stubGlobal("window", {
 		electronAPI: {
@@ -44,8 +44,8 @@ it("preserves track state across broadcasts and clears only audio on native devi
 				broadcast = listener;
 				return vi.fn();
 			},
-			onRecordingSystemAudioFailed: (listener: typeof failed) => {
-				failed = listener;
+			onRecordingSystemAudioChanged: (listener: typeof changed) => {
+				changed = listener;
 				return unsubscribe;
 			},
 		},
@@ -68,12 +68,15 @@ it("preserves track state across broadcasts and clears only audio on native devi
 	state.setRecording(true, true);
 	broadcast({ recording: true });
 	expect(renderState().recordingSystemAudio).toBe(true);
-	failed();
+	changed(false);
 	broadcast({ recording: true });
 	expect(renderState()).toMatchObject({ recording: true, recordingSystemAudio: false });
+	changed(true);
+	expect(renderState().recordingSystemAudio).toBe(true);
+	expect(state.nativeSystemAudioFailed.current).toBe(false);
 	state.nativeScreenRecording.current = false;
 	state.setRecording(true, true);
-	failed();
+	changed(false);
 	expect(renderState().recordingSystemAudio).toBe(true);
 	broadcast({ recording: false });
 	expect(renderState()).toMatchObject({ recording: false, recordingSystemAudio: false });
