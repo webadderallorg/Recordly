@@ -1,6 +1,7 @@
 import { shortcutFrame } from "@/components/video-editor/annotations/geometry";
 import { drawShortcut } from "@/components/video-editor/annotations/ShortcutCaps";
 import { annotationRect, evaluateScene } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -211,7 +212,15 @@ export async function renderAnnotations(
 		try {
 			switch (annotation.type) {
 				case "shortcut":
-					await drawShortcut(ctx, annotation, x, y, width, height);
+					if (pose && pose.opacity < 1) {
+						// Composite once so translucent key faces and shadows fade together.
+						const image = await renderAnnotationToCanvas(annotation, width, height);
+						if (image) {
+							ctx.filter =
+								"blur(" + shortcutBlurPx(pose.opacity, height) * pose.scale + "px)";
+							ctx.drawImage(image, x, y, width, height);
+						}
+					} else await drawShortcut(ctx, annotation, x, y, width, height);
 					break;
 				case "text":
 					renderText(ctx, annotation, x, y, width, height, effectiveScaleFactor);

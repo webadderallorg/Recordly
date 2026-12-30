@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createAnnotation } from "@/components/video-editor/annotations/model";
+import { shortcutPlacement } from "@/components/video-editor/annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	DEFAULT_ANNOTATION_STYLE,
@@ -128,6 +129,39 @@ it("pins shortcut textures to the output frame and shrinks them with zoom", asyn
 		expect(Array.from(commands.slice(4, 8))).toEqual([500, 390, 240, 50]);
 		expect(Array.from(commands.slice(16, 20))).toEqual([500, 390, 240, 50]);
 		expect(commands[20]).toBeCloseTo(Math.sqrt(2));
+	} finally {
+		stub.mockRestore();
+	}
+});
+
+it("blurs only the shortcut reveal and lands the Metal press on its frame", async () => {
+	const stub = vi
+		.spyOn(renderer, "renderAnnotationToCanvas")
+		.mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as HTMLCanvasElement);
+	try {
+		const { startMs, placement } = shortcutPlacement(150, 0);
+		const shortcut = createAnnotation({
+			id: "key",
+			type: "shortcut",
+			content: "Escape",
+			startMs,
+			...placement,
+		});
+		const result = await buildMetalLayers(
+			{ ...config, frameRate: 20, annotationRegions: [shortcut] },
+			mask,
+			undefined,
+			undefined,
+			4,
+			vi.fn(),
+		);
+		const commands = result!.commands;
+		expect(commands[12 + 3]).toBeCloseTo(0.5);
+		expect(commands[12 + 10]).toBeGreaterThan(0);
+		expect(commands[36 + 3]).toBe(1);
+		expect(commands[36 + 10]).toBe(0);
+		expect(commands[36 + 8]).toBeGreaterThan(commands[24 + 8]);
+		expect(stub).toHaveBeenCalledOnce();
 	} finally {
 		stub.mockRestore();
 	}

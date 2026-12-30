@@ -84,6 +84,39 @@ export function shortcutKeys(content: string) {
 					: key,
 		);
 }
+const leadMs = 150;
+export function shortcutPlacement(pressMs: number, earliestMs: number) {
+	const startMs = Math.max(pressMs - leadMs, Math.ceil(earliestMs));
+	// Trim the animation clock at a cut, never the timestamp of the press.
+	const key = (atMs: number, scale: number, dy: number, opacity = 1) => ({
+		atMs,
+		scale,
+		dy,
+		opacity,
+		dx: 0,
+		rotation: 0,
+	});
+	const motion: NonNullable<AnnotationRegion["motion"]> = {
+		anchor: "overlay",
+		trigger: "start",
+		easing: "smooth",
+		offsetMs: leadMs - (pressMs - startMs),
+		keys: [
+			key(0, 0.94, 0.85, 0),
+			key(100, 1, 0),
+			key(leadMs, 0.925, 0.85),
+			key(leadMs + 36, 0.925, 0.85),
+			key(leadMs + 165, 1, 0),
+		],
+	};
+	return { startMs, placement: { ...shortcutBounds, motion } };
+}
+
+// Use the caption reveal's opacity curve, relative to the key face.
+export function shortcutBlurPx(opacity: number, height: number) {
+	return opacity > 0 ? (1 - opacity) * height * 0.76 * 0.18 : 0;
+}
+
 export function buildShortcutBlocks(
 	markers: ShortcutMarker[],
 	clips: ClipRegion[],
@@ -103,23 +136,36 @@ export function buildShortcutBlocks(
 			return markers
 				.filter((m) => m.timeMs >= from && m.timeMs < to)
 				.map((m) => ({
-					startMs: Math.round(clip.startMs + (m.timeMs - from) / clip.speed),
+					earliest: clip.startMs,
+					pressMs: Math.round(clip.startMs + (m.timeMs - from) / clip.speed),
 					limit: clip.endMs,
 					content: shortcutLabel(m),
 				}));
 		})
-		.sort((a, b) => a.startMs - b.startMs);
+		.sort((a, b) => a.pressMs - b.pressMs);
 	let index = 0;
-	return times.flatMap(({ startMs, limit, content }, i) => {
-		while (index < spans.length && spans[index].endMs <= startMs) index++;
-		const endMs = Math.min(
-			startMs + 1000,
-			limit,
-			times[i + 1]?.startMs ?? Infinity,
-			spans[index]?.startMs ?? Infinity,
+	let freeFrom = 0;
+	const blocks: Array<
+		Pick<AnnotationRegion, "startMs" | "endMs" | "content" | "position" | "size" | "motion"> & {
+			type: "shortcut";
+		}
+	> = [];
+	let previousPress = -Infinity;
+	for (const { pressMs, earliest, limit, content } of times) {
+		while (index < spans.length && spans[index].endMs <= pressMs) {
+			freeFrom = Math.max(freeFrom, spans[index++].endMs);
+		}
+		const endMs = Math.min(pressMs + 1000, limit, spans[index]?.startMs ?? Infinity);
+		if (endMs <= pressMs || pressMs === previousPress) continue;
+		// Split tight gaps between the previous press and the next reveal.
+		const { startMs, placement } = shortcutPlacement(
+			pressMs,
+			Math.max(earliest, freeFrom, (previousPress + pressMs) / 2),
 		);
-		return endMs > startMs
-			? [{ startMs, endMs, content, type: "shortcut" as const, ...shortcutBounds }]
-			: [];
-	});
+		const previous = blocks[blocks.length - 1];
+		if (previous) previous.endMs = Math.min(previous.endMs, startMs);
+		blocks.push({ startMs, endMs, content, type: "shortcut", ...placement });
+		previousPress = pressMs;
+	}
+	return blocks;
 }

@@ -1,4 +1,4 @@
-import { Sprite, Texture } from "pixi.js";
+import { BlurFilter, Sprite, Texture } from "pixi.js";
 import { shortcutScale } from "@/components/video-editor/annotations/geometry";
 import {
 	activeMask,
@@ -7,6 +7,7 @@ import {
 	byLayer,
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
 import {
 	type AnnotationRenderAssets,
@@ -135,6 +136,7 @@ export class FrameAnnotations {
 		}
 
 		for (const entry of this.annotationSprites) {
+			entry.revealBlur?.destroy();
 			entry.sprite.destroy({ texture: false, textureSource: false });
 			entry.texture.destroy(true);
 		}
@@ -185,7 +187,8 @@ export class FrameAnnotations {
 			crop: mask?.sourceCrop,
 			clips: this.context.config.clipRegions,
 		};
-		for (const { sprite, annotation } of this.annotationSprites) {
+		for (const entry of this.annotationSprites) {
+			const { sprite, annotation } = entry;
 			sprite.visible = isAnnotationActiveAtTime(annotation, currentTimeMs);
 			if (!sprite.visible || !mask) continue;
 			const pose = annotationPose(annotation, frame);
@@ -204,6 +207,18 @@ export class FrameAnnotations {
 				);
 				sprite.scale.set((shortcutScale(zoom) * (pose?.scale ?? 1)) / zoom);
 				sprite.alpha = pose?.opacity ?? 1;
+				const blur = shortcutBlurPx(sprite.alpha, rect.height) * sprite.scale.x * zoom;
+				if (blur > 0) {
+					if (!entry.revealBlur) {
+						entry.revealBlur = new BlurFilter({ quality: 3 });
+						sprite.filters = [entry.revealBlur];
+					}
+					entry.revealBlur.strength = blur;
+				} else if (entry.revealBlur) {
+					sprite.filters = null;
+					entry.revealBlur.destroy();
+					entry.revealBlur = undefined;
+				}
 				sprite.angle = pose?.rotation ?? 0;
 				continue;
 			}

@@ -1,7 +1,7 @@
 import type { Span } from "dnd-timeline";
 import type { ForwardedRef, RefObject } from "react";
 import { useCallback, useImperativeHandle } from "react";
-import { shortcutBounds } from "../../annotations/shortcuts";
+import { shortcutPlacement } from "../../annotations/shortcuts";
 import { type ClipTrimEdge, planClipTrimToPlayhead } from "../../clipTrim";
 import type {
 	AnnotationRegion,
@@ -300,22 +300,32 @@ export function useTimelineEditorRuntime({
 			if (type === "shortcut") {
 				let start = Math.max(0, Math.round(currentTimeMs));
 				let end = totalMs;
+				let earliest = 0;
 				for (const block of annotationRegions
 					.filter((r) => r.type === "shortcut")
 					.sort((a, b) => a.startMs - b.startMs)) {
-					if (block.endMs <= start) continue;
+					if (block.endMs <= start) {
+						earliest = Math.max(earliest, block.endMs);
+						continue;
+					}
 					if (block.startMs > start) {
 						end = block.startMs;
 						break;
 					}
 					start = block.endMs;
+					earliest = start;
 				}
+				const clip = clipRegions.find((c) => start >= c.startMs && start < c.endMs);
+				const shortcut = shortcutPlacement(start, Math.max(earliest, clip?.startMs ?? 0));
 				if (end > start)
 					onAnnotationAdded(
-						{ start, end: Math.min(start + 1000, end) },
+						{
+							start: shortcut.startMs,
+							end: Math.min(start + 1000, end, clip?.endMs ?? Infinity),
+						},
 						0,
 						type,
-						shortcutBounds,
+						shortcut.placement,
 					);
 				return;
 			}
@@ -331,6 +341,7 @@ export function useTimelineEditorRuntime({
 			totalMs,
 			currentTimeMs,
 			defaultRegionDurationMs,
+			clipRegions,
 			onAnnotationAdded,
 			annotationRegions,
 		],

@@ -546,7 +546,7 @@ private final class LayerStream {
         }
     }
 
-    func advance(_ index: Int) throws {
+    func advance(_ index: Int, command: MTLCommandBuffer) throws {
         if data.isEmpty { return }
         steps.removeAll(keepingCapacity: true)
         hasSceneMask = false
@@ -584,7 +584,21 @@ private final class LayerStream {
                     let image = try cache[id] ?? loadAtlas(paths[id], device: device)
                 else { throw ExportFailure("Missing Metal layer") }
                 used[id] = image
-                textures.append(image)
+                // The third transform component carries the reveal radius in source texels.
+                if transform.z > 0.25 {
+                    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                        pixelFormat: image.pixelFormat, width: image.width, height: image.height, mipmapped: false)
+                    descriptor.usage = [.shaderRead, .shaderWrite]
+                    descriptor.storageMode = .private
+                    guard let blurred = device.makeTexture(descriptor: descriptor) else {
+                        throw ExportFailure("Unable to allocate shortcut reveal texture")
+                    }
+                    let blur = MPSImageGaussianBlur(device: device, sigma: min(transform.z, 128))
+                    blur.encode(commandBuffer: command, sourceTexture: image, destinationTexture: blurred)
+                    textures.append(blurred)
+                } else {
+                    textures.append(image)
+                }
                 draws.append(contentsOf: [info, rect, transform])
             }
         }
@@ -807,7 +821,7 @@ func render(_ plan: ExportPlan) async throws {
                 }
             }
             var source = screen.texture
-            try layers.advance(index)
+            try layers.advance(index, command: command)
             if !layers.masks.isEmpty {
                 let w = source.width, h = source.height
                 if redacted?.width != w || redacted?.height != h {

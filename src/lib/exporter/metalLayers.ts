@@ -7,6 +7,7 @@ import {
 	byLayer,
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import { ensureCaptionFontLoaded } from "@/components/video-editor/captionFonts";
 import {
 	BASE_PREVIEW_WIDTH,
@@ -165,7 +166,7 @@ export async function buildMetalLayers(
 				py,
 				Math.cos(angle) / scale,
 				Math.sin(angle) / scale,
-				0,
+				shortcut ? shortcutBlurPx(pose?.opacity ?? 1, rect.height) : 0,
 				0,
 			);
 			draws++;

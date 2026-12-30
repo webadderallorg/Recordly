@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { SHORTCUT_ROW_ID } from "../timeline/core/constants";
 import { buildTimelineItems, resolveDropRowId } from "../timeline/model/timelineModel";
 import { applyAnnotationCommand, createAnnotation, readAnnotations } from "./model";
-import { buildShortcutBlocks, shortcutKeys } from "./shortcuts";
+import { annotationPose } from "./scene";
+import { buildShortcutBlocks, shortcutBlurPx, shortcutKeys } from "./shortcuts";
 
 const markers = [
 	{ timeMs: 250, primary: "Ctrl", command: "copy" },
@@ -13,8 +14,8 @@ it("omits trimmed commands, follows clip speed, caps consecutive blocks and avoi
 	const clips = [{ id: "c", startMs: 300, endMs: 1000, sourceStartMs: 1000, speed: 2 }];
 	const blocks = buildShortcutBlocks([...markers], clips, 1000, []);
 	expect(blocks.map((b) => [b.startMs, b.endMs, b.content])).toEqual([
-		[500, 700, "Cmd+Shift+P"],
-		[700, 1000, "Cmd+V"],
+		[350, 600, "Cmd+Shift+P"],
+		[600, 1000, "Cmd+V"],
 	]);
 	expect(
 		buildShortcutBlocks(
@@ -90,4 +91,28 @@ it("imports navigation as single keycaps without Cmd or Ctrl", () => {
 		[],
 	);
 	expect(blocks.map((b) => shortcutKeys(b.content))).toEqual([["Esc"], ["Return"], ["←"]]);
+});
+
+it("reveals before a keystroke, presses on time, then releases after saving and loading", () => {
+	const [block] = buildShortcutBlocks([...markers], [], 2000, []);
+	const [saved] = readAnnotations(JSON.parse(JSON.stringify([{ ...block, id: "first" }])));
+	const pose = (timeMs: number) => annotationPose(saved, { timeMs })!;
+	expect(saved.startMs).toBe(100);
+	expect(pose(100).opacity).toBe(0);
+	expect(pose(150).opacity).toBeCloseTo(0.5);
+	expect(shortcutBlurPx(pose(150).opacity, 100)).toBeGreaterThan(0);
+	expect(shortcutBlurPx(pose(200).opacity, 100)).toBe(0);
+	expect(pose(250).scale).toBeLessThan(pose(200).scale);
+	expect(pose(250).y).toBeGreaterThan(pose(200).y);
+	expect(pose(420).scale).toBe(1);
+});
+it("truncates the reveal at cuts and occupied blocks without delaying the press", () => {
+	const clip = { id: "cut", startMs: 200, endMs: 2000, sourceStartMs: 200, speed: 1 };
+	const occupied = createAnnotation({ id: "prior", type: "shortcut", startMs: 100, endMs: 225 });
+	for (const prior of [[], [occupied]]) {
+		const [block] = buildShortcutBlocks([...markers], [clip], 2000, prior);
+		expect(block.startMs).toBe(prior.length ? 225 : 200);
+		const region = createAnnotation({ ...block, id: "next" });
+		expect(annotationPose(region, { timeMs: 250 })!.scale).toBeCloseTo(0.925);
+	}
 });
