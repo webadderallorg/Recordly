@@ -56,6 +56,7 @@
 		"speedUp": "Boşta kalan kısımları hızlandır",
 		"cut": "Boşta kalan kısımları kes",
 		"noTelemetry": "Bu kayıt için imleç etkinliği verisi yok",
+		"allIdle": "Kesme işlemi tüm videoyu kaldırır. Bunun yerine videoyu hızlandırmayı deneyin.",
 		"noneFound": "Normal hızdaki kliplerde {{seconds}} sn'den uzun boşta kalan kısım bulunamadı",
 		"spedUpCount": "{{count}} boşta kalan kısım {{speed}}× hıza çıkarıldı",
 		"cutCount": "{{count}} boşta kalan kısım kesildi"

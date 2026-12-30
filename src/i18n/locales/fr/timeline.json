@@ -56,6 +56,7 @@
 		"speedUp": "Accélérer les passages inactifs",
 		"cut": "Couper les passages inactifs",
 		"noTelemetry": "Aucune donnée d'activité du curseur pour cet enregistrement",
+		"allIdle": "La coupe supprimerait toute la vidéo. Essayez plutôt de l’accélérer.",
 		"noneFound": "Aucun passage inactif de plus de {{seconds}} s trouvé dans les clips à vitesse normale",
 		"spedUpCount": "Passages inactifs accélérés à {{speed}}× : {{count}}",
 		"cutCount": "Passages inactifs coupés : {{count}}"

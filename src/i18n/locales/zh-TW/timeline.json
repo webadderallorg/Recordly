@@ -56,6 +56,7 @@
 		"speedUp": "加速閒置片段",
 		"cut": "剪掉閒置片段",
 		"noTelemetry": "此錄製沒有游標活動資料",
+		"allIdle": "剪下會移除所有畫面，請試著加快播放速度。",
 		"noneFound": "正常速度的片段中找不到超過 {{seconds}} 秒的閒置部分",
 		"spedUpCount": "已將 {{count}} 個閒置片段加速至 {{speed}}×",
 		"cutCount": "已剪掉 {{count}} 個閒置片段"

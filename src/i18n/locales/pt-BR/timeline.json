@@ -56,6 +56,7 @@
 		"speedUp": "Acelerar trechos ociosos",
 		"cut": "Cortar trechos ociosos",
 		"noTelemetry": "Não há dados de atividade do cursor para esta gravação",
+		"allIdle": "O corte removeria todo o vídeo. Tente acelerá-lo.",
 		"noneFound": "Nenhum trecho ocioso maior que {{seconds}} s encontrado nos clipes em velocidade normal",
 		"spedUpCount": "Trechos ociosos acelerados para {{speed}}×: {{count}}",
 		"cutCount": "Trechos ociosos cortados: {{count}}"

@@ -3,6 +3,7 @@ import { toast } from "@/components/ui/toast";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import { planClipMerge } from "../clipMerge";
 import {
+	audioAfterCut,
 	packClipSequence,
 	reorderClipSequence,
 	rippleRegionAnchors,
@@ -328,13 +329,32 @@ export function useClipRegionCommands({
 				return;
 			}
 
+			if (plan.clipRegions.length === 0) {
+				toast.info(
+					t(
+						"timeline.idle.allIdle",
+						"Cutting would remove all footage. Try speeding it up instead.",
+					),
+				);
+				return;
+			}
+
 			// Ripple through the split sequence: it maps exactly like the original
 			// clips, but its piece IDs match the edited clips.
 			const { splitClips, clipRegions: next, parentIds } = plan;
 			setClipRegions(next);
 			setZoomRegions((current) => rippleRegions(current, splitClips, next));
 			setAnnotationRegions((current) => rippleRegions(current, splitClips, next));
-			setAudioRegions((current) => rippleRegionAnchors(current, splitClips, next));
+			const oldEnd = splitClips[splitClips.length - 1].endMs;
+			const newEnd = next[next.length - 1].endMs;
+			setAudioRegions((current) =>
+				audioAfterCut(
+					current,
+					rippleRegionAnchors(current, splitClips, next),
+					oldEnd,
+					newEnd,
+				),
+			);
 			setSourceAudioTrackSettingsByClip((current) => {
 				const updated = { ...current };
 				const nextIds = new Set(next.map((clip) => clip.id));

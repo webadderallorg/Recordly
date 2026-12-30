@@ -56,6 +56,7 @@
 		"speedUp": "Accelera le parti inattive",
 		"cut": "Taglia le parti inattive",
 		"noTelemetry": "Nessun dato sull'attività del cursore per questa registrazione",
+		"allIdle": "Il taglio eliminerebbe tutto il video. Prova invece ad accelerarlo.",
 		"noneFound": "Nessuna parte inattiva più lunga di {{seconds}} s trovata nelle clip a velocità normale",
 		"spedUpCount": "Parti inattive accelerate a {{speed}}×: {{count}}",
 		"cutCount": "Parti inattive tagliate: {{count}}"

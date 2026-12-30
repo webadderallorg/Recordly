@@ -264,6 +264,7 @@ export function planIdleClipEdit(params: {
 		});
 	}
 
-	if (idleCount === 0 || edited.length === 0) return null;
+	// Distinguish a blocked cut of all footage from a recording without idle sections.
+	if (idleCount === 0) return null;
 	return { splitClips, clipRegions: packClipSequence(edited), parentIds, idleCount };
 }

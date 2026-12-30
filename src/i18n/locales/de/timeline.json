@@ -56,6 +56,7 @@
 		"speedUp": "Leerlauf-Abschnitte beschleunigen",
 		"cut": "Leerlauf-Abschnitte schneiden",
 		"noTelemetry": "Keine Cursor-Aktivitätsdaten für diese Aufnahme",
+		"allIdle": "Der Schnitt würde das gesamte Video entfernen. Versuche stattdessen, es zu beschleunigen.",
 		"noneFound": "Keine Leerlauf-Abschnitte länger als {{seconds}} s in Clips mit normaler Geschwindigkeit gefunden",
 		"spedUpCount": "Leerlauf-Abschnitte auf {{speed}}× beschleunigt: {{count}}",
 		"cutCount": "Leerlauf-Abschnitte geschnitten: {{count}}"

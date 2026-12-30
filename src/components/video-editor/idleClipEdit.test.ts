@@ -279,7 +279,7 @@ describe("planIdleClipEdit", () => {
 		]);
 	});
 
-	it("returns null when nothing is idle or a cut would remove everything", () => {
+	it("distinguishes no detected idle time from a cut that would remove all footage", () => {
 		const createId = createIdFactory();
 		expect(
 			planIdleClipEdit({ clipRegions: [clip], idleRanges: [], mode: "speed", createId }),
@@ -291,7 +291,7 @@ describe("planIdleClipEdit", () => {
 				mode: "cut",
 				createId,
 			}),
-		).toBeNull();
+		).toMatchObject({ clipRegions: [], idleCount: 1 });
 	});
 
 	it("produces split clips that let existing effects ripple with the footage", () => {
