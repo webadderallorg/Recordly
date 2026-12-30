@@ -6,13 +6,15 @@ vi.mock(import("../constants"), async (original) => ({
 	MAX_CURSOR_SAMPLES: 4,
 }));
 
-const { writeFile, rm } = vi.hoisted(() => ({
+const { readFile, writeFile, rm } = vi.hoisted(() => ({
+	readFile: vi.fn(async () => JSON.stringify({ samples: [] })),
 	writeFile: vi.fn(),
 	rm: vi.fn(),
 }));
 
 vi.mock("node:fs/promises", () => ({
 	default: {
+		readFile,
 		writeFile,
 		rm,
 	},
@@ -25,6 +27,7 @@ vi.mock("electron", () => ({
 }));
 
 vi.mock("../utils", () => ({
+	parseJsonWithByteOrderMark: JSON.parse,
 	getTelemetryPathForVideo: vi.fn(() => "/tmp/recording.cursor.json"),
 	getScreen: vi.fn(() => ({
 		getCursorScreenPoint: () => ({ x: 0, y: 0 }),
@@ -66,12 +69,14 @@ import {
 	pauseCursorCapture,
 	pauseCursorCaptureAtBoundary,
 	persistPendingCursorTelemetry,
+	projectScreenPoint,
 	pushCursorSample,
 	releaseWaylandButton,
 	resetCursorCaptureClock,
 	resumeCursorCapture,
 	sampleCursorPoint,
 	snapshotBrowserCursor,
+	snapshotCursorCaptureClock,
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
@@ -97,6 +102,39 @@ describe("Windows window cursor coordinates", () => {
 		setActiveCursorSamples([]);
 	});
 
+	it.each(["darwin", "win32"])("waits for %s window bounds before projecting drawings", (os) => {
+		Object.defineProperty(process, "platform", { value: os });
+		setWindowsNativeCaptureActive(false);
+		const point = { x: 150, y: 100 };
+		expect(projectScreenPoint(point)).toBeNull();
+		setSelectedWindowBounds({ x: 100, y: 50, width: 500, height: 500 });
+		expect(projectScreenPoint(point)).toEqual({ cx: 0.1, cy: 0.1 });
+		setSelectedWindowBounds(null);
+		expect(projectScreenPoint(point)).toBeNull();
+	});
+
+	it("keeps cursor sampling window-relative without projecting drawings through a cached frame", () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		setSelectedWindowBounds({ x: -100, y: -50, width: 500, height: 500, cursorOnly: true });
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.2, cy: 0.1 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toBeNull();
+		setSelectedWindowBounds({ x: -50, y: -50, width: 500, height: 500 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toEqual({ cx: 0.1, cy: 0.1 });
+	});
+
+	it("keeps an unverified Windows physical origin out of drawing projections", () => {
+		setSelectedWindowBounds({
+			x: 112,
+			y: 75,
+			width: 502,
+			height: 329,
+			physicalOrigin: { x: 140, y: 94 },
+			cursorOnly: true,
+		});
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 352 / 764, cy: 252 / 562 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toBeNull();
+	});
+
 	it("uses the encoded frame after the source shrinks", () => {
 		setSelectedWindowBounds({
 			x: 112,
@@ -106,6 +144,17 @@ describe("Windows window cursor coordinates", () => {
 			physicalOrigin: { x: 140, y: 94 },
 		});
 		expect(getNormalizedCursorPoint()).toEqual({ cx: 352 / 764, cy: 252 / 562 });
+	});
+
+	it("clamps cursor samples but keeps drawing coordinates outside the recorded window", () => {
+		setWindowsWindowCaptureSize({
+			sourceId: source.id,
+			width: 764,
+			height: 562,
+			physicalOrigin: { x: 600, y: 50 },
+		});
+		expect(getNormalizedCursorPoint()?.cx).toBe(0);
+		expect(projectScreenPoint({ x: 0, y: 0 })?.cx).toBe(-108 / 764);
 	});
 
 	it("skips samples until the selected window's geometry arrives", () => {
@@ -261,6 +310,7 @@ it("uses the Wayland compositor cursor, already in DIP, for a whole display", ()
 
 describe("cursor telemetry pause clock", () => {
 	beforeEach(() => {
+		readFile.mockReset();
 		writeFile.mockReset();
 		rm.mockReset();
 		setCursorCaptureStartTimeMs(1_000);
@@ -310,6 +360,15 @@ describe("cursor telemetry pause clock", () => {
 		} finally {
 			clock.mockRestore();
 		}
+	});
+	it("freezes elapsed times for drawings closed while paused", () => {
+		pauseCursorCapture(1100);
+		resumeCursorCapture(1200);
+		pauseCursorCapture(1500);
+		const atClose = snapshotCursorCaptureClock();
+		resumeCursorCapture(2500);
+		expect(atClose(1400)).toBe(300);
+		expect(atClose(1600)).toBe(400);
 	});
 	it("drops evdev presses queued before resume", () => {
 		pauseCursorCapture(1200);
@@ -444,6 +503,18 @@ describe("cursor telemetry pause clock", () => {
 		expect(rm).not.toHaveBeenCalled();
 	});
 
+	it("does not modify the sidecar if a read fails before a cursor update", async () => {
+		const failure = Object.assign(new Error("read error"), { code: "EIO" });
+		readFile.mockRejectedValueOnce(failure);
+		await expect(writeCursorTelemetry("/tmp/recording.mp4", [])).rejects.toBe(failure);
+		expect(writeFile).not.toHaveBeenCalled();
+		expect(rm).not.toHaveBeenCalled();
+	});
+	it("allows the first cursor write when there is no sidecar yet", async () => {
+		readFile.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: "ENOENT" }));
+		await writeCursorTelemetry("/tmp/recording.mp4", [{ timeMs: 0, cx: 0.2, cy: 0.5 }]);
+		expect(writeFile).toHaveBeenCalledOnce();
+	});
 	it("removes the sidecar when saving an empty cursor telemetry payload", async () => {
 		await writeCursorTelemetry("/tmp/recording.mp4", []);
 

@@ -9,6 +9,7 @@ import {
 	type CropRegion,
 	type CursorTelemetryPoint,
 } from "@/components/video-editor/types";
+import { drawDrawingStrokes } from "@/lib/drawingRender";
 import { getAnnotationTextLayout, renderArrow, renderText } from "./annotationDrawing";
 
 export interface AnnotationRenderAssets {
@@ -256,6 +257,22 @@ export async function renderAnnotations(
 					}
 					break;
 
+				case "drawing":
+					ctx.save();
+					ctx.translate(x, y);
+					drawDrawingStrokes(
+						ctx,
+						annotation.drawingStrokes ?? [],
+						width,
+						height,
+						(currentTimeMs - annotation.startMs) *
+							(annotation.drawingPlaybackRate ?? 1) +
+							(annotation.drawingOffsetMs ?? 0),
+						bounds.sourceCrop,
+					);
+					ctx.restore();
+					break;
+
 				case "blur": {
 					// Pixelation is applied once to the source frame; a second pass here
 					// would blur the blocks. Only a tint still belongs in composed space.
@@ -388,6 +405,9 @@ export async function renderAnnotationToCanvas(
 				scaleFactor,
 			);
 			break;
+		case "drawing":
+			// Strokes change every frame, so they are drawn per frame instead of as a sprite.
+			return null;
 		case "blur":
 			// Blur annotations must sample already-rendered scene pixels,
 			// so they cannot be rasterized as standalone sprites.

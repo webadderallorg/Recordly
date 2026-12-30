@@ -1,4 +1,4 @@
-import { Keyboard } from "@/components/ui/icons";
+import { Keyboard, Pen } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
 import { annotationTools } from "../annotationTools";
 import type { AnnotationType } from "../types";
@@ -22,8 +22,10 @@ export function AnnotationLabel({
 				<span>{text}</span>
 			</div>
 		);
-	const { icon: Icon, label } = annotationTools[type];
-	const name = type === "blur" ? te("mask", "Mask") : t(label);
+	const tool = type === "drawing" ? null : annotationTools[type];
+	const Icon = tool?.icon ?? Pen;
+	const name =
+		type === "blur" ? te("mask", "Mask") : tool ? t(tool.label) : te("drawing", "Drawing");
 	const caption = type === "text" && text ? text : name;
 	return (
 		<div className={styles.blockLabel} title={`${caption} · ${time}`}>

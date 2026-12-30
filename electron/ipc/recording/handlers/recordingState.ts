@@ -11,6 +11,7 @@ import { startInteractionCapture, stopInteractionCapture } from "../../cursor/in
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../../cursor/monitor";
 import {
 	clearActiveCursorTelemetry,
+	clearPendingRecordingDrawings,
 	resetCursorCaptureClock,
 	sampleCursorPoint,
 	snapshotCursorTelemetryForPersistence,
@@ -28,6 +29,11 @@ import {
 	setPendingCursorSamples,
 	windowsNativeCaptureActive,
 } from "../../state";
+import {
+	closeDrawingOverlay,
+	retryPendingDrawings,
+	setRecordingDrawingShortcutActive,
+} from "../drawingOverlay";
 import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
@@ -45,7 +51,7 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 			: now;
 	stopCursorCapture();
 	stopInteractionCapture();
-	startWindowBoundsCapture();
+	startWindowBoundsCapture(retryPendingDrawings);
 	const settings = readAppSettingsStoreWithStatus();
 	const shortcuts = shouldRecordShortcuts(
 		settings.success
@@ -58,7 +64,10 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 	void startNativeCursorMonitor(shortcuts);
 	setIsCursorCaptureActive(true);
 	clearActiveCursorTelemetry();
-	if (!browser) setPendingCursorSamples([]);
+	if (!browser) {
+		clearPendingRecordingDrawings();
+		setPendingCursorSamples([]);
+	}
 	setCursorCaptureStartTimeMs(startedAtMs);
 	resetCursorCaptureClock();
 	setLinuxCursorScreenPoint(null);
@@ -93,6 +102,8 @@ export function applyRecordingState(
 			startRecordingCursorCapture(recordingStartedAtMs, browser);
 		}
 	} else {
+		// Save the board before cursor capture stops and its clock is reset.
+		closeDrawingOverlay();
 		setIsCursorCaptureActive(false);
 		stopCursorCapture();
 		stopInteractionCapture();
@@ -106,6 +117,12 @@ export function applyRecordingState(
 	}
 
 	setRecordingZoomShortcutActive(recording);
+	// Electron cannot exclude the overlay on Linux. Portal capture also lacks a cursor clock.
+	const supportsContentProtection = process.platform === "darwin" || process.platform === "win32";
+	setRecordingDrawingShortcutActive(
+		recording,
+		supportsContentProtection && !isLinuxPortalCaptureActive(),
+	);
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;

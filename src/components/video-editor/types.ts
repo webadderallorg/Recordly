@@ -1,4 +1,5 @@
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
+import type { DrawingStroke } from "@/shared/drawingStrokes";
 
 export type ZoomDepth = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -594,7 +595,7 @@ export function trimsToClips(trims: TrimRegion[], totalDurationMs: number): Clip
 	return clips;
 }
 
-export type AnnotationType = "shortcut" | "text" | "image" | "figure" | "blur";
+export type AnnotationType = "shortcut" | "text" | "image" | "figure" | "blur" | "drawing";
 /** How a mask hides the source: a soft blur or coarse pixel blocks. */
 export type BlurMode = "blur" | "pixelate";
 export const BLUR_ANNOTATION_STRENGTH = 20;
@@ -670,6 +671,12 @@ export interface AnnotationRegion {
 	blurColor?: string;
 	/** Defaults to `"blur"`. */
 	blurMode?: BlurMode;
+	/** Strokes of a recorded drawing session, timed from the start of the region. */
+	drawingStrokes?: DrawingStroke[];
+	/** Time within the recorded drawing at the leading edge of the region. */
+	drawingOffsetMs?: number;
+	/** Recorded milliseconds per timeline millisecond after a clip speed change. */
+	drawingPlaybackRate?: number;
 }
 
 export const DEFAULT_ANNOTATION_POSITION: AnnotationPosition = {

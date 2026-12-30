@@ -2,6 +2,7 @@ import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, useMemo } from "react";
 import type { ShortcutStyle } from "@/components/video-editor/types";
 import { useScopedT } from "@/contexts/I18nContext";
+import type { DrawingBoard } from "@/shared/drawingStrokes";
 import { groupMaskMatches, type MaskMatch } from "../annotations/detection";
 import {
 	type AnnotationCommand,
@@ -33,6 +34,7 @@ export function useAnnotationRegionCommands({
 			inputs: Array<
 				Partial<AnnotationRegion> & Pick<AnnotationRegion, "startMs" | "endMs" | "type">
 			>,
+			select = true,
 		) {
 			const regions = inputs.map((input) =>
 				createAnnotation({
@@ -43,11 +45,24 @@ export function useAnnotationRegionCommands({
 			);
 			if (regions.length) {
 				dispatchAnnotation({ op: "insert", regions });
-				onSelectAnnotation(regions[0].id);
+				if (select) onSelectAnnotation(regions[0].id);
 			}
 			return regions;
 		}
 		return {
+			handleDrawingBoardsImported(boards: DrawingBoard[]) {
+				insert(
+					boards.map((board) => ({
+						type: "drawing" as const,
+						startMs: board.startMs,
+						endMs: board.endMs,
+						position: { x: 0, y: 0 },
+						size: { width: 100, height: 100 },
+						drawingStrokes: board.strokes,
+					})),
+					false,
+				);
+			},
 			addShortcuts: (
 				blocks: ReturnType<typeof import("../annotations/shortcuts").buildShortcutBlocks>,
 			) => insert(blocks),

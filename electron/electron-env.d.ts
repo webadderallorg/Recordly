@@ -749,6 +749,7 @@ interface Window {
 			samples: CursorTelemetryPoint[];
 			shortcutMarkers?: import("../src/shared/recordingShortcuts").ShortcutMarker[];
 			recordingZoomMarkers?: Pick<CursorTelemetryPoint, "timeMs" | "cx" | "cy">[];
+			recordingDrawings?: import("../src/shared/drawingStrokes").DrawingStroke[];
 			message?: string;
 			error?: string;
 		}>;

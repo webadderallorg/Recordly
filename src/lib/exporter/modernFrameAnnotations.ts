@@ -98,7 +98,11 @@ export class FrameAnnotations {
 		return this.exportCompositeCanvas;
 	}
 
-	async composeBlurAnnotationFrame(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
+	async composeBlurAnnotationFrame(
+		timeMs: number,
+		cursorTimeMs = timeMs,
+		captionsFirst = false,
+	): Promise<void> {
 		if (!this.context.scene.app) {
 			this.outputCanvasOverride = null;
 			return;
@@ -114,9 +118,11 @@ export class FrameAnnotations {
 		context.clearRect(0, 0, canvas.width, canvas.height);
 		context.drawImage(this.context.scene.app.canvas as HTMLCanvasElement, 0, 0);
 
+		const regions = this.context.config.annotationRegions ?? [];
+		if (captionsFirst) this.context.captions.drawCaptionOverlay(context);
 		await renderAnnotations(
 			context,
-			this.context.config.annotationRegions ?? [],
+			regions,
 			this.context.config.width,
 			this.context.config.height,
 			timeMs,
@@ -133,7 +139,7 @@ export class FrameAnnotations {
 			this.context.config.clipRegions,
 		);
 
-		this.context.captions.drawCaptionOverlay(context);
+		if (!captionsFirst) this.context.captions.drawCaptionOverlay(context);
 		this.outputCanvasOverride = canvas;
 	}
 
@@ -149,6 +155,9 @@ export class FrameAnnotations {
 		}
 		this.annotationSprites = [];
 		this.context.scene.annotationContainer.removeChildren();
+		// Drawings change per frame. Keep all annotation layers together above captions
+		// for the entire project, including frames between drawing sessions.
+		if (this.context.config.annotationRegions?.some((a) => a.type === "drawing")) return;
 
 		const annotations = [...(this.context.config.annotationRegions ?? [])].sort(byLayer);
 		for (const annotation of annotations) {
@@ -242,7 +251,13 @@ export class FrameAnnotations {
 	}
 
 	async renderOutput(timeMs: number, cursorTimeMs = timeMs): Promise<void> {
-		if (this.hasActiveBlurAnnotations(timeMs)) {
+		const regions = this.context.config.annotationRegions ?? [];
+		const hasDrawings = regions.some((a) => a.type === "drawing");
+		if (
+			hasDrawings
+				? regions.some((a) => isAnnotationActiveAtTime(a, timeMs))
+				: this.hasActiveBlurAnnotations(timeMs)
+		) {
 			const annotationContainerVisible =
 				this.context.scene.annotationContainer?.visible ?? true;
 			const captionContainerVisible = this.context.scene.captionContainer?.visible ?? true;
@@ -263,7 +278,7 @@ export class FrameAnnotations {
 				this.context.scene.captionContainer.visible = captionContainerVisible;
 			}
 
-			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs);
+			await this.composeBlurAnnotationFrame(timeMs, cursorTimeMs, hasDrawings);
 			return;
 		}
 

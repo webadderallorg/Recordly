@@ -10,7 +10,13 @@ vi.mock("../utils", () => ({
 }));
 vi.mock("../windowsWindowControl", () => ({ resolveWindowsWindowBounds: vi.fn() }));
 
-import { selectedWindowBounds, setCachedNativeMacWindowSources, setSelectedSource } from "../state";
+import {
+	selectedWindowBounds,
+	setCachedNativeMacWindowSources,
+	setCachedNativeMacWindowSourcesAtMs,
+	setSelectedSource,
+} from "../state";
+import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 import {
 	getNativeMacWindowSources,
 	getNativeMacWindowsFrontToBack,
@@ -26,6 +32,7 @@ const windowList = { stdout: JSON.stringify([macWindow]) };
 afterEach(() => {
 	stopWindowBoundsCapture();
 	setCachedNativeMacWindowSources(null);
+	setCachedNativeMacWindowSourcesAtMs(0);
 	setSelectedSource(null);
 	Object.defineProperty(process, "platform", platform);
 	vi.useRealTimers();
@@ -50,6 +57,99 @@ it("shares a pending macOS window list and allows a fresh lookup after it settle
 	expect(exec).toHaveBeenCalledTimes(2);
 });
 
+it("notifies drawings only after verified bounds have been published", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	exec.mockReset().mockResolvedValueOnce({ stdout: "[]" }).mockResolvedValue(windowList);
+	const ready = vi.fn(() => selectedWindowBounds);
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(ready).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(500);
+	expect(ready).toHaveReturnedWith(expect.objectContaining({ x: 10, y: 20, width: 640 }));
+});
+
+it.each([
+	0, 5_000,
+])("keeps drawings pending when a shared lookup fails with a %i ms old cache", async (age) => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	const stale = { ...macWindow, x: 100 };
+	setCachedNativeMacWindowSources([stale]);
+	setCachedNativeMacWindowSourcesAtMs(Date.now() - age);
+	exec.mockReset()
+		.mockRejectedValueOnce(new Error("helper failed"))
+		.mockResolvedValue({ stdout: JSON.stringify([{ ...macWindow, x: 300 }]) });
+	const ready = vi.fn(() => selectedWindowBounds?.x);
+	const picker = getNativeMacWindowSources({ maxAgeMs: 0 });
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(await picker).toEqual([stale]);
+	expect(exec).toHaveBeenCalledOnce();
+	expect(selectedWindowBounds).toMatchObject({ x: 100, cursorOnly: true });
+	expect(ready).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(250);
+	expect(ready).toHaveBeenCalledOnce();
+	expect(ready).toHaveReturnedWith(300);
+	expect(selectedWindowBounds?.cursorOnly).not.toBe(true);
+});
+
+it("keeps cursor geometry through a failed refresh but clears it after a verified disappearance", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	exec.mockReset()
+		.mockResolvedValueOnce(windowList)
+		.mockRejectedValueOnce(new Error("transient"))
+		.mockResolvedValueOnce({ stdout: "{}" })
+		.mockResolvedValueOnce({ stdout: "[]" });
+	const ready = vi.fn();
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(selectedWindowBounds).toMatchObject({ x: 10 });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toBeNull();
+	expect(ready).toHaveBeenCalledOnce();
+});
+
+it("does not recover through a title-only Windows match", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	vi.useFakeTimers();
+	setSelectedSource({ ...macWindow, id: "window:0:0" });
+	const ready = vi.fn();
+	const lookup = vi
+		.mocked(resolveWindowsWindowBounds)
+		.mockClear()
+		.mockResolvedValueOnce(macWindow);
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(lookup).toHaveBeenCalledOnce();
+	expect(ready).not.toHaveBeenCalled();
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
+});
+
+it("rejects incomplete geometry from a Windows fallback before notifying drawings", async () => {
+	Object.defineProperty(process, "platform", { value: "win32" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	vi.mocked(resolveWindowsWindowBounds)
+		.mockResolvedValueOnce({ ...macWindow, x: Number.NaN })
+		.mockResolvedValueOnce(macWindow);
+	const ready = vi.fn();
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(selectedWindowBounds).toBeNull();
+	expect(ready).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(250);
+	expect(ready).toHaveBeenCalledOnce();
+});
+
 it("limits bounds polling while a lookup stalls and ignores the result after Stop", async () => {
 	Object.defineProperty(process, "platform", { value: "darwin" });
 	vi.useFakeTimers();
@@ -60,13 +160,15 @@ it("limits bounds polling while a lookup stalls and ignores the result after Sto
 	});
 	exec.mockReset().mockReturnValue(pending);
 
-	startWindowBoundsCapture();
+	const ready = vi.fn();
+	startWindowBoundsCapture(ready);
 	await vi.advanceTimersByTimeAsync(1_250);
 	const callsWhilePending = exec.mock.calls.length;
 	stopWindowBoundsCapture();
 	finish(windowList);
 	await vi.advanceTimersByTimeAsync(0);
 
+	expect(ready).not.toHaveBeenCalled();
 	expect(selectedWindowBounds).toBeNull();
 	expect(callsWhilePending).toBe(1);
 });

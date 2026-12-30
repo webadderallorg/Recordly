@@ -110,6 +110,32 @@ describe("cursorHandlers IPC security and validation", () => {
 		expect(mocks.writeCursorTelemetry).not.toHaveBeenCalled();
 	});
 
+	it("returns drawings alongside shortcuts and zoom markers without adding them to the pointer track", async () => {
+		const drawing = {
+			tool: "pen",
+			color: "#123456",
+			width: 0.01,
+			points: [[0.1, 0.3]],
+			startMs: 100,
+			endMs: 130,
+		};
+		const pointer = { timeMs: 10, cx: 0.25, cy: 0.2 };
+		const shortcut = { timeMs: 20, shortcut: { command: "copy", primary: "Cmd" } };
+		const zoom = { timeMs: 30, cx: 0.1, cy: 0.3 };
+		const samples = [pointer, shortcut, { ...zoom, interactionType: "manual-zoom" }];
+		mocks.readFile.mockResolvedValueOnce(JSON.stringify({ samples, drawings: [drawing] }));
+		mocks.normalizeCursorTelemetrySamples.mockReturnValueOnce(samples);
+		await expect(
+			invoke("get-cursor-telemetry", { sender: { id: 1 } }, "/tmp/demo.mp4"),
+		).resolves.toMatchObject({
+			success: true,
+			samples: [pointer],
+			recordingDrawings: [drawing],
+			recordingZoomMarkers: [zoom],
+			shortcutMarkers: [{ timeMs: 20, ...shortcut.shortcut }],
+		});
+	});
+
 	it("rejects non-string videoPath in get-cursor-telemetry while preserving valid fallback and writes", async () => {
 		const trustedEvent = { sender: { id: 1 } };
 

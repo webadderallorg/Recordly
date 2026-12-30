@@ -1,4 +1,5 @@
 import type { ShortcutStyle } from "@/components/video-editor/types";
+import { normalizeDrawingStrokes } from "@/shared/drawingStrokes";
 import { normalizeAnnotationMotion } from "../annotationMotion";
 import {
 	type AnnotationRegion,
@@ -50,7 +51,8 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		input.type === "shortcut" ||
 		input.type === "image" ||
 		input.type === "figure" ||
-		input.type === "blur"
+		input.type === "blur" ||
+		input.type === "drawing"
 			? input.type
 			: "text";
 	const defaults =
@@ -78,6 +80,16 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		startMs,
 		endMs: Math.max(startMs + 1, end),
 		type,
+		...(type === "drawing"
+			? {
+					drawingStrokes: normalizeDrawingStrokes(input.drawingStrokes),
+					drawingOffsetMs: finite(input.drawingOffsetMs, 0),
+					drawingPlaybackRate:
+						finite(input.drawingPlaybackRate, 1) > 0
+							? finite(input.drawingPlaybackRate, 1)
+							: 1,
+				}
+			: {}),
 		...(type === "shortcut"
 			? {
 					shortcutStyle:
@@ -194,13 +206,19 @@ function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion
 				? track(edit.trackIndex)
 				: r.trackIndex;
 			if (startMs === r.startMs && endMs === r.endMs && trackIndex === r.trackIndex) return r;
-			// Trimming the leading edge keeps masks aligned with the same source frames.
+			// Trimming the leading edge keeps masks and drawings aligned with the same source frames.
 			const elapsed = endMs === r.endMs ? startMs - r.startMs : 0;
 			return {
 				...r,
 				startMs,
 				endMs,
 				trackIndex,
+				...(elapsed && r.type === "drawing"
+					? {
+							drawingOffsetMs:
+								(r.drawingOffsetMs ?? 0) + elapsed * (r.drawingPlaybackRate ?? 1),
+						}
+					: {}),
 				...(elapsed && r.maskTrack
 					? { maskTrack: advanceMaskClock(r.maskTrack, elapsed) }
 					: {}),

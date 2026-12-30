@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
+import { type DrawingStroke, normalizeDrawingStrokes } from "../../../src/shared/drawingStrokes";
 import {
 	isCommand,
 	isStandaloneCommand,
@@ -37,9 +38,11 @@ import {
 	windowsWindowCaptureSize,
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
-import { getScreen, getTelemetryPathForVideo } from "../utils";
+import { getScreen, getTelemetryPathForVideo, parseJsonWithByteOrderMark } from "../utils";
 
 let activeRecordingMarkers: CursorTelemetryPoint[] = [];
+let activeRecordingDrawings: DrawingStroke[] = [];
+let pendingRecordingDrawings: DrawingStroke[] = [];
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
@@ -115,18 +118,59 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.sort((a, b) => a.timeMs - b.timeMs);
 }
 
+async function readRecordingExtras(videoPath: string) {
+	try {
+		const parsed = parseJsonWithByteOrderMark<{ drawings?: unknown } | null>(
+			await fs.readFile(getTelemetryPathForVideo(videoPath), "utf-8"),
+		);
+		return {
+			drawings: normalizeDrawingStrokes(parsed?.drawings),
+			markers: normalizeCursorTelemetrySamples(parsed).filter(
+				(sample) => sample.shortcut || sample.interactionType === "manual-zoom",
+			),
+		};
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
+		return { drawings: [], markers: [] };
+	}
+}
+
+export async function readRecordedDrawings(videoPath: string): Promise<DrawingStroke[]> {
+	// Playback tolerates damaged telemetry, but a rewrite must preserve the original file.
+	return readRecordingExtras(videoPath)
+		.then(({ drawings }) => drawings)
+		.catch(() => []);
+}
+
 export async function writeCursorTelemetry(videoPath: string, samples: unknown) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
 	const normalizedSamples = normalizeCursorTelemetrySamples(samples);
+	// The renderer receives these separately from pointer samples. Keep them when
+	// editing the cursor, but let a sequence import provide its own retimed markers.
+	const { drawings, markers } = await readRecordingExtras(videoPath);
+	const hasShortcuts = normalizedSamples.some((sample) => sample.shortcut);
+	const hasZooms = normalizedSamples.some((sample) => sample.interactionType === "manual-zoom");
+	const retained = markers.filter((sample) => (sample.shortcut ? !hasShortcuts : !hasZooms));
+	const savedSamples = retained.length
+		? [...normalizedSamples, ...retained].sort((a, b) => a.timeMs - b.timeMs)
+		: normalizedSamples;
 
-	if (normalizedSamples.length === 0) {
+	if (savedSamples.length === 0 && drawings.length === 0) {
 		await fs.rm(telemetryPath, { force: true });
 		return normalizedSamples;
 	}
 
 	await fs.writeFile(
 		telemetryPath,
-		JSON.stringify({ version: CURSOR_TELEMETRY_VERSION, samples: normalizedSamples }, null, 2),
+		JSON.stringify(
+			{
+				version: CURSOR_TELEMETRY_VERSION,
+				samples: savedSamples,
+				...(drawings.length > 0 ? { drawings } : {}),
+			},
+			null,
+			2,
+		),
 		"utf-8",
 	);
 
@@ -140,9 +184,14 @@ export function stopCursorCapture() {
 	}
 }
 
+export function clearPendingRecordingDrawings() {
+	pendingRecordingDrawings = [];
+}
+
 export function clearActiveCursorTelemetry() {
 	setActiveCursorSamples([]);
 	activeRecordingMarkers = [];
+	activeRecordingDrawings = [];
 }
 
 let lastResumeMs = 0;
@@ -209,24 +258,27 @@ export function resumeCursorCapture(resumedAtMs: number) {
 	setCursorCapturePauseStartedAtMs(null);
 }
 
+function elapsedMs(nowMs: number, startMs: number, pausedMs: number, pausedAtMs: number | null) {
+	if (!Number.isFinite(startMs) || startMs <= 0) return 0;
+	const untilMs = pausedAtMs === null ? nowMs : Math.min(nowMs, pausedAtMs);
+	return Math.max(0, untilMs - startMs - Math.max(0, pausedMs));
+}
+
 export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
-	if (!Number.isFinite(cursorCaptureStartTimeMs) || cursorCaptureStartTimeMs <= 0) {
-		return 0;
-	}
-
-	const safeNowMs = Math.max(cursorCaptureStartTimeMs, nowMs);
-	const activePauseDurationMs =
-		cursorCapturePauseStartedAtMs === null
-			? 0
-			: Math.max(0, safeNowMs - cursorCapturePauseStartedAtMs);
-
-	return Math.max(
-		0,
-		safeNowMs -
-			cursorCaptureStartTimeMs -
-			Math.max(0, cursorCaptureAccumulatedPausedMs) -
-			activePauseDurationMs,
+	return elapsedMs(
+		nowMs,
+		cursorCaptureStartTimeMs,
+		cursorCaptureAccumulatedPausedMs,
+		cursorCapturePauseStartedAtMs,
 	);
+}
+
+/** Late geometry must use the pause history in effect when a board closed. */
+export function snapshotCursorCaptureClock() {
+	const start = cursorCaptureStartTimeMs;
+	const paused = cursorCaptureAccumulatedPausedMs;
+	const pausedAt = cursorCapturePauseStartedAtMs;
+	return (at: number) => elapsedMs(at, start, paused, pausedAt);
 }
 
 function getFreshLinuxCursor(nowMs = Date.now()) {
@@ -297,34 +349,45 @@ function usingHyprlandPointer() {
 }
 
 export function getNormalizedCursorPoint() {
-	if (usingHyprlandPointer() && !isWaylandPressInCapture()) return null;
+	const point = projectScreenPoint();
+	return point && { cx: clamp(point.cx, 0, 1), cy: clamp(point.cy, 0, 1) };
+}
+
+// Drawings need the actual endpoints, even outside the capture. Only the cursor
+// should stick to the edge when the pointer leaves the recorded area.
+export function projectScreenPoint(screenPoint?: { x: number; y: number }) {
+	if (!screenPoint && usingHyprlandPointer() && !isWaylandPressInCapture()) return null;
 	const screen = getScreen();
-	const screenCursor = getCursorScreenPoint();
+	const screenCursor = screenPoint ?? getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
+	const tracked = screenPoint && selectedWindowBounds?.cursorOnly ? null : selectedWindowBounds;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
 		const hasCaptureSize = captureSize && captureSize.sourceId === selectedSource?.id;
 		const physicalOrigin =
-			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ??
-			selectedWindowBounds?.physicalOrigin;
+			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ?? tracked?.physicalOrigin;
 		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
 			return {
-				cx: clamp((pixel.x - physicalOrigin.x) / captureSize.width, 0, 1),
-				cy: clamp((pixel.y - physicalOrigin.y) / captureSize.height, 0, 1),
+				cx: (pixel.x - physicalOrigin.x) / captureSize.width,
+				cy: (pixel.y - physicalOrigin.y) / captureSize.height,
 			};
 		}
-		if (!selectedWindowBounds) return null;
+		if (!tracked) return null;
 	}
 
+	// A drawing point is cached once projected. Wait for window geometry instead
+	// of baking the display fallback used by live cursor sampling into its path.
+	if (screenPoint && isWindowSource && !tracked) return null;
+
 	// Areas are fixed rectangles, so they normalize like a window that never moves.
-	const windowBounds = isWindowSource ? selectedWindowBounds : getSourceArea(selectedSource);
+	const windowBounds = isWindowSource ? tracked : getSourceArea(selectedSource);
 	if (windowBounds) {
 		const primarySf =
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
 		const linuxCursor = getFreshLinuxCursor();
 		const cursor =
-			linuxCursor?.space === "x11-root"
+			!screenPoint && linuxCursor?.space === "x11-root"
 				? { x: linuxCursor.x / primarySf, y: linuxCursor.y / primarySf }
 				: screenCursor;
 		const sf =
@@ -338,8 +401,8 @@ export function getNormalizedCursorPoint() {
 		const height = Math.max(1, windowBounds.height / sf);
 
 		return {
-			cx: clamp((cursor.x - windowBounds.x / sf) / width, 0, 1),
-			cy: clamp((cursor.y - windowBounds.y / sf) / height, 0, 1),
+			cx: (cursor.x - windowBounds.x / sf) / width,
+			cy: (cursor.y - windowBounds.y / sf) / height,
 		};
 	}
 
@@ -358,8 +421,8 @@ export function getNormalizedCursorPoint() {
 	const width = Math.max(1, bounds.width);
 	const height = Math.max(1, bounds.height);
 
-	const cx = clamp((screenCursor.x - bounds.x) / width, 0, 1);
-	const cy = clamp((screenCursor.y - bounds.y) / height, 0, 1);
+	const cx = (screenCursor.x - bounds.x) / width;
+	const cy = (screenCursor.y - bounds.y) / height;
 	return { cx, cy };
 }
 
@@ -455,25 +518,40 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 
 export function snapshotBrowserCursor() {
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
-	return [...activeCursorSamples, ...activeRecordingMarkers];
+	const samples = [...activeCursorSamples, ...activeRecordingMarkers];
+	// Browser streams seal independently, so late writes must use their own drawing snapshot.
+	return activeRecordingDrawings.length
+		? Object.assign(samples, { drawings: [...activeRecordingDrawings] })
+		: samples;
 }
+
+/** Replace the live drawing overlay strokes kept with the take that is being recorded. */
+export function setRecordingDrawings(strokes: DrawingStroke[]) {
+	if (!isCursorCaptureActive) return;
+	activeRecordingDrawings = strokes;
+}
+
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
-	await persistCursorSnapshot(videoPath, snapshot);
+	const drawings = pendingRecordingDrawings;
+	await persistCursorSnapshot(videoPath, snapshot, drawings);
+	if (drawings === pendingRecordingDrawings) clearPendingRecordingDrawings();
 	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
 }
 export async function persistCursorSnapshot(
 	videoPath: string,
-	samples: readonly CursorTelemetryPoint[],
+	samples: readonly CursorTelemetryPoint[] & { drawings?: DrawingStroke[] },
+	drawings = samples.drawings ?? [],
 ) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
-	if (samples.length > 0) {
+	if (samples.length > 0 || drawings.length > 0) {
 		await fs.writeFile(
 			telemetryPath,
 			JSON.stringify(
 				{
 					version: CURSOR_TELEMETRY_VERSION,
 					samples: [...samples].sort((a, b) => a.timeMs - b.timeMs),
+					...(drawings.length ? { drawings } : {}),
 				},
 				null,
 				2,
@@ -484,6 +562,9 @@ export async function persistCursorSnapshot(
 }
 
 export function snapshotCursorTelemetryForPersistence() {
+	if (activeRecordingDrawings.length > 0) {
+		pendingRecordingDrawings = [...activeRecordingDrawings];
+	}
 	if (activeCursorSamples.length === 0 && activeRecordingMarkers.length === 0) {
 		return;
 	}

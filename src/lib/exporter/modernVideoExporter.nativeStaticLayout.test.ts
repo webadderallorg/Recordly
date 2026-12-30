@@ -718,6 +718,32 @@ describe("ModernVideoExporter native static-layout eligibility", () => {
 		expect(frame(8)[53]).toBeCloseTo(0.1);
 		expect(frame(8)[55]).toBe(1);
 	});
+	it("keeps Metal eligible for text overlays but falls back when a drawing is present", () => {
+		const reasons = (types: string[]) => {
+			const { session, operations } = exporterInternals(
+				createExporter({
+					nativeMetalExport: true,
+					annotationRegions: types.map((type) => ({
+						id: type,
+						type,
+						startMs: 0,
+						endMs: 1000,
+					})),
+				}),
+			);
+			Object.assign(window.electronAPI, { metalExportEnabled: true });
+			return getNativeStaticLayoutSkipReasons(
+				session,
+				operations,
+				{ audioMode: "none" },
+				videoInfo,
+				60,
+			);
+		};
+		expect(reasons(["text"])).not.toContain("unsupported-annotation-overlay");
+		expect(reasons(["text", "drawing"])).toContain("unsupported-annotation-overlay");
+	});
+
 	it("skips Metal preparation for unsupported crops", async () => {
 		const { session, operations } = exporterInternals(
 			createExporter({ cropRegion: { x: 0.2, y: 0, width: 0.8, height: 1 } }),

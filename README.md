@@ -87,6 +87,8 @@ On macOS, **Redact** scans recordings on your device for email addresses, phone 
 
 Drag several recordings from the Clips library onto one timeline. Right-click a timeline item, or focus it and press **Shift + F10**, to see the available edits and their shortcuts. Split a clip at the playhead, rearrange the pieces and undo or redo edits as you go.
 
+Press **Ctrl+Alt+D** (**Cmd+Option+D** on macOS) during recording to draw on screen. Choose a pen, highlighter, line, box, oval or arrow and use **R G B Y O P W** to change colors. Press **Esc** to finish. The drawing appears on the timeline, where you can move, trim or delete it.
+
 For a callout, import a typeface from Google Fonts, point an arrow at the relevant control and adjust the blur strength over any distracting details.
 
 ### Captions and audio

@@ -148,7 +148,14 @@ export function AnnotationSettingsPanel({
 				<div className="mb-6">
 					{/* Type Selector */}
 					<div className="space-y-4">
-						{annotation.type === "shortcut" ? (
+						{annotation.type === "drawing" ? (
+							<p className="text-xs leading-relaxed text-muted-foreground">
+								{te(
+									"drawingNote",
+									"Recorded drawing. Move or trim it on the timeline, or delete it to remove the strokes from the video.",
+								)}
+							</p>
+						) : annotation.type === "shortcut" ? (
 							<>
 								<label className="flex flex-col gap-2 text-sm font-medium">
 									{t("annotations.shortcut", "Shortcut")}
@@ -191,7 +198,10 @@ export function AnnotationSettingsPanel({
 												inert
 												className="pointer-events-none h-8 w-16 max-w-full"
 											>
-												<ShortcutCaps content="Cmd+C" shortcutStyle={style} />
+												<ShortcutCaps
+													content="Cmd+C"
+													shortcutStyle={style}
+												/>
 											</span>
 											{label}
 										</ChoiceItem>

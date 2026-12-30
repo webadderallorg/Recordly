@@ -5,6 +5,7 @@ import { RECORD_SHORTCUTS_SETTING } from "../../../src/shared/recordingShortcuts
 import { readAppSettingsStoreWithStatus } from "../../appSettingsStore";
 import { startInteractionCapture } from "../cursor/interaction";
 import { startNativeCursorMonitor } from "../cursor/monitor";
+import { setRecordingDrawingShortcutActive } from "../recording/drawingOverlay";
 
 vi.mock("../../appSettingsStore", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../appSettingsStore")>()),
@@ -60,10 +61,16 @@ vi.mock("../recording/focus", () => ({
 vi.mock("../recording/zoomShortcut", () => ({
 	setRecordingZoomShortcutActive: vi.fn(),
 }));
+vi.mock("../recording/drawingOverlay", () => ({
+	closeDrawingOverlay: vi.fn(),
+	retryPendingDrawings: vi.fn(),
+	setRecordingDrawingShortcutActive: vi.fn(),
+}));
 vi.mock("../cursor/telemetry", () => ({
 	stopCursorCapture: mocks.stopTelemetry,
 	startCursorSampling: mocks.startTelemetry,
 	clearActiveCursorTelemetry: vi.fn(),
+	clearPendingRecordingDrawings: vi.fn(),
 	resetCursorCaptureClock: vi.fn(),
 	sampleCursorPoint: vi.fn(),
 	snapshotBrowserCursor: vi.fn(() => []),
@@ -367,6 +374,20 @@ describe("recording IPC composition", () => {
 		});
 		expect(onRecordingStateChange).toHaveBeenCalledWith(false, "Screen");
 	});
+	it.each([
+		["linux", false],
+		["darwin", true],
+		["win32", true],
+	] as const)("gates draw mode on display capture protection on %s", (os, available) => {
+		Object.defineProperty(process, "platform", { value: os });
+		registerRecordingHandlers();
+		const event = { sender: sender() };
+		setSelectedSource({ id: "screen:1:0", name: "Display" });
+		invoke("set-recording-state", event, true);
+		expect(setRecordingDrawingShortcutActive).toHaveBeenCalledWith(true, available);
+		invoke("set-recording-state", event, false);
+	});
+
 	it("skips Electron cursor telemetry polling while native Linux portal capture is active", () => {
 		const changed = vi.fn();
 		registerRecordingHandlers(changed);

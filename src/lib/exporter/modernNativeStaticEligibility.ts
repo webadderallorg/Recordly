@@ -248,7 +248,7 @@ export function getNativeStaticLayoutSkipReasons(
 	if (hasZoomRegions && session.config.experimentalNativeExport !== true) {
 		reasons.push("native-zoom-requires-windows-gpu");
 	}
-	if (!metal && (session.config.annotationRegions ?? []).length > 0) {
+	if (session.config.annotationRegions?.some((region) => !metal || region.type === "drawing")) {
 		reasons.push("unsupported-annotation-overlay");
 	}
 	if (!metal && (session.config.autoCaptions ?? []).length > 0) {
