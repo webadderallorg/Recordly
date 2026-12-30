@@ -53,5 +53,12 @@
 		"addAnnotation": "Nhấn {{binding}} để thêm chú thích",
 		"addAudio": "Bấm biểu tượng nốt nhạc để thêm âm thanh"
 	},
-	"actions": "Thao tác trên dòng thời gian"
+	"actions": "Thao tác trên dòng thời gian",
+	"mistakeCuts": {
+		"found": "Đoạn cắt gợi ý: {{count}}",
+		"ignore": "Bỏ qua",
+		"cut": "Cắt lỗi",
+		"cutDescription": "Xóa vài giây trước mỗi lỗi bạn đã đánh dấu khi ghi hình.",
+		"unavailable": "Không thể cắt: thao tác này sẽ xóa toàn bộ đoạn quay."
+	}
 }

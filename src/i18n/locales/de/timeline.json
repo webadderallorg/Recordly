@@ -53,5 +53,12 @@
 		"addAnnotation": "Drücke {{binding}}, um eine Anmerkung hinzuzufügen",
 		"addAudio": "Klicke auf das Musiksymbol, um Audio hinzuzufügen"
 	},
-	"actions": "Aktionen für die Zeitleiste"
+	"actions": "Aktionen für die Zeitleiste",
+	"mistakeCuts": {
+		"found": "Vorgeschlagene Schnitte: {{count}}",
+		"ignore": "Ignorieren",
+		"cut": "Fehler herausschneiden",
+		"cutDescription": "Entfernt die Sekunden vor jedem Fehler, den du während der Aufnahme markiert hast.",
+		"unavailable": "Schneiden nicht möglich: Es würde das gesamte Material entfernen."
+	}
 }

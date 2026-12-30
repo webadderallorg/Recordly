@@ -30,6 +30,7 @@ import {
 } from "../../state";
 import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
+import { setRecordingMistakeShortcutActive } from "../mistakeShortcut";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
 
 import type { RecordingHandlerContext } from "./handlerContext";
@@ -106,6 +107,7 @@ export function applyRecordingState(
 	}
 
 	setRecordingZoomShortcutActive(recording);
+	setRecordingMistakeShortcutActive(recording);
 	if (!recording) recordingFocus.stop();
 	const source = selectedSource || { name: "Screen" };
 	const recordingArea = recording ? getSourceArea(selectedSource) : null;

@@ -53,5 +53,12 @@
 		"addAnnotation": "Premi {{binding}} per aggiungere un’annotazione",
 		"addAudio": "Fai clic sull’icona della musica per aggiungere audio"
 	},
-	"actions": "Azioni della timeline"
+	"actions": "Azioni della timeline",
+	"mistakeCuts": {
+		"found": "Tagli suggeriti: {{count}}",
+		"ignore": "Ignora",
+		"cut": "Taglia gli errori",
+		"cutDescription": "Rimuove i secondi prima di ogni errore che hai segnato durante la registrazione.",
+		"unavailable": "Impossibile tagliare: verrebbe rimosso tutto il filmato."
+	}
 }

@@ -53,5 +53,12 @@
 		"addAnnotation": "{{binding}} キーで注釈を追加",
 		"addAudio": "音楽アイコンをクリックして音声を追加"
 	},
-	"actions": "タイムラインの操作"
+	"actions": "タイムラインの操作",
+	"mistakeCuts": {
+		"found": "カット候補: {{count}}",
+		"ignore": "無視",
+		"cut": "ミスをカット",
+		"cutDescription": "録画中にマークした各ミスの直前の数秒を削除します。",
+		"unavailable": "カットできません: すべての映像が削除されます。"
+	}
 }

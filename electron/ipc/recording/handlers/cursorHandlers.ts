@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { type IpcMainInvokeEvent, ipcMain } from "electron";
 import { isTrustedRenderer } from "../../../trustedRenderer";
+import { isRecordingMarkerSample } from "../../cursor/recordingMarker";
 import {
 	normalizeCursorTelemetrySamples,
 	pauseCursorCaptureAtBoundary,
@@ -89,22 +90,22 @@ export function registerCursorHandlers() {
 			const content = await fs.readFile(telemetryPath, "utf-8");
 			const parsed = parseJsonWithByteOrderMark<unknown>(content);
 			const samples = normalizeCursorTelemetrySamples(parsed);
-			if (
-				samples.some(
-					(sample) => sample.shortcut || sample.interactionType === "manual-zoom",
-				)
-			) {
+			if (samples.some(isRecordingMarkerSample)) {
+				const mistakeMarkers = samples
+					.filter((sample) => sample.interactionType === "mistake-marker")
+					.map(({ timeMs }) => ({ timeMs }));
 				return {
 					success: true,
-					samples: samples.filter(
-						(sample) => !sample.shortcut && sample.interactionType !== "manual-zoom",
-					),
+					samples: samples.filter((sample) => !isRecordingMarkerSample(sample)),
 					shortcutMarkers: samples.flatMap(({ timeMs, shortcut }) =>
 						shortcut ? [{ timeMs, ...shortcut }] : [],
 					),
 					recordingZoomMarkers: samples
 						.filter((sample) => sample.interactionType === "manual-zoom")
 						.map(({ timeMs, cx, cy }) => ({ timeMs, cx, cy })),
+					...(mistakeMarkers.length > 0
+						? { recordingMistakeMarkers: mistakeMarkers }
+						: {}),
 				};
 			}
 

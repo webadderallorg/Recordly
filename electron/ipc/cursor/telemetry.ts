@@ -38,6 +38,7 @@ import {
 } from "../state";
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
 import { getScreen, getTelemetryPathForVideo } from "../utils";
+import { isRecordingMarkerSample } from "./recordingMarker";
 
 let activeRecordingMarkers: CursorTelemetryPoint[] = [];
 
@@ -56,8 +57,7 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 	return samples
 		.filter(
 			(sample: Partial<CursorTelemetryPoint> | null) =>
-				sample?.interactionType === "manual-zoom" ||
-				isCommand(sample?.shortcut?.command) ||
+				isRecordingMarkerSample(sample) ||
 				typeof sample?.cursorVisible === "boolean" ||
 				pointerCount++ < MAX_CURSOR_SAMPLES,
 		)
@@ -100,7 +100,8 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 					point.interactionType === "middle-click" ||
 					point.interactionType === "move" ||
 					point.interactionType === "mouseup" ||
-					point.interactionType === "manual-zoom"
+					point.interactionType === "manual-zoom" ||
+					point.interactionType === "mistake-marker"
 						? point.interactionType
 						: undefined,
 				...(point.mouseButton === 1 || point.mouseButton === 2 || point.mouseButton === 3
@@ -457,6 +458,19 @@ export function snapshotBrowserCursor() {
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
 	return [...activeCursorSamples, ...activeRecordingMarkers];
 }
+
+/** Marks the current recording time as a mistake the editor can offer to cut. */
+export function captureRecordingMistakeMarker(nowMs = Date.now()) {
+	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
+	activeRecordingMarkers.push({
+		cx: 0.5,
+		cy: 0.5,
+		timeMs: getCursorCaptureElapsedMs(nowMs),
+		interactionType: "mistake-marker",
+	});
+	return true;
+}
+
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
 	await persistCursorSnapshot(videoPath, snapshot);
@@ -496,7 +510,7 @@ export function snapshotCursorTelemetryForPersistence() {
 	let lastPendingPointerMs = -1;
 	const pendingMarkers = new Set<CursorTelemetryPoint>();
 	for (const sample of pendingCursorSamples) {
-		if (sample.shortcut || sample.interactionType === "manual-zoom") pendingMarkers.add(sample);
+		if (isRecordingMarkerSample(sample)) pendingMarkers.add(sample);
 		else lastPendingPointerMs = sample.timeMs;
 	}
 	setPendingCursorSamples([

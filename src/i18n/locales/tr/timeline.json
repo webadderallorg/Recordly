@@ -53,5 +53,12 @@
 		"addAnnotation": "Açıklama eklemek için {{binding}} tuşuna basın",
 		"addAudio": "Ses eklemek için müzik simgesine tıklayın"
 	},
-	"actions": "Zaman çizelgesi işlemleri"
+	"actions": "Zaman çizelgesi işlemleri",
+	"mistakeCuts": {
+		"found": "Önerilen kesimler: {{count}}",
+		"ignore": "Yoksay",
+		"cut": "Hataları kes",
+		"cutDescription": "Kayıt sırasında işaretlediğiniz her hatadan önceki birkaç saniyeyi kaldırır.",
+		"unavailable": "Kesilemiyor: tüm görüntü kaldırılır."
+	}
 }

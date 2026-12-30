@@ -128,6 +128,22 @@ describe("cursorHandlers IPC security and validation", () => {
 		});
 		expect(mocks.readFile).toHaveBeenCalledWith("/tmp/recording.mp4.cursor.json", "utf-8");
 
+		mocks.readFile.mockResolvedValueOnce(
+			JSON.stringify([
+				{ timeMs: 10, cx: 0.5, cy: 0.5 },
+				{ timeMs: 20, cx: 0.5, cy: 0.5, interactionType: "mistake-marker" },
+				{ timeMs: 30, cx: 0.2, cy: 0.7, interactionType: "manual-zoom" },
+				{ timeMs: 40, cx: 0.5, cy: 0.5, shortcut: { command: "copy", primary: "Cmd" } },
+			]),
+		);
+		await expect(invoke("get-cursor-telemetry", trustedEvent)).resolves.toEqual({
+			success: true,
+			samples: [{ timeMs: 10, cx: 0.5, cy: 0.5 }],
+			recordingZoomMarkers: [{ timeMs: 30, cx: 0.2, cy: 0.7 }],
+			shortcutMarkers: [{ timeMs: 40, command: "copy", primary: "Cmd" }],
+			recordingMistakeMarkers: [{ timeMs: 20 }],
+		});
+
 		mocks.writeCursorTelemetry.mockResolvedValueOnce([]);
 		await expect(invoke("set-cursor-telemetry", trustedEvent, undefined, [])).resolves.toEqual({
 			success: true,

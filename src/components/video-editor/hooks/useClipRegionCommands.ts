@@ -10,6 +10,7 @@ import {
 } from "../clipSequence";
 import { changeClipSpan, changeClipSpeed, hasSourceFootage } from "../clipSpanChange";
 import { planClipSplit } from "../clipSplit";
+import { clampRegionsToEnd, planMistakeCuts, type SourceRange } from "../mistakeCuts";
 import type { ClipSequenceSpan } from "../timeline/core/timelineTypes";
 import type {
 	AnnotationRegion,
@@ -245,6 +246,53 @@ export function useClipRegionCommands({
 		],
 	);
 
+	const handleCutSourceRanges = useCallback(
+		(ranges: SourceRange[]) => {
+			const plan = planMistakeCuts({
+				clips: clipRegions,
+				ranges,
+				createId: () => `clip-${nextClipIdRef.current++}`,
+			});
+			if (!plan) return false;
+			// Ripple from the in-place split so effects follow the piece they were on.
+			const next = packClipSequence(plan.kept);
+			setClipRegions(next);
+			setZoomRegions((current) => rippleRegions(current, plan.split, next));
+			setAnnotationRegions((current) => rippleRegions(current, plan.split, next));
+			// Imported audio keeps its length; trim what now runs past the end here, so the
+			// cut stays a single Undo step instead of a cut plus a later timeline fix-up.
+			const sequenceEndMs = next.reduce((end, clip) => Math.max(end, clip.endMs), 0);
+			setAudioRegions((current) =>
+				clampRegionsToEnd(rippleRegionAnchors(current, plan.split, next), sequenceEndMs),
+			);
+			setSourceAudioTrackSettingsByClip((current) => {
+				const updated: typeof current = {};
+				for (const { id } of next) {
+					const sourceId = plan.inheritedIds[id];
+					if (sourceId) {
+						if (current[sourceId]) updated[id] = structuredClone(current[sourceId]);
+					} else if (current[id]) updated[id] = current[id];
+				}
+				return updated;
+			});
+			if (selectedClipId && !next.some((clip) => clip.id === selectedClipId)) {
+				handleSelectClip(null);
+			}
+			return true;
+		},
+		[
+			clipRegions,
+			nextClipIdRef,
+			selectedClipId,
+			handleSelectClip,
+			setClipRegions,
+			setZoomRegions,
+			setAnnotationRegions,
+			setAudioRegions,
+			setSourceAudioTrackSettingsByClip,
+		],
+	);
+
 	const canMergeClips = (ids: string[]) =>
 		planClipMerge(clipRegions, ids, getSourceAudioTrackSettingsForClip) !== null;
 
@@ -273,5 +321,6 @@ export function useClipRegionCommands({
 		handleClipMutedChange,
 		handleClipShowSourceAudioChange,
 		handleClipDelete,
+		handleCutSourceRanges,
 	};
 }

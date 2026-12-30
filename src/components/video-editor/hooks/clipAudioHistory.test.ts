@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import { useSourceAudioTrackSettings } from "../audio/useSourceAudioTrackSettings";
+import { useProjectLifecycle } from "../project/useProjectLifecycle";
 import { useTimelineState } from "../state/useTimelineState";
 import type { ZoomRegion } from "../types";
 import { useClipRegionCommands } from "./useClipRegionCommands";
+import { useCursorTelemetry } from "./useCursorTelemetry";
 import { useEditorHistory } from "./useEditorHistory";
 
 // Exercise the hooks together, including dependency changes, batched state, and
@@ -390,4 +392,62 @@ describe("clip and zoom splitting history", () => {
 			],
 		);
 	});
+});
+
+it("reloads mistake suggestions once when reimporting the same recording", async () => {
+	const path = "/recording.mp4";
+	const getCursorTelemetry = vi
+		.fn()
+		.mockResolvedValueOnce({
+			success: true,
+			samples: [],
+			recordingMistakeMarkers: [{ timeMs: 2000 }],
+		})
+		.mockResolvedValueOnce({
+			success: true,
+			samples: [],
+			recordingMistakeMarkers: [{ timeMs: 3500 }],
+		});
+	vi.stubGlobal("window", { electronAPI: { getCursorTelemetry } });
+	const render = () =>
+		hooks.render(() => {
+			const timeline = useTimelineState();
+			const cursor = useCursorTelemetry({
+				timeline,
+				videoPath: path,
+				videoSourcePath: path,
+				duration: 4,
+				loopCursor: false,
+				alwaysUsePointerCursor: false,
+			});
+			const lifecycle = useProjectLifecycle({
+				timeline,
+				project: { setOpenedSavedProject: vi.fn() },
+				appearance: { webcam: { timeOffsetMs: 0 } },
+				resetHistory: vi.fn(),
+				refs: {
+					nextZoomIdRef: { current: 1 },
+					nextClipIdRef: { current: 1 },
+					nextAudioIdRef: { current: 1 },
+					nextAnnotationIdRef: { current: 1 },
+					nextAnnotationZIndexRef: { current: 1 },
+					clipInitializedRef: { current: true },
+					autoFullTrackClipIdRef: { current: null },
+					autoFullTrackClipEndMsRef: { current: null },
+				},
+			} as unknown as Parameters<typeof useProjectLifecycle>[0]);
+			return { timeline, cursor, lifecycle };
+		});
+	render();
+	await Promise.resolve();
+	const loaded = render();
+	expect(loaded.timeline.cursorTelemetrySourcePath).toBe(path);
+	expect(loaded.cursor.recordingMistakeMarkers).toEqual([2000]);
+	loaded.lifecycle.resetSourceScopedEditorState();
+	expect(render().timeline.cursorTelemetrySourcePath).toBeNull();
+	await Promise.resolve();
+	const refreshed = render();
+	expect(refreshed.timeline.cursorTelemetrySourcePath).toBe(path);
+	expect(refreshed.cursor.recordingMistakeMarkers).toEqual([3500]);
+	expect(getCursorTelemetry).toHaveBeenCalledTimes(2);
 });

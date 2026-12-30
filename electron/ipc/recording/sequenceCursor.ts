@@ -1,3 +1,4 @@
+import { isRecordingMarkerSample } from "../cursor/recordingMarker";
 import type { CursorTelemetryPoint } from "../types";
 
 type Size = { width: number; height: number };
@@ -18,22 +19,20 @@ export function appendSequenceCursor(
 	// Without explicit transitions the renderer holds the first and last positions
 	// indefinitely. Give legacy recordings their own visible interval.
 	const legacy = !points.some(
-		(p) =>
-			p.timeMs < duration &&
-			!p.shortcut &&
-			p.interactionType !== "manual-zoom" &&
-			p.cursorVisible !== undefined,
+		(p) => p.timeMs < duration && !isRecordingMarkerSample(p) && p.cursorVisible !== undefined,
 	);
 	let last: CursorTelemetryPoint | undefined;
 	for (const point of points) {
-		if (point.timeMs >= duration) break;
+		if (point.timeMs > duration) break;
+		// A mistake can mark the end of a take. Pointer samples belong to the next clip.
+		if (point.timeMs === duration && point.interactionType !== "mistake-marker") continue;
 		const mapped = {
 			...point,
 			timeMs: startMs + point.timeMs,
 			cx: (point.cx * width + (format.width - width) / 2) / format.width,
 			cy: (point.cy * height + (format.height - height) / 2) / format.height,
 		};
-		if (!point.shortcut && point.interactionType !== "manual-zoom") {
+		if (!isRecordingMarkerSample(point)) {
 			if (!last && legacy) {
 				output.push({ timeMs: startMs, cx: mapped.cx, cy: mapped.cy, cursorVisible: true });
 			}

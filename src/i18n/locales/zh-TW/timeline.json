@@ -53,5 +53,12 @@
 		"addAnnotation": "按 {{binding}} 新增註解",
 		"addAudio": "點選音樂圖示以新增音訊"
 	},
-	"actions": "時間軸操作"
+	"actions": "時間軸操作",
+	"mistakeCuts": {
+		"found": "建議剪輯：{{count}}",
+		"ignore": "忽略",
+		"cut": "剪掉失誤",
+		"cutDescription": "刪除錄製時標記的每個失誤之前的幾秒鐘。",
+		"unavailable": "無法剪下：這會刪除所有畫面。"
+	}
 }

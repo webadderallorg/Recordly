@@ -68,3 +68,34 @@ it("declines empty splits and trims before committing editor state", () => {
 	expect(commands.handleClipSpanChange("slow", { start: 0, end: 1 })).toBe(false);
 	expect(setClipRegions).not.toHaveBeenCalled();
 });
+
+it("keeps surviving clip audio settings, inherits splits and forgets deleted clips", () => {
+	const setSourceAudioTrackSettingsByClip = vi.fn();
+	const commands = useClipRegionCommands({
+		clipRegions: [
+			{ id: "clip-1", startMs: 0, endMs: 3000, speed: 1 },
+			{ id: "clip-2", startMs: 3000, endMs: 4000, speed: 1 },
+		],
+		nextClipIdRef: { current: 3 },
+		setClipRegions: vi.fn(),
+		setZoomRegions: vi.fn(),
+		setAnnotationRegions: vi.fn(),
+		setAudioRegions: vi.fn(),
+		setSourceAudioTrackSettingsByClip,
+	} as unknown as Parameters<typeof useClipRegionCommands>[0]);
+	expect(
+		commands.handleCutSourceRanges([
+			{ startMs: 1000, endMs: 2000 },
+			{ startMs: 3000, endMs: 4000 },
+		]),
+	).toBe(true);
+	const settings = { mic: { volume: 0.8, normalize: false } };
+	const updated = setSourceAudioTrackSettingsByClip.mock.calls[0][0]({
+		"clip-1": settings,
+		"clip-2": { system: { volume: 0, normalize: true } },
+	});
+	expect(Object.keys(updated)).toHaveLength(2);
+	expect(updated["clip-2"]).toBeUndefined();
+	expect(updated["clip-1"]).toEqual(settings);
+	expect(Object.values(updated)).toEqual([settings, settings]);
+});
