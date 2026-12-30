@@ -1,14 +1,20 @@
 import { expect, it, vi } from "vitest";
-import { loadAppSetting } from "./appSettings";
+import { loadAppSetting, readAppSetting, saveAppSetting } from "./appSettings";
 import {
 	canNameMicrophone,
 	findMicrophoneName,
 	loadMicrophoneNames,
+	MICROPHONE_NAMES_KEY,
+	saveMicrophoneName,
 	suggestMicrophoneName,
 	updateMicrophoneName,
 } from "./microphoneNames";
 
-vi.mock("./appSettings", () => ({ loadAppSetting: vi.fn() }));
+vi.mock("./appSettings", () => ({
+	loadAppSetting: vi.fn(),
+	readAppSetting: vi.fn(),
+	saveAppSetting: vi.fn(),
+}));
 
 const phone = { deviceId: "phone-1", label: "iPhone Microphone" };
 const laptop = { deviceId: "builtin", label: "Laptop Microphone" };
@@ -75,4 +81,32 @@ it("reads old profiles and discards invalid entries without hiding valid names",
 	expect(loadMicrophoneNames()).toEqual([]);
 	vi.mocked(loadAppSetting).mockReturnValue([null, "old", { id: 3 }, ...names]);
 	expect(loadMicrophoneNames()).toEqual(names);
+});
+
+it("does not replace aliases after an unavailable or incomplete read", () => {
+	vi.mocked(saveAppSetting).mockClear();
+	vi.mocked(readAppSetting)
+		.mockReturnValueOnce(undefined)
+		.mockReturnValueOnce({ found: true, value: [...names, null] });
+	for (let i = 0; i < 2; i++)
+		expect(saveMicrophoneName(laptop, inputs, origin, "Desk")).toBeUndefined();
+	expect(saveAppSetting).not.toHaveBeenCalled();
+});
+
+it("guards the save with the exact profile and never retries a conflict blindly", () => {
+	const profile = { found: true, value: names };
+	vi.mocked(readAppSetting).mockReturnValue(profile);
+	vi.mocked(saveAppSetting).mockClear().mockReturnValueOnce(false);
+	expect(saveMicrophoneName(laptop, inputs, origin, "Desk")).toBeUndefined();
+	expect(saveAppSetting).toHaveBeenCalledExactlyOnceWith(
+		MICROPHONE_NAMES_KEY,
+		[...names, expect.objectContaining({ name: "Desk" })],
+		profile,
+	);
+});
+
+it("allows a first alias when the store confirms a missing profile", () => {
+	vi.mocked(readAppSetting).mockReturnValue({ found: false, value: null });
+	vi.mocked(saveAppSetting).mockReturnValueOnce(true);
+	expect(saveMicrophoneName(phone, inputs, origin, "Clip mic")).toEqual(names);
 });

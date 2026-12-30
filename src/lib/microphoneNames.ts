@@ -1,4 +1,4 @@
-import { loadAppSetting } from "./appSettings";
+import { loadAppSetting, readAppSetting, saveAppSetting } from "./appSettings";
 
 export const MICROPHONE_NAMES_KEY = "recordly.microphoneNames.v1";
 
@@ -16,7 +16,10 @@ export function canNameMicrophone({ deviceId, label, labelUnavailable }: Input) 
 }
 
 export function loadMicrophoneNames(): MicrophoneName[] {
-	const stored = loadAppSetting<unknown>(MICROPHONE_NAMES_KEY);
+	return parseMicrophoneNames(loadAppSetting<unknown>(MICROPHONE_NAMES_KEY));
+}
+
+function parseMicrophoneNames(stored: unknown): MicrophoneName[] {
 	if (!Array.isArray(stored)) return [];
 	return stored.filter(
 		(entry): entry is MicrophoneName =>
@@ -79,4 +82,18 @@ export function updateMicrophoneName(
 		});
 	}
 	return next;
+}
+
+export function saveMicrophoneName(input: Input, inputs: Input[], origin: string, value: string) {
+	const snapshot = readAppSetting(MICROPHONE_NAMES_KEY);
+	if (!snapshot) return;
+	const names = parseMicrophoneNames(snapshot.value);
+	// Never rewrite a newer or corrupt profile with a partial list.
+	if (
+		snapshot.found &&
+		(!Array.isArray(snapshot.value) || names.length !== snapshot.value.length)
+	)
+		return;
+	const next = updateMicrophoneName(input, inputs, names, origin, value);
+	if (saveAppSetting(MICROPHONE_NAMES_KEY, next, snapshot)) return next;
 }

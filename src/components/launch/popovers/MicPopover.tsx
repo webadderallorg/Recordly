@@ -2,14 +2,12 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { MicrophoneSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
-import { saveAppSetting } from "@/lib/appSettings";
 import {
 	canNameMicrophone,
 	findMicrophoneName,
 	loadMicrophoneNames,
-	MICROPHONE_NAMES_KEY,
+	saveMicrophoneName,
 	suggestMicrophoneName,
-	updateMicrophoneName,
 } from "@/lib/microphoneNames";
 import styles from "../LaunchWindow.module.css";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
@@ -77,17 +75,12 @@ export function MicPopover({
 				);
 				return;
 			}
-			const next = updateMicrophoneName(
-				current,
-				inputs,
-				loadMicrophoneNames(),
-				window.location.origin,
-				value,
-			);
-			if (saveAppSetting(MICROPHONE_NAMES_KEY, next)) {
+			const next = saveMicrophoneName(current, inputs, window.location.origin, value);
+			if (next) {
 				setNames(next);
 				return;
 			}
+			setNames(loadMicrophoneNames());
 		} catch (error) {
 			console.error("Could not rename microphone", error);
 		}
