@@ -10,7 +10,7 @@ import { waitForWindowsCaptureStart } from "../windows";
 import type { RecordingHandlerContext } from "./handlerContext";
 import { startWindowsCapture } from "./startWindowsCapture";
 
-vi.mock("../../../storageLocations", () => ({ getTempStorageDir: vi.fn(() => "/tmp") }));
+vi.mock("../../../storageLocations", () => ({ getTempStorageDir: vi.fn(async () => "/tmp") }));
 vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 vi.mock("electron", () => ({ app: { getPath: () => "/tmp" } }));
 vi.mock("../../monitorResolver", () => ({
@@ -56,10 +56,10 @@ it("asks the user to reselect instead of spawning capture with stale display bou
 
 it("keeps the video and both audio tracks together if the temp folder changes during display lookup", async () => {
 	const folder = path.resolve("Tạm");
-	vi.mocked(getTempStorageDir).mockReturnValue(folder);
+	vi.mocked(getTempStorageDir).mockResolvedValue(folder);
 	vi.mocked(getMonitorLayoutKey).mockReturnValue("same");
 	vi.mocked(getMonitorHandles).mockImplementationOnce(async () => {
-		vi.mocked(getTempStorageDir).mockReturnValue(path.resolve("new"));
+		vi.mocked(getTempStorageDir).mockResolvedValue(path.resolve("new"));
 		return [{ handle: 202, x: 0, y: 0, width: 1920, height: 1080 }];
 	});
 	const context = {
@@ -92,7 +92,7 @@ it("keeps the video and both audio tracks together if the temp folder changes du
 		proc.stdout.end();
 		proc.stderr.end();
 		setWindowsCaptureProcess(null);
-		vi.mocked(getTempStorageDir).mockReturnValue("/tmp");
+		vi.mocked(getTempStorageDir).mockResolvedValue("/tmp");
 		vi.unstubAllEnvs();
 	}
 });

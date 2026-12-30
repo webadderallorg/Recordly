@@ -16,8 +16,8 @@ import {
 } from "../../storageLocations";
 import { isTrustedRenderer } from "../../trustedRenderer";
 import { PROJECTS_DIRECTORY_NAME } from "../constants";
-import { getProjectsDir, persistRecordingsDirectorySetting } from "../project/manager";
-import { getRecordingsDir } from "../utils";
+import { persistRecordingsDirectorySetting } from "../project/manager";
+import { getDirectoryForDialog, getRecordingsDirPath } from "../utils";
 
 /**
  * A single settings surface for every folder Recordly writes into.
@@ -42,8 +42,9 @@ export function isStorageFolderId(value: unknown): value is StorageFolderId {
 }
 
 export async function listStorageFolders(): Promise<Record<StorageFolderId, StorageFolder>> {
-	const recordingsDir = await getRecordingsDir();
-	const projectsDir = await getProjectsDir();
+	// A disconnected volume must not prevent listing or replacing its location.
+	const recordingsDir = await getRecordingsDirPath();
+	const projectsDir = path.join(recordingsDir, PROJECTS_DIRECTORY_NAME);
 	// `describeStorageLocations` reports the same shape under `value`; map it to
 	// the `path` field so the renderer sees one folder representation.
 	const described = describeStorageLocations();
@@ -100,7 +101,11 @@ async function applyFolderSelection(id: StorageFolderId, directory: string) {
 		await applyRecordingRoot(resolved);
 		return;
 	}
-	const result = await updateStorageLocations({ [id]: resolved });
+	// Windows promptToCreate can return a directory that does not exist yet.
+	await fs.mkdir(resolved, { recursive: true, mode: 0o700 });
+	// Pin the selected target for local media reads. A later alias change must
+	// not silently grant access to a different directory.
+	const result = await updateStorageLocations({ [id]: await fs.realpath(resolved) });
 	if (result.warnings.length) throw new Error(result.warnings.join("; "));
 }
 
@@ -130,7 +135,7 @@ export function registerStorageLocationHandlers() {
 					id === "projects"
 						? nativeT("chooseProjectsFolder", { name: PROJECTS_DIRECTORY_NAME })
 						: nativeT("chooseFolder"),
-				defaultPath: folders[id].path,
+				defaultPath: await getDirectoryForDialog(folders[id].path),
 				properties: ["openDirectory", "createDirectory", "promptToCreate"],
 			};
 			const window = BrowserWindow.fromWebContents(event.sender);
@@ -142,11 +147,8 @@ export function registerStorageLocationHandlers() {
 
 			const selected = path.resolve(result.filePaths[0]);
 			await applyFolderSelection(id, selected);
-			return {
-				success: true,
-				path: selected,
-				folders: await listStorageFolders(),
-			};
+			const updated = await listStorageFolders();
+			return { success: true, path: updated[id].path, folders: updated };
 		} catch (error) {
 			return { success: false, error: String(error) };
 		}

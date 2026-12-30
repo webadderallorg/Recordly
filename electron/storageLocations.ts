@@ -284,8 +284,11 @@ export function resetStorageLocations(): Promise<StorageLocationUpdateResult> {
 // ── Convenience accessors used across the main process ────────────────────────
 
 /** Scratch space for export sessions and intermediate encoders. */
-export function getTempStorageDir(): string {
-	return getStorageLocation("temp");
+export async function getTempStorageDir(): Promise<string> {
+	const root = getStorageLocation("temp");
+	// OS cleanup may remove the configured scratch folder between jobs.
+	if (stored.temp) await fs.mkdir(root, { recursive: true, mode: 0o700 });
+	return root;
 }
 
 /** Default folder for the export save dialog. */

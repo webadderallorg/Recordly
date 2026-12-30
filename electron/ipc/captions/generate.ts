@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { CaptionModelId } from "../../../src/shared/captionModels";
+import { getTempStorageDir } from "../../storageLocations";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { getBundledWhisperExecutableCandidates } from "../paths/binaries";
 import { resolveRecordingSession } from "../project/session";
@@ -23,7 +24,6 @@ import { getParakeetModelStatus } from "./parakeetModel";
 import { shouldRetryWhisperWithoutJson } from "./parser";
 import { isMissingWindowsWhisperRuntimeDependency } from "./runtimeErrors";
 import { segmentCuesIntoPhrases } from "./segment";
-import { getTempStorageDir } from "../../storageLocations";
 import {
 	parseSilenceIntervals,
 	SILENCE_DETECT_MIN_S,
@@ -336,7 +336,7 @@ async function generateCaptionsForSource(
 	}
 
 	const tempBase = path.join(
-		getTempStorageDir(),
+		await getTempStorageDir(),
 		`recordly-captions-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 	);
 	const wavPath = `${tempBase}.wav`;

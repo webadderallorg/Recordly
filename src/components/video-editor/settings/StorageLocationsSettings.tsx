@@ -118,7 +118,7 @@ export function StorageLocationsSettings() {
 	) => {
 		if (busy) return;
 		setBusy(id);
-		setError(undefined);
+		if (folders) setError(undefined);
 		try {
 			applyResponse(await action());
 		} catch (failure) {
@@ -130,9 +130,19 @@ export function StorageLocationsSettings() {
 
 	if (error && !folders) {
 		return (
-			<p role="alert" className="text-xs text-danger">
-				{error}
-			</p>
+			<div className="flex items-center gap-2">
+				<p role="alert" className="text-xs text-danger">
+					{error}
+				</p>
+				<Button
+					size="sm"
+					variant="secondary"
+					disabled={Boolean(busy)}
+					onClick={() => void run("all", () => window.electronAPI.getStorageFolders())}
+				>
+					{t("settings.application.retry", "Try again")}
+				</Button>
+			</div>
 		);
 	}
 
@@ -234,7 +244,7 @@ export function StorageLocationsSettings() {
 					aria-describedby={projectsWarningId}
 					variant="secondary"
 					size="sm"
-					disabled={Boolean(busy)}
+					disabled={!folders || Boolean(busy)}
 					onClick={() =>
 						void run("all", () => window.electronAPI.resetAllStorageFolders())
 					}

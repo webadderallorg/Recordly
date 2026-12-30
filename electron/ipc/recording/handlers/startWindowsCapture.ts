@@ -87,7 +87,7 @@ export async function startWindowsCapture(
 		const exePath = getWindowsCaptureExePath();
 		const recordingsDir = await getRecordingsDir();
 		const timestamp = Date.now();
-		const tempDir = getTempStorageDir();
+		const tempDir = await getTempStorageDir();
 		const outputPath = path.join(recordingsDir, `recording-${timestamp}.mp4`);
 		tempVideoPath = path.join(tempDir, `recordly-native-${timestamp}.mp4`);
 

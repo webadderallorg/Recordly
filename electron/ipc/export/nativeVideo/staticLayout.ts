@@ -100,11 +100,12 @@ export async function exportNativeStaticLayoutVideo(
 		currentProcess: null,
 		cleanupComplete,
 	};
+	const tempRoot = await getTempStorageDir();
 	// Session IDs correlate IPC only. A later job may reuse one while a
 	// completed output is still waiting for the user to choose a save location.
 	if (nativeStaticLayoutExportSessions.has(sessionId))
 		throw Error("Static export session already active");
-	const chunkDirectory = path.join(getTempStorageDir(), "recordly-static-layout-" + randomUUID());
+	const chunkDirectory = path.join(tempRoot, "recordly-static-layout-" + randomUUID());
 	const concatListPath = path.join(chunkDirectory, "chunks.txt");
 	const videoOnlyPath = chunkDirectory + ".mp4";
 	const detachOwner = watchOwner?.(session);

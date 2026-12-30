@@ -327,10 +327,12 @@ describe("encoder probe failures", () => {
 		"stdin",
 	])("settles false on %s errors and handles teardown errors", async (stream) => {
 		const process = child();
-		mocks.spawn.mockReturnValueOnce(process);
-		const result = probeNativeVideoEncoder("ffmpeg", "libx264", options);
 		const emitter = stream === "process" ? process : process.stdin;
-		expect(() => emitter.emit("error", new Error("synthetic EPIPE"))).not.toThrow();
+		mocks.spawn.mockImplementationOnce(() => {
+			queueMicrotask(() => emitter.emit("error", new Error("synthetic EPIPE")));
+			return process;
+		});
+		const result = probeNativeVideoEncoder("ffmpeg", "libx264", options);
 		await expect(result).resolves.toBe(false);
 		expect(process.kill).toHaveBeenCalledWith("SIGKILL");
 		expect(vi.getTimerCount()).toBe(0);
@@ -361,9 +363,11 @@ describe("encoder probe failures", () => {
 
 	it("keeps successful close behavior and bounds a hung probe", async () => {
 		const success = child();
-		mocks.spawn.mockReturnValueOnce(success);
+		mocks.spawn.mockImplementationOnce(() => {
+			queueMicrotask(() => success.emit("close", 0));
+			return success;
+		});
 		const result = probeNativeVideoEncoder("ffmpeg", "libx264", options);
-		success.emit("close", 0);
 		await expect(result).resolves.toBe(true);
 		const hung = child();
 		mocks.spawn.mockReturnValueOnce(hung);

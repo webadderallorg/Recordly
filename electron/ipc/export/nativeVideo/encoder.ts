@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-
+import { getTempStorageDir } from "../../../storageLocations";
 import {
 	buildNativeVideoExportArgs,
 	getNativeVideoInputByteSize,
@@ -11,7 +11,6 @@ import {
 import { cachedNativeVideoEncoder, setCachedNativeVideoEncoder } from "../../state";
 import { execFileAsync } from "./constants";
 import { removeTemporaryExportFile } from "./stream";
-import { getTempStorageDir } from "../../../storageLocations";
 
 const MAX_ENCODER_PROBE_DIMENSION = 256;
 type EncoderProbeOptions = Pick<NativeVideoExportStartOptions, "width" | "height" | "encodingMode">;
@@ -31,7 +30,7 @@ export async function probeNativeVideoEncoder(
 	{ width, height, encodingMode }: EncoderProbeOptions,
 ) {
 	const outputPath = path.join(
-		getTempStorageDir(),
+		await getTempStorageDir(),
 		`recordly-export-probe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`,
 	);
 	const args = buildNativeVideoExportArgs(

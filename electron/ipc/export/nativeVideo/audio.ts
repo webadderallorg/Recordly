@@ -163,7 +163,7 @@ export async function muxNativeVideoExportAudio(
 			}
 			const extension = getEditedAudioExtension(options.editedAudioMimeType);
 			audioInputPath = path.join(
-				getTempStorageDir(),
+				await getTempStorageDir(),
 				`recordly-export-audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extension}`,
 			);
 			tempArtifacts.push(audioInputPath);
@@ -219,7 +219,7 @@ export async function muxExportedVideoAudioBuffer(
 	options: NativeVideoExportFinishOptions,
 ) {
 	const tempVideoPath = path.join(
-		getTempStorageDir(),
+		await getTempStorageDir(),
 		`recordly-export-video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`,
 	);
 	const metrics: NativeVideoAudioMuxMetrics = {};

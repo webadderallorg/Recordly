@@ -454,7 +454,7 @@ export function registerExportHandlers() {
 				const ffmpegPath = await getFfmpegBinaryPath();
 				const inputMode = options.inputMode ?? "rawvideo";
 				const sessionId = `recordly-export-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-				const outputPath = path.join(getTempStorageDir(), `${sessionId}.mp4`);
+				const outputPath = path.join(await getTempStorageDir(), `${sessionId}.mp4`);
 				observeShareExportSource(event.sender.id, outputPath);
 
 				let encoderName: string;

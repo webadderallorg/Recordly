@@ -255,3 +255,13 @@ it("keeps the last usable model directory if settings become unreadable between 
 	await fs.writeFile(settings, "{}");
 	await expect(storage.withCaptionModelDownload(install)).resolves.toBeUndefined();
 });
+
+it("recreates a removed scratch folder before the next export", async () => {
+	const storage = await freshModule();
+	const temp = path.join(mocked.userDataPath, "scratch");
+	await storage.updateStorageLocations({ temp });
+	await fs.rmdir(temp);
+	const file = path.join(await storage.getTempStorageDir(), "test.txt");
+	await fs.writeFile(file, "ok");
+	expect(await fs.readFile(path.join(temp, "test.txt"), "utf8")).toBe("ok");
+});

@@ -13,7 +13,7 @@ import { isSupportedLocalMediaPath } from "../../mediaTypes";
 import {
 	getCacheDir,
 	getConfiguredStorageLocations,
-	getTempStorageDir,
+	getStorageLocation,
 } from "../../storageLocations";
 import {
 	LEGACY_PROJECT_FILE_EXTENSIONS,
@@ -101,7 +101,7 @@ export function isAllowedLocalReadPath(candidatePath: string) {
 		RECORDINGS_DIR,
 		USER_DATA_PATH,
 		getAssetRootPath(),
-		getTempStorageDir(),
+		getStorageLocation("temp"),
 		...getConfiguredStorageLocations(),
 	];
 	const normalizedCandidatePath = normalizePath(candidatePath);
