@@ -27,7 +27,7 @@ export async function drawShortcut(
 ) {
 	const keys = shortcutKeys(annotation.content);
 	if (!keys.length || width <= 0 || height <= 0) return;
-	if (annotation.shortcutStyle === "keyboard")
+	if ((annotation.shortcutStyle ?? "keyboard") === "keyboard")
 		return drawKeyboard(ctx, keys, x, y, width, height);
 	if (annotation.shortcutStyle === "raised") {
 		const id = JSON.stringify(keys);

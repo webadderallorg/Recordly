@@ -14,6 +14,26 @@ const symbols: Record<string, string> = {
 	command: "⌘",
 	shift: "⇧",
 	option: "⌥",
+	opt: "⌥",
+	win: "Win",
+	windows: "Win",
+	super: "Win",
+	fn: "fn",
+	arrowleft: "←",
+	arrowright: "→",
+	arrowup: "↑",
+	arrowdown: "↓",
+	enter: "Enter",
+	return: "Return",
+	escape: "Esc",
+	esc: "Esc",
+	home: "Home",
+	end: "End",
+	space: "Space",
+	tab: "Tab",
+	backspace: "Backspace",
+	delete: "Delete",
+	plus: "+",
 	control: "Ctrl",
 	ctrl: "Ctrl",
 	alt: "Alt",
@@ -26,6 +46,8 @@ const symbols: Record<string, string> = {
 export function shortcutKeys(content: string) {
 	return content
 		.slice(0, 80)
+		.trim()
+		.replace(/(^|\+\s*)\+$/, "$1plus")
 		.split("+")
 		.map((k) => k.trim())
 		.filter(Boolean)

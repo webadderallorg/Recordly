@@ -162,7 +162,7 @@ export function AnnotationSettingsPanel({
 								</label>
 								<ChoiceGroup
 									aria-label={t("annotations.keycapStyle", "Keycap style")}
-									value={annotation.shortcutStyle ?? "flat"}
+									value={annotation.shortcutStyle ?? "keyboard"}
 									onValueChange={(value) =>
 										onShortcutStyleChange?.(
 											value === "raised" || value === "keyboard"
@@ -170,16 +170,16 @@ export function AnnotationSettingsPanel({
 												: "flat",
 										)
 									}
-									className="grid grid-cols-[1fr_1fr_1.3fr] gap-1.5"
+									className="grid grid-cols-[1.3fr_1fr_1fr] gap-1.5"
 								>
+									<ChoiceItem value="keyboard">
+										{t("annotations.keyboard", "Keyboard")}
+									</ChoiceItem>
 									<ChoiceItem value="flat">
 										{t("annotations.flat", "Flat")}
 									</ChoiceItem>
 									<ChoiceItem value="raised">
 										{t("annotations.raised", "Raised")}
-									</ChoiceItem>
-									<ChoiceItem value="keyboard">
-										{t("annotations.keyboard", "Keyboard")}
 									</ChoiceItem>
 								</ChoiceGroup>
 							</>

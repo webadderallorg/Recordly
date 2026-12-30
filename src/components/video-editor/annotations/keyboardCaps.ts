@@ -9,6 +9,17 @@ const modifiers = new Map([
 	["⌥", { name: "option", symbol: "⌥", width: 646 }],
 	["Ctrl", { name: "control", symbol: "⌃", width: 646 }],
 	["Alt", { name: "alt", symbol: "⌥", width: 510 }],
+	["Win", { name: "windows", symbol: "⊞", width: 668 }],
+	["fn", { name: "function", symbol: "fn", width: 646 }],
+	["Return", { name: "return", symbol: "↩", width: 660 }],
+	["Enter", { name: "enter", symbol: "↵", width: 600 }],
+	["Backspace", { name: "backspace", symbol: "⌫", width: 820 }],
+	["Delete", { name: "delete", symbol: "⌦", width: 620 }],
+	["Tab", { name: "tab", symbol: "⇥", width: 550 }],
+	["Esc", { name: "esc", symbol: "⎋", width: 480 }],
+	["Space", { name: "space", symbol: "␣", width: 1000 }],
+	["Home", { name: "home", symbol: "↖", width: 600 }],
+	["End", { name: "end", symbol: "↘", width: 550 }],
 ]);
 
 export function drawKeyboard(

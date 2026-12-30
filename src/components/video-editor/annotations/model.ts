@@ -53,9 +53,13 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		startMs,
 		endMs: Math.max(startMs + 1, end),
 		type,
-		...(type === "shortcut" &&
-		(input.shortcutStyle === "raised" || input.shortcutStyle === "keyboard")
-			? { shortcutStyle: input.shortcutStyle }
+		...(type === "shortcut"
+			? {
+					shortcutStyle:
+						input.shortcutStyle === "raised" || input.shortcutStyle === "flat"
+							? input.shortcutStyle
+							: ("keyboard" as const),
+				}
 			: {}),
 		content:
 			type === "shortcut"
@@ -106,6 +110,9 @@ export function readAnnotations(input: readonly Input[] | undefined): Annotation
 			} while (reserved.has(id));
 		}
 		used.add(id);
+		// Earlier projects omitted the style for flat keycaps.
+		if (r.type === "shortcut" && r.shortcutStyle == null)
+			return createAnnotation({ ...r, id, shortcutStyle: "flat" }, index);
 		return createAnnotation({ ...r, id }, index);
 	});
 }

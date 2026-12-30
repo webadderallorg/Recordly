@@ -56,3 +56,18 @@ it("keeps the keyboard style and recognises a manually labelled Caps Lock key", 
 	expect(loaded.shortcutStyle).toBe("keyboard");
 	expect(shortcutKeys(loaded.content)).toEqual(["⇪", "⌘", "X"]);
 });
+
+it("defaults new manual and imported blocks to Keyboard and keeps existing choices", () => {
+	const manual = { id: "manual", type: "shortcut" as const, content: "Cmd+C" };
+	expect(createAnnotation(manual).shortcutStyle).toBe("keyboard");
+	const [first] = buildShortcutBlocks([...markers], [], 3000, []);
+	expect(createAnnotation({ ...first, id: "imported" }).shortcutStyle).toBe("keyboard");
+	expect(readAnnotations([manual])[0].shortcutStyle).toBe("flat");
+	for (const shortcutStyle of ["flat", "raised", "keyboard"] as const) {
+		const saved = createAnnotation({ ...manual, shortcutStyle });
+		expect(readAnnotations([saved])[0].shortcutStyle).toBe(shortcutStyle);
+	}
+	expect(shortcutKeys("+")).toEqual(["+"]);
+	expect(shortcutKeys("Ctrl++")).toEqual(["Ctrl", "+"]);
+	expect(shortcutKeys("Win+Shift+ArrowLeft")).toEqual(["Win", "⇧", "←"]);
+});
