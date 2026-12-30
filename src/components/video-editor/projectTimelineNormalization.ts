@@ -12,11 +12,12 @@ import {
 	type ZoomRegion,
 } from "./types";
 
-function normalizeClipFreezeFrames(value: unknown): ClipFreezeFrame[] {
+function normalizeClipFreezeFrames(value: unknown) {
 	if (!Array.isArray(value)) {
-		return [];
+		return { freezeFrames: [], storedHoldMs: 0 };
 	}
 
+	let storedHoldMs = 0;
 	const seenIds = new Set<string>();
 	const seenOffsetsMs = new Set<number>();
 	const freezeFrames: ClipFreezeFrame[] = [];
@@ -26,6 +27,7 @@ function normalizeClipFreezeFrames(value: unknown): ClipFreezeFrame[] {
 		}
 
 		const { id, offsetMs, durationMs } = candidate as Record<string, unknown>;
+		if (isFiniteNumber(durationMs)) storedHoldMs += Math.max(0, durationMs);
 		if (
 			typeof id !== "string" ||
 			seenIds.has(id) ||
@@ -51,7 +53,7 @@ function normalizeClipFreezeFrames(value: unknown): ClipFreezeFrame[] {
 		});
 	}
 
-	return freezeFrames.sort((left, right) => left.offsetMs - right.offsetMs);
+	return { freezeFrames, storedHoldMs: Math.round(storedHoldMs) };
 }
 
 export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
@@ -153,25 +155,31 @@ export function normalizeProjectTimeline(editor: Partial<ProjectEditorState>) {
 						sourceMinMs = undefined;
 						sourceMaxMs = undefined;
 					}
-					const freezeFrames = normalizeClipFreezeFrames(region.freezeFrames);
-					return fitClipFreezeFrames({
-						...(freezeFrames.length ? { freezeFrames } : {}),
-						id: region.id,
-						startMs,
-						endMs,
-						sourceStartMs,
-						...(Number.isSafeInteger(region.sourceEndMs) && {
-							sourceEndMs: region.sourceEndMs,
-						}),
-						sourceMinMs,
-						sourceMaxMs,
-						speed: isFiniteNumber(region.speed) && region.speed > 0 ? region.speed : 1,
-						muted: typeof region.muted === "boolean" ? region.muted : false,
-						showSourceAudio:
-							typeof region.showSourceAudio === "boolean"
-								? region.showSourceAudio
-								: false,
-					});
+					const { freezeFrames, storedHoldMs } = normalizeClipFreezeFrames(
+						region.freezeFrames,
+					);
+					return fitClipFreezeFrames(
+						{
+							...(freezeFrames.length ? { freezeFrames } : {}),
+							id: region.id,
+							startMs,
+							endMs,
+							sourceStartMs,
+							...(Number.isSafeInteger(region.sourceEndMs) && {
+								sourceEndMs: region.sourceEndMs,
+							}),
+							sourceMinMs,
+							sourceMaxMs,
+							speed:
+								isFiniteNumber(region.speed) && region.speed > 0 ? region.speed : 1,
+							muted: typeof region.muted === "boolean" ? region.muted : false,
+							showSourceAudio:
+								typeof region.showSourceAudio === "boolean"
+									? region.showSourceAudio
+									: false,
+						},
+						storedHoldMs,
+					);
 				})
 		: [];
 

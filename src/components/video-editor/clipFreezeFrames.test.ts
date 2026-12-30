@@ -275,7 +275,7 @@ describe("fitClipFreezeFrames", () => {
 		).toEqual({
 			id: "clip-1",
 			startMs: 0,
-			endMs: 5_000,
+			endMs: 4_000,
 			speed: 1,
 			freezeFrames: [{ id: "freeze-a", offsetMs: 1_000, durationMs: 1_000 }],
 		});
@@ -290,7 +290,7 @@ describe("fitClipFreezeFrames", () => {
 				speed: 1,
 				freezeFrames: [{ id: "freeze-a", offsetMs: -200, durationMs: 1_000 }],
 			}),
-		).toEqual({ id: "clip-1", startMs: 2_000, endMs: 5_000, speed: 1 });
+		).toEqual({ id: "clip-1", startMs: 2_000, endMs: 4_000, speed: 1 });
 	});
 });
 

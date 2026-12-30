@@ -661,6 +661,54 @@ describe("legacy motion preset compatibility", () => {
 		]);
 	});
 
+	it("preserves moving footage and repacks following clips after dropping a hold", () => {
+		const editor = normalizeProjectEditor({
+			clipRegions: [
+				{
+					id: "first",
+					startMs: 0,
+					endMs: 5000,
+					speed: 1,
+					freezeFrames: [
+						{ id: "a", offsetMs: 100, durationMs: 100 },
+						{ id: "b", offsetMs: 4900, durationMs: 100 },
+					],
+				},
+				{ id: "second", startMs: 5000, endMs: 6000, speed: 1 },
+			],
+		});
+		const [first, second] = editor.clipRegions;
+		expect(getClipSourceEndMs(first)).toBe(4800);
+		expect(first.endMs).toBe(4900);
+		expect(first.freezeFrames).toHaveLength(1);
+		expect(second).toMatchObject({ startMs: 4900, endMs: 5900, sourceStartMs: 5000 });
+		expect(normalizeProjectEditor(editor).clipRegions).toEqual(editor.clipRegions);
+	});
+
+	it("preserves the exact source trim when deduplicating or clamping holds", () => {
+		for (const durationMs of [50, 100, 35_000]) {
+			const [clip] = normalizeProjectEditor({
+				clipRegions: [
+					{
+						id: "retimed",
+						startMs: 0,
+						endMs: 500 + durationMs + 100,
+						speed: 2,
+						sourceStartMs: 1000,
+						sourceEndMs: 1999,
+						freezeFrames: [
+							{ id: "kept", offsetMs: 999, durationMs },
+							{ id: "duplicate", offsetMs: 999.2, durationMs: 100 },
+						],
+					},
+				],
+			}).clipRegions;
+			expect(getClipSourceEndMs(clip)).toBe(1999);
+			expect(clip.freezeFrames).toHaveLength(1);
+			expect(clip.endMs).toBe(500 + Math.min(30_000, Math.max(100, durationMs)));
+		}
+	});
+
 	it("drops freeze frames that no longer fit inside their clip", () => {
 		const editor = normalizeProjectEditor({
 			clipRegions: [
@@ -677,7 +725,7 @@ describe("legacy motion preset compatibility", () => {
 		expect(editor.clipRegions[0]).toEqual({
 			id: "clip-1",
 			startMs: 0,
-			endMs: 3_000,
+			endMs: 1_000,
 			speed: 1,
 			muted: false,
 			showSourceAudio: false,

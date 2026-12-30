@@ -4,6 +4,7 @@ import {
 	type ClipRegion,
 	DEFAULT_FREEZE_FRAME_DURATION_MS,
 	getClipFreezeTimelineSpans,
+	getClipFreezeTotalMs,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	getSafeClipSpeed,
@@ -320,35 +321,28 @@ export function planRemoveClipFreezeFrame(params: {
 	return "blockedReason" in plan ? null : plan;
 }
 
-/**
- * Drops holds that no longer fit inside a clip after its edges were trimmed: holds whose
- * frame is before the clip start, or whose hold extends beyond the clip end.
- */
-export function fitClipFreezeFrames(clip: ClipRegion): ClipRegion {
-	if (!clip.freezeFrames || clip.freezeFrames.length === 0) {
-		return clip;
-	}
+/** Repair saved holds without turning removed or shortened holds into moving footage. */
+export function fitClipFreezeFrames(
+	clip: ClipRegion,
+	storedHoldMs = getClipFreezeTotalMs(clip),
+): ClipRegion {
+	if (!clip.freezeFrames?.length && !storedHoldMs) return clip;
 
+	const duration = clip.endMs - clip.startMs;
+	// A malformed hold list can exceed the entire clip. In that case use the
+	// sanitized durations if possible, retaining at least one moving millisecond.
+	const heldMs = storedHoldMs < duration ? storedHoldMs : getClipFreezeTotalMs(clip);
+	const movingMs = Math.max(1, duration - heldMs);
+	const moving = withFreezeFrames({ ...clip, endMs: clip.startMs + movingMs }, []);
+	const sourceDuration = getClipSourceEndMs(moving) - getClipSourceStartMs(moving);
 	const speed = getSafeClipSpeed(clip);
-	const keptFreezeFrames: ClipFreezeFrame[] = [];
-	let heldBeforeMs = 0;
-	for (const freezeFrame of getSortedClipFreezeFrames(clip)) {
-		const holdStartMs = Math.round(clip.startMs + freezeFrame.offsetMs / speed + heldBeforeMs);
-		if (
-			freezeFrame.offsetMs < 0 ||
-			holdStartMs + freezeFrame.durationMs > clip.endMs ||
-			heldBeforeMs + freezeFrame.durationMs >= clip.endMs - clip.startMs
-		) {
-			continue;
-		}
-
-		keptFreezeFrames.push(freezeFrame);
-		heldBeforeMs += freezeFrame.durationMs;
-	}
-
-	return keptFreezeFrames.length === clip.freezeFrames.length
-		? clip
-		: withFreezeFrames(clip, keptFreezeFrames);
+	// Trimming immediately after a hold leaves it exactly at the moving out-point.
+	const kept = getSortedClipFreezeFrames(clip).filter(
+		({ offsetMs }) =>
+			offsetMs >= 0 && offsetMs <= sourceDuration && Math.round(offsetMs / speed) <= movingMs,
+	);
+	const repaired = withFreezeFrames(moving, kept);
+	return { ...repaired, endMs: moving.endMs + getClipFreezeTotalMs(repaired) };
 }
 
 /**
