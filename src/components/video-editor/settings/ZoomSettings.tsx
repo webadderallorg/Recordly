@@ -228,10 +228,11 @@ function TypingActivityPreference() {
 	useEffect(() => {
 		let live = true;
 		const api = window.electronAPI;
-		if (!api?.getRecordingPreferences || !api?.getPlatform) return;
-		void Promise.all([api.getPlatform(), api.getRecordingPreferences()])
-			.then(([platform, prefs]) => {
-				if (live && prefs.success && (platform === "win32" || platform === "linux"))
+		if (!api?.getRecordingPreferences) return;
+		void api
+			.getRecordingPreferences()
+			.then((prefs) => {
+				if (live && prefs.success && prefs.typingActivitySupported)
 					setEnabled(prefs.typingActivityEnabled === true);
 			})
 			.catch(() => {

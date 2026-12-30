@@ -23,6 +23,8 @@ import {
 } from "../state";
 import { parseJsonWithByteOrderMark } from "../utils";
 
+import { hasX11Display } from "./sourceMapping";
+
 const BROWSER_MICROPHONE_PROFILE_ENV = "RECORDLY_BROWSER_MIC_PROFILE";
 const DEFAULT_BROWSER_MICROPHONE_PROFILE = "no-agc";
 const BROWSER_MICROPHONE_PROFILES = new Set([
@@ -181,6 +183,9 @@ export function registerSettingsHandlers() {
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
 				// Shown by default; only an explicit "hide" is remembered as hidden.
 				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
+				typingActivitySupported:
+					process.platform === "win32" ||
+					(process.platform === "linux" && hasX11Display(process.env)),
 				typingActivityEnabled: parsed.typingActivityEnabled === true,
 			};
 		} catch {

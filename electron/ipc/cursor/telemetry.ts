@@ -44,7 +44,7 @@ import type {
 	TypingTelemetryPoint,
 } from "../types";
 import { getScreen, getTelemetryPathForVideo, getTypingTelemetryPathForVideo } from "../utils";
-import { activityBucket, MAX_TYPING_SECONDS } from "./typing";
+import { activityBucket, MAX_TYPING_SECONDS, trackTypingWrite } from "./typing";
 
 let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
 
@@ -513,15 +513,27 @@ export function snapshotBrowserCursor() {
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
 	const typing = pendingTypingSamples;
-	await persistCursorSnapshot(videoPath, snapshot);
-	if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
-	await persistTypingSnapshot(videoPath, typing);
-	if (typing === pendingTypingSamples) setPendingTypingSamples([]);
+	return trackTypingWrite(videoPath, save());
+	async function save() {
+		await writeCursorSnapshot(videoPath, snapshot);
+		if (snapshot === pendingCursorSamples) setPendingCursorSamples([]);
+		await persistTypingSnapshot(videoPath, typing);
+		if (typing === pendingTypingSamples) setPendingTypingSamples([]);
+	}
 }
 export async function persistCursorSnapshot(
 	videoPath: string,
 	samples: readonly CursorTelemetryPoint[],
 ) {
+	const typing = browserTypingSnapshots.get(samples);
+	const write = writeCursorSnapshot(videoPath, samples);
+	if (!typing) return write;
+	return trackTypingWrite(
+		videoPath,
+		write.then(() => persistTypingSnapshot(videoPath, typing)),
+	);
+}
+async function writeCursorSnapshot(videoPath: string, samples: readonly CursorTelemetryPoint[]) {
 	const telemetryPath = getTelemetryPathForVideo(videoPath);
 	if (samples.length > 0) {
 		await fs.writeFile(
@@ -537,8 +549,6 @@ export async function persistCursorSnapshot(
 			"utf-8",
 		);
 	}
-	const typing = browserTypingSnapshots.get(samples);
-	if (typing) await persistTypingSnapshot(videoPath, typing);
 }
 
 export function snapshotCursorTelemetryForPersistence() {

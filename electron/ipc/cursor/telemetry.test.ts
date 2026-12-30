@@ -79,7 +79,7 @@ import {
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
-import { normalizeTypingTelemetrySamples } from "./typing";
+import { normalizeTypingTelemetrySamples, pendingTypingWrite } from "./typing";
 import { createTypingActivityListener } from "./typingCapture";
 
 describe("Windows window cursor coordinates", () => {
@@ -558,6 +558,42 @@ it("rejects legacy per-key files and malformed activity buckets", () => {
 		expect(normalizeTypingTelemetrySamples({ version: 2, samples: [invalid] })).toEqual([]);
 	}
 	expect(normalizeTypingTelemetrySamples({ version: 2, samples: [sample] })).toEqual([sample]);
+});
+it.each([
+	"browser",
+	"native",
+])("tracks the whole %s save before the typing file exists", async (mode) => {
+	const video = "/tmp/late.mp4";
+	let finish!: () => void;
+	writeFile.mockReset().mockReturnValueOnce(
+		new Promise<void>((resolve) => {
+			finish = resolve;
+		}),
+	);
+	const point = { cx: 0.1, cy: 0.3, timeMs: 1000 };
+	setActiveTypingSamples([point]);
+	setActiveCursorSamples([point]);
+	setPendingTypingSamples([point]);
+	setPendingCursorSamples([point]);
+	try {
+		const save =
+			mode === "browser"
+				? persistCursorSnapshot(video, snapshotBrowserCursor())
+				: persistPendingCursorTelemetry(video);
+		const pending = pendingTypingWrite(video);
+		expect(pending).toBeDefined();
+		finish();
+		await pending;
+		expect(writeFile.mock.calls[1][0]).toBe(video + ".typing.json");
+		await save;
+		expect(pendingTypingWrite(video)).toBeUndefined();
+	} finally {
+		finish();
+		setActiveTypingSamples([]);
+		setPendingTypingSamples([]);
+		setPendingCursorSamples([]);
+		clearActiveCursorTelemetry();
+	}
 });
 it("saves only one coarse burst per second even when the sealed browser stream has no cursor samples", async () => {
 	writeFile.mockReset();

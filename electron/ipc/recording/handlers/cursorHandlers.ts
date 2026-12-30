@@ -8,7 +8,7 @@ import {
 	sampleCursorPoint,
 	writeCursorTelemetry,
 } from "../../cursor/telemetry";
-import { readTypingActivity } from "../../cursor/typing";
+import { pendingTypingWrite, readTypingActivity } from "../../cursor/typing";
 import { isAllowedLocalReadPath } from "../../project/manager";
 import { currentVideoPath } from "../../state";
 import { type CursorTelemetryPoint } from "../../types";
@@ -95,6 +95,7 @@ export function registerCursorHandlers() {
 			const recording = await fs.realpath(targetVideoPath);
 			if (!isAllowedLocalReadPath(recording))
 				return { success: false, error: "Recording is not approved", samples: [] };
+			await (pendingTypingWrite(targetVideoPath) ?? pendingTypingWrite(recording));
 			const telemetryPath = getTypingTelemetryPathForVideo(recording);
 			if ((await fs.realpath(telemetryPath)) !== telemetryPath)
 				return { success: false, error: "Activity file is not approved", samples: [] };

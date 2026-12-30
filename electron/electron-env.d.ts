@@ -1479,6 +1479,7 @@ interface Window {
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible: boolean;
+			typingActivitySupported?: boolean;
 			typingActivityEnabled?: boolean;
 		}>;
 		getRecordingAudioLabConfig: () => Promise<{

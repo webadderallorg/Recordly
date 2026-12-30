@@ -57,6 +57,7 @@ import {
 	readAppSettingsStoreWithStatus,
 	writeAppSetting,
 } from "../../appSettingsStore";
+import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import { registerSettingsHandlers } from "./settings";
 
 describe("custom window controls", () => {
@@ -89,6 +90,25 @@ describe("custom window controls", () => {
 	});
 });
 
+it("offers typing activity on X11 but not Wayland with XWayland", async ({ onTestFinished }) => {
+	const platform = process.platform;
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", { value: platform });
+		vi.unstubAllEnvs();
+	});
+	Object.defineProperty(process, "platform", { value: "linux" });
+	vi.stubEnv("DISPLAY", ":0");
+	vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+	vi.mocked(recordingPreferencesStore.read).mockResolvedValue({ typingActivityEnabled: true });
+	registerSettingsHandlers();
+	const read = mocks.handlers.get("get-recording-preferences")!;
+	await expect(read()).resolves.toMatchObject({ typingActivitySupported: false });
+	vi.stubEnv("XDG_SESSION_TYPE", "x11");
+	await expect(read()).resolves.toMatchObject({
+		typingActivitySupported: true,
+		typingActivityEnabled: true,
+	});
+});
 describe("app setting read status", () => {
 	beforeEach(() => {
 		mocks.syncHandlers.clear();

@@ -41,6 +41,22 @@ export function normalizeTypingTelemetrySamples(raw: unknown): TypingTelemetryPo
 	return result;
 }
 
+// Recording finalization can expose the video before its cursor and typing files
+// finish writing. Wait only for this video's save, never poll an absent sidecar.
+const pendingWrites = new Map<string, Promise<void>>();
+export async function trackTypingWrite(videoPath: string, write: Promise<void>) {
+	pendingWrites.set(videoPath, write);
+	try {
+		await write;
+	} finally {
+		if (pendingWrites.get(videoPath) === write) pendingWrites.delete(videoPath);
+	}
+}
+
+export function pendingTypingWrite(videoPath: string) {
+	return pendingWrites.get(videoPath);
+}
+
 export async function readTypingActivity(path: string) {
 	const info = await fs.lstat(path);
 	if (!info.isFile() || info.size > 4 * 1024 * 1024) return [];

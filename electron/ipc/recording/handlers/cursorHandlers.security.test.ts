@@ -54,6 +54,7 @@ vi.mock("./systemCursorAssets", () => ({
 	getSystemCursorAssets: mocks.getSystemCursorAssets,
 }));
 
+import { trackTypingWrite } from "../../cursor/typing";
 import { setCurrentVideoPath } from "../../state";
 import { registerCursorHandlers } from "./cursorHandlers";
 
@@ -84,6 +85,37 @@ describe("cursorHandlers IPC security and validation", () => {
 		);
 		await expect(request()).resolves.toMatchObject({ success: false, samples: [] });
 		expect(mocks.readFile).toHaveBeenCalledTimes(1);
+	});
+	it("waits for the recording's own activity write before resolving a missing sidecar", async () => {
+		const video = "/custom/late.mp4";
+		const samples = [{ timeMs: 1000, cx: 0.2, cy: 0.4 }];
+		let ready = false;
+		let finish!: () => void;
+		const saving = trackTypingWrite(
+			video,
+			new Promise<void>((resolve) => {
+				finish = () => {
+					ready = true;
+					resolve();
+				};
+			}),
+		);
+		mocks.allowed.mockReturnValue(true);
+		mocks.realpath.mockImplementation(async (file: string) => {
+			if (file.endsWith(".typing.json") && !ready)
+				throw Object.assign(new Error("Missing"), { code: "ENOENT" });
+			return file;
+		});
+		mocks.lstat.mockResolvedValue({ isFile: () => true, size: 120 });
+		mocks.readFile.mockResolvedValueOnce(JSON.stringify({ version: 2, samples }));
+		const read = invoke("get-typing-telemetry", {}, video);
+		await expect(invoke("get-typing-telemetry", {}, "/custom/other.mp4")).resolves.toEqual({
+			success: true,
+			samples: [],
+		});
+		finish();
+		await saving;
+		await expect(read).resolves.toEqual({ success: true, samples });
 	});
 	it("rejects untrusted callers across all cursor IPC handlers", async () => {
 		mocks.trusted.mockReturnValue(false);

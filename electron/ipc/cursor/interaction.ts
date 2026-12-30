@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
-import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
+import { hasX11Display, isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import { recordingPreferencesStore } from "../settings/recordingPreferencesStore";
 import {
 	hasLoggedInteractionHookFailure,
@@ -195,7 +195,7 @@ export function shouldStartGlobalInteractionHook(
 	env: NodeJS.ProcessEnv = process.env,
 ) {
 	if (platform === "linux") {
-		return !isLikelyLinuxWaylandSession(env) && Boolean(env.DISPLAY?.trim());
+		return hasX11Display(env);
 	}
 
 	// On macOS, uiohook can block forever while its native event tap starts
