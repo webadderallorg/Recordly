@@ -3,6 +3,7 @@ import { BellIcon } from "@solar-icons/react/linear/bell";
 import { BellOffIcon } from "@solar-icons/react/linear/bell-off";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
+	ArrowClockwise,
 	House,
 	MicrophoneIcon,
 	MicrophoneSlashIcon,
@@ -95,13 +96,21 @@ function LaunchWindowContent() {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
 	const { openId } = useLaunchPopoverCoordinator();
-	const { focusModeEnabled, focusModeSupported, focusModeLoading, toggleFocusMode } =
+	const settingsT = useScopedT("settings");
+	const { readFailed, focusModeEnabled, focusModeSupported, focusModeLoading, toggleFocusMode } =
 		useFocusMode();
-	const focusModeLabel = !focusModeSupported
-		? t("recording.focusModeUnavailable")
-		: focusModeEnabled
-			? t("recording.disableFocusMode")
-			: t("recording.enableFocusMode");
+	let focusModeLabel = focusModeEnabled
+		? t("recording.disableFocusMode")
+		: t("recording.enableFocusMode");
+	let focusModeIcon = focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />;
+	if (!focusModeSupported) focusModeLabel = t("recording.focusModeUnavailable");
+	else if (readFailed) {
+		focusModeLabel = settingsT("application.retry");
+		focusModeIcon = <ArrowClockwise size={18} />;
+	} else if (focusModeEnabled === undefined) {
+		focusModeLabel = settingsT("application.loading");
+		focusModeIcon = <Spinner size="sm" />;
+	}
 	const [discarding, setDiscarding] = useState(false);
 
 	const {
@@ -372,6 +381,7 @@ function LaunchWindowContent() {
 			title={focusModeLabel}
 			aria-label={focusModeLabel}
 			aria-pressed={focusModeEnabled}
+			aria-busy={focusModeLoading}
 			disabled={
 				!focusModeSupported ||
 				focusModeLoading ||
@@ -382,7 +392,7 @@ function LaunchWindowContent() {
 			className={`${styles.hudAction} ${focusModeEnabled && focusModeSupported ? "text-accent" : ""}`}
 			onClick={() => void toggleFocusMode()}
 		>
-			{focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />}
+			{focusModeIcon}
 		</Button>
 	);
 	const recordingControls = (

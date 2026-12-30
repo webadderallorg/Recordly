@@ -15,7 +15,10 @@ export function applyFocusMode(enabled: boolean) {
 	for (const listener of listeners) listener();
 }
 
-export function watchFocusMode(onChange?: (enabled: boolean, supported: boolean) => void) {
+export function watchFocusMode(
+	onChange?: (enabled: boolean, supported: boolean) => void,
+	onReadFailure?: (retry: () => void) => void,
+) {
 	let active = true;
 	let changed = false;
 	const delays = [500, 2000, 5000];
@@ -49,8 +52,15 @@ export function watchFocusMode(onChange?: (enabled: boolean, supported: boolean)
 		}
 		if (status) console.error("[focus-mode] Failed to load status:", status.error);
 		if (retries < delays.length) retry = setTimeout(readStatus, delays[retries++]);
+		else
+			onReadFailure?.(() => {
+				if (!active || changed) return;
+				retries = 0;
+				void readStatus();
+			});
 	}
 	if (typeof window.electronAPI?.getFocusModeStatus === "function") void readStatus();
+	else onChange?.(false, false);
 	return () => {
 		active = false;
 		clearTimeout(retry);

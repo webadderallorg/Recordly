@@ -96,15 +96,18 @@ describe("useFocusMode hook", () => {
 	afterEach(() => {
 		Reflect.deleteProperty(globalThis, "electronAPI");
 		Reflect.deleteProperty(globalThis, "window");
+		vi.useRealTimers();
+		vi.restoreAllMocks();
 		vi.clearAllMocks();
 	});
 
-	async function runHook() {
+	async function runHook(mount = true) {
 		stateIndex = 0;
 		effectCallbacks = [];
 		const { useFocusMode } = await import("./useFocusMode");
 		const hookResult = useFocusMode();
 
+		if (!mount) return hookResult;
 		// Run mounted effects
 		for (const cb of effectCallbacks) {
 			const cleanup = cb();
@@ -130,9 +133,31 @@ describe("useFocusMode hook", () => {
 		await Promise.resolve();
 
 		expect(setFocusModeEnabledRefMock).toHaveBeenCalledWith(true);
-		expect(result.focusModeEnabled).toBe(false); // initial return before async resolves
+		expect(result.focusModeEnabled).toBeUndefined();
+		expect(result.focusModeLoading).toBe(true);
+		await result.toggleFocusMode();
+		expect(mockSetFocusMode).not.toHaveBeenCalled();
+		const loaded = await runHook(false);
+		expect(loaded.focusModeEnabled).toBe(true);
+		await loaded.toggleFocusMode();
+		expect(mockSetFocusMode).toHaveBeenCalledWith(false);
 	});
 
+	it("retries reading after exhausted attempts without overwriting the stored preference", async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		mockGetFocusModeStatus.mockResolvedValue({ success: false });
+		await runHook();
+		await vi.advanceTimersByTimeAsync(8000);
+		const failed = await runHook(false);
+		expect(failed.readFailed).toBe(true);
+		expect(failed.focusModeLoading).toBe(false);
+		mockGetFocusModeStatus.mockResolvedValue({ success: true, supported: true, enabled: true });
+		await failed.toggleFocusMode();
+		expect(mockSetFocusMode).not.toHaveBeenCalled();
+		expect(mockGetFocusModeStatus).toHaveBeenCalledTimes(5);
+		expect((await runHook(false)).focusModeEnabled).toBe(true);
+	});
 	it("subscribes to onFocusModeChanged and cleans up on unmount", async () => {
 		await runHook();
 		expect(mockOnFocusModeChanged).toHaveBeenCalled();
@@ -165,7 +190,8 @@ describe("useFocusMode hook", () => {
 	});
 
 	it("toggles focus mode and calls setFocusMode", async () => {
-		const result = await runHook();
+		await runHook();
+		const result = await runHook(false);
 		await result.toggleFocusMode();
 
 		expect(mockSetFocusMode).toHaveBeenCalledWith(true);
@@ -179,7 +205,8 @@ describe("useFocusMode hook", () => {
 			error: "EACCES: /private/settings.json",
 		});
 
-		const result = await runHook();
+		await runHook();
+		const result = await runHook(false);
 		await result.toggleFocusMode();
 
 		expect(toast.error).toHaveBeenCalledWith("translated:recording.focusModeError");

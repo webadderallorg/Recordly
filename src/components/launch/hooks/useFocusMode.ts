@@ -13,23 +13,31 @@ import { applyFocusMode, watchFocusMode } from "../../../lib/focusModeSync";
  */
 export function useFocusMode() {
 	const t = useScopedT("launch");
-	const [focusModeEnabled, setFocusModeEnabled] = useState(false);
+	const [focusModeEnabled, setFocusModeEnabled] = useState<boolean>();
+	const [retryRead, setRetryRead] = useState<() => void>();
 	const [focusModeSupported, setFocusModeSupported] = useState(true);
-	const [focusModeLoading, setFocusModeLoading] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const focusModeLoading = saving || (focusModeEnabled === undefined && !retryRead);
 
 	const applyState = useCallback((enabled: boolean, supported: boolean) => {
+		setRetryRead(undefined);
 		setFocusModeEnabled(enabled);
 		setFocusModeSupported(supported);
 	}, []);
 
-	useEffect(() => watchFocusMode(applyState), [applyState]);
+	useEffect(() => watchFocusMode(applyState, (retry) => setRetryRead(() => retry)), [applyState]);
 
 	// ── Toggle ────────────────────────────────────────────────────────────────
 	const toggleFocusMode = useCallback(async () => {
-		if (focusModeLoading) return;
+		if (focusModeLoading || !focusModeSupported) return;
+		if (focusModeEnabled === undefined) {
+			setRetryRead(undefined);
+			retryRead?.();
+			return;
+		}
 
 		const next = !focusModeEnabled;
-		setFocusModeLoading(true);
+		setSaving(true);
 
 		try {
 			const result = await window.electronAPI?.setFocusMode?.(next);
@@ -47,12 +55,13 @@ export function useFocusMode() {
 			console.error("[useFocusMode] Failed to toggle focus mode:", error);
 			toast.error(t("recording.focusModeError"));
 		} finally {
-			setFocusModeLoading(false);
+			setSaving(false);
 		}
-	}, [focusModeEnabled, focusModeLoading, applyState, t]);
+	}, [focusModeEnabled, focusModeLoading, focusModeSupported, retryRead, applyState, t]);
 
 	return {
 		focusModeEnabled,
+		readFailed: Boolean(retryRead),
 		focusModeSupported,
 		focusModeLoading,
 		toggleFocusMode,
