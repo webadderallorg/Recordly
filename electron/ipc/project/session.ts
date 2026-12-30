@@ -27,9 +27,13 @@ const manifestWrites = new Map<string, Promise<void>>();
 export async function persistRecordingSessionManifest(session: RecordingSessionData) {
 	const video = normalizeVideoSourcePath(session.videoPath);
 	if (!video) return;
+	return queueManifestWrite(video, () => writeRecordingSessionManifest(session));
+}
+
+async function queueManifestWrite(video: string, write: () => Promise<void>) {
 	const key = getRecordingSessionManifestPath(video);
 	const prior = manifestWrites.get(key) ?? Promise.resolve();
-	const next = prior.catch(() => undefined).then(() => writeRecordingSessionManifest(session));
+	const next = prior.catch(() => undefined).then(write);
 	manifestWrites.set(key, next);
 	try {
 		await next;
@@ -37,6 +41,22 @@ export async function persistRecordingSessionManifest(session: RecordingSessionD
 		if (manifestWrites.get(key) === next) manifestWrites.delete(key);
 	}
 }
+// Serialize the read and the write so a late camera cannot undo a user edit.
+export async function attachIOSWebcam(
+	videoPath: string,
+	saved: { webcamPath: string; timeOffsetMs: number },
+) {
+	let attached = false;
+	await queueManifestWrite(videoPath, async () => {
+		const session = await resolveRecordingSessionManifest(videoPath);
+		if (session?.captureMetadata?.sourceKind !== "ios-device" || session.webcamRemoved) return;
+		if (session.webcamPath && session.webcamPath !== saved.webcamPath) return;
+		await writeRecordingSessionManifest({ ...session, ...saved });
+		attached = true;
+	});
+	return attached;
+}
+
 async function writeRecordingSessionManifest(session: RecordingSessionData): Promise<void> {
 	const normalizedVideoPath = normalizeVideoSourcePath(session.videoPath);
 	if (!normalizedVideoPath) {
@@ -58,17 +78,25 @@ async function writeRecordingSessionManifest(session: RecordingSessionData): Pro
 		return;
 	}
 
+	const webcamFileName =
+		normalizedWebcamPath &&
+		path.resolve(path.dirname(normalizedWebcamPath)) ===
+			path.resolve(path.dirname(normalizedVideoPath))
+			? path.basename(normalizedWebcamPath)
+			: null;
+	// A native commit omits the path until its camera finishes. An explicit clear
+	// or replacement outside the take folder must suppress the original camera.
+	const webcamRemoved =
+		captureMetadata &&
+		!webcamFileName &&
+		(session.webcamRemoved || session.webcamPath !== undefined);
 	const manifest: RecordingSessionManifest = {
 		version: captureMetadata || session.hideOverlayCursorByDefault ? 3 : 2,
 		...(captureMetadata ? { captureMetadata } : {}),
 		hideOverlayCursorByDefault: session.hideOverlayCursorByDefault,
 		videoFileName: path.basename(normalizedVideoPath),
-		webcamFileName:
-			normalizedWebcamPath &&
-			path.resolve(path.dirname(normalizedWebcamPath)) ===
-				path.resolve(path.dirname(normalizedVideoPath))
-				? path.basename(normalizedWebcamPath)
-				: null,
+		webcamFileName,
+		...(webcamRemoved ? { webcamRemoved: true } : {}),
 		timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
 		...(captureSourceKind ? { captureSourceKind } : {}),
 	};
@@ -150,12 +178,15 @@ export async function resolveRecordingSessionManifest(
 		const kind = captureSourceKind ? { captureSourceKind } : {};
 		if (!webcamFileName) {
 			const restored =
-				parsed.version === 3 && provenance.captureMetadata?.sourceKind === "ios-device"
+				parsed.version === 3 &&
+				!parsed.webcamRemoved &&
+				provenance.captureMetadata?.sourceKind === "ios-device"
 					? await restoreIOSWebcam(normalizedVideoPath)
 					: undefined;
 			return {
 				videoPath: normalizedVideoPath,
 				...provenance,
+				...(parsed.webcamRemoved === true ? { webcamRemoved: true } : {}),
 				webcamPath: restored?.webcamPath ?? null,
 				timeOffsetMs:
 					restored?.timeOffsetMs ?? normalizeRecordingTimeOffsetMs(parsed.timeOffsetMs),

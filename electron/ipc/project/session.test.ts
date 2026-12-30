@@ -10,6 +10,7 @@ vi.mock("../utils", () => ({
 }));
 
 import {
+	attachIOSWebcam,
 	getRecordingSessionManifestPath,
 	persistRecordingSessionManifest,
 	resolveRecordingSession,
@@ -280,4 +281,25 @@ it("restores a validated remux after quit interrupted the webcam sidecar update"
 	} finally {
 		vi.doUnmock("../recording/diagnostics");
 	}
+});
+
+it("does not restore a removed phone webcam on reopen or a delayed save", async () => {
+	const take = await lateWebcam();
+	const saved = { webcamPath: take.webcamPath, timeOffsetMs: 252 };
+	expect(await attachIOSWebcam(take.videoPath, saved)).toBe(true);
+	const removal = persistRecordingSessionManifest({
+		videoPath: take.videoPath,
+		captureMetadata: metadata,
+		webcamPath: null,
+	});
+	const late = attachIOSWebcam(take.videoPath, saved);
+	await removal;
+	expect(await late).toBe(false);
+	expect(await resolveRecordingSession(take.videoPath)).toMatchObject({
+		webcamPath: null,
+		webcamRemoved: true,
+		timeOffsetMs: 0,
+	});
+	await persistRecordingSessionManifest({ ...take, captureMetadata: metadata });
+	expect((await resolveRecordingSession(take.videoPath))?.webcamPath).toBe(take.webcamPath);
 });

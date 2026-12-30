@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { linkOrCopyExclusive } from "../../linkOrCopyExclusive";
+import { finishWebmRecording } from "../webmDuration";
 import { resolveIOSArtifact, type IOSSessionStorage } from "./storage";
 
 interface PendingWebcam {
@@ -127,6 +129,47 @@ export async function waitForIOSWebcams(
 	}
 }
 
+// A library scan and editor reopen may request the same unfinished recording.
+const remuxes = new Map<string, Promise<string>>();
+function recoverWebcam(source: string) {
+	const existing = remuxes.get(source);
+	if (existing) return existing;
+	const task = finishWebcamCopy(source).finally(() => remuxes.delete(source));
+	remuxes.set(source, task);
+	return task;
+}
+
+async function finishWebcamCopy(source: string) {
+	const { getFfmpegBinaryPath } = await import("../../ffmpeg/binary");
+	const { validateRecordedVideo } = await import("../diagnostics");
+	const directory = path.dirname(source);
+	// Ordinary finalization can rename or delete its input. Only give it a
+	// private copy and publish the validated result without replacing any file.
+	const scratch = await fs.mkdtemp(path.join(directory, ".webcam-recovery-"));
+	try {
+		const copy = path.join(scratch, path.basename(source));
+		await fs.copyFile(source, copy, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL);
+		const finished = await finishWebmRecording(await getFfmpegBinaryPath(), copy);
+		await validateRecordedVideo(finished);
+		const output = path.join(
+			directory,
+			path.basename(finished).replace("-webcam.", "-recovered-webcam."),
+		);
+		try {
+			await linkOrCopyExclusive(finished, output);
+		} catch (error) {
+			// Another process may have published the same recovery while we worked.
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			if (!(await fs.lstat(output)).isFile() || (await fs.realpath(output)) !== output)
+				throw error;
+			await validateRecordedVideo(output);
+		}
+		return output;
+	} finally {
+		await fs.rm(scratch, { recursive: true, force: true });
+	}
+}
+
 export async function readIOSWebcam(storage: IOSSessionStorage) {
 	try {
 		const file = await resolveIOSArtifact(storage, "webcam.json");
@@ -148,7 +191,12 @@ export async function readIOSWebcam(storage: IOSSessionStorage) {
 		// Only the exact session's own outputs are eligible. On restart prefer the
 		// published MP4 if remux finished before its journal update.
 		const candidates = unfinished
-			? [`ios-${sessionId}-webcam.mp4`, `ios-${sessionId}-webcam.webm`]
+			? [
+					`ios-${sessionId}-webcam.mp4`,
+					`ios-${sessionId}-recovered-webcam.mp4`,
+					`ios-${sessionId}-recovered-webcam.webm`,
+					`ios-${sessionId}-webcam.webm`,
+				]
 			: [fileName];
 		for (const name of candidates) {
 			const webcamPath = path.join(storage.directory, name);
@@ -156,6 +204,11 @@ export async function readIOSWebcam(storage: IOSSessionStorage) {
 				const stat = await fs.lstat(webcamPath);
 				if (!stat.isFile() || !stat.size || (await fs.realpath(webcamPath)) !== webcamPath)
 					continue;
+				if (unfinished && name === `ios-${sessionId}-webcam.webm`)
+					return {
+						webcamPath: await recoverWebcam(webcamPath),
+						timeOffsetMs: timeOffsetMs as number,
+					};
 				if (unfinished) {
 					const { validateRecordedVideo } = await import("../diagnostics");
 					await validateRecordedVideo(webcamPath);

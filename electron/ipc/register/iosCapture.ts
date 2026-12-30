@@ -108,6 +108,7 @@ async function publishWebcam(videoPath: string, saved: SavedIOSWebcam) {
 		currentVideoPath !== videoPath ||
 		session?.videoPath !== videoPath ||
 		session.captureMetadata?.sourceKind !== "ios-device" ||
+		session.webcamRemoved ||
 		session.webcamPath
 	)
 		return;

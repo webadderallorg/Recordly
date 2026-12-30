@@ -1,7 +1,4 @@
-import {
-	persistRecordingSessionManifest,
-	resolveRecordingSessionManifest,
-} from "../../project/session";
+import { attachIOSWebcam } from "../../project/session";
 import { readIOSJournal, resolveIOSArtifact, type IOSSessionStorage } from "./storage";
 
 export type SavedIOSWebcam = { webcamPath: string; timeOffsetMs: number };
@@ -11,9 +8,5 @@ export async function linkCommittedIOSWebcam(storage: IOSSessionStorage, saved: 
 	const journal = await readIOSJournal(storage);
 	if (journal.state !== "committed" || !journal.committedFile) return;
 	const videoPath = await resolveIOSArtifact(storage, journal.committedFile);
-	const session = await resolveRecordingSessionManifest(videoPath);
-	if (session?.captureMetadata?.sourceKind !== "ios-device") return;
-	if (session.webcamPath && session.webcamPath !== saved.webcamPath) return;
-	await persistRecordingSessionManifest({ ...session, ...saved });
-	return videoPath;
+	if (await attachIOSWebcam(videoPath, saved)) return videoPath;
 }

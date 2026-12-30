@@ -53,7 +53,8 @@ export function shouldLoopWebcamSource(
 	if (
 		sessionName.startsWith("ios-") &&
 		(filename(videoStem) === "source-video" || filename(videoStem) === "recording") &&
-		webcamStem === `${directory}/${sessionName}-webcam`
+		(webcamStem === `${directory}/${sessionName}-webcam` ||
+			webcamStem === `${directory}/${sessionName}-recovered-webcam`)
 	)
 		return false;
 	return webcamStem !== videoStem && filename(webcamStem) !== `${filename(videoStem)}-webcam`;

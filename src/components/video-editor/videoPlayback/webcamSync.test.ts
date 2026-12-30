@@ -207,6 +207,9 @@ it("keeps zero-offset iOS companions on the recording clock and still loops uplo
 	for (const file of ["source-video.mov", "recording.mov"]) {
 		const take = `/clips/${id}/${file}`;
 		for (const ext of ["webm", "mp4"]) {
+			expect(shouldLoopWebcamSource(take, `/clips/${id}/${id}-recovered-webcam.${ext}`)).toBe(
+				false,
+			);
 			expect(shouldLoopWebcamSource(take, `/clips/${id}/${id}-webcam.${ext}`)).toBe(false);
 		}
 		expect(shouldLoopWebcamSource(take, "/uploads/camera.webm")).toBe(true);

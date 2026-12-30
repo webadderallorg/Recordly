@@ -1441,6 +1441,12 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 					previousSession?.captureSourceKind,
 			};
 			if (
+				nextSession.captureMetadata &&
+				session.webcamPath === null &&
+				!options?.supplemental
+			)
+				nextSession.webcamRemoved = true;
+			if (
 				options?.supplemental
 					? currentVideoPath !== normalizedVideoPath
 					: recordingEditorLoading.stageBlockedRecording(

@@ -442,7 +442,7 @@ async function commitIOSResult(
 	if (!alreadyCommitted) {
 		await deps.checkpoint?.("before-manifest");
 		const persist = deps.persistManifest ?? persistRecordingSessionManifest;
-		await persist({ webcamPath: null, ...committed });
+		await persist(committed);
 		await updateIOSJournal(storage, {
 			state: "committed",
 			committedFile: finalName,
