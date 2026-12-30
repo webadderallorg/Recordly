@@ -409,7 +409,8 @@ if CommandLine.arguments.contains("--export-images") {
 }
 
 // Resolve a closed set of commands locally. Never request Unicode text or emit physical key codes.
-let showCommands = CommandLine.arguments.contains("--shortcut-commands")
+// Never request Input Monitoring. Keep the existing mouse-only tap without access.
+let showCommands = CommandLine.arguments.contains("--shortcut-commands") && CGPreflightListenEventAccess()
 let editingCommands: [Int64: String] = [
  8: "copy", 9: "paste", 7: "cut", 6: "undo", 0: "selectAll", 1: "save", 3: "find",
  17: "newTab", 13: "closeTab", 35: "print", 11: "bold", 34: "italic", 32: "underline",

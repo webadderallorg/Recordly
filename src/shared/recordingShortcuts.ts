@@ -1,4 +1,9 @@
 export const RECORD_SHORTCUTS_SETTING = "recordly.recording.shortcutCommands";
+// Only a confirmed missing preference gets the default. Fail closed on read errors.
+export function shouldRecordShortcuts(setting: { found: boolean; value: unknown } | undefined) {
+	return setting !== undefined && (!setting.found || setting.value === true);
+}
+
 export const commands = {
 	copy: "C",
 	paste: "V",

@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
 import { useI18n } from "@/contexts/I18nContext";
-import { loadAppSetting, saveAppSetting } from "@/lib/appSettings";
-import { RECORD_SHORTCUTS_SETTING } from "@/shared/recordingShortcuts";
+import { readAppSetting, saveAppSetting } from "@/lib/appSettings";
+import { RECORD_SHORTCUTS_SETTING, shouldRecordShortcuts } from "@/shared/recordingShortcuts";
 
 type Preferences = Awaited<ReturnType<Window["electronAPI"]["getApplicationPreferences"]>>;
 type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferences"]>[0];
@@ -13,8 +13,8 @@ type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferenc
 export function ApplicationSettings() {
 	const { t } = useI18n();
 	const [preferences, setPreferences] = useState<Preferences | null>(null);
-	const [captureCommands, setCaptureCommands] = useState(
-		() => loadAppSetting(RECORD_SHORTCUTS_SETTING) === true,
+	const [captureCommands, setCaptureCommands] = useState(() =>
+		shouldRecordShortcuts(readAppSetting(RECORD_SHORTCUTS_SETTING)),
 	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -133,7 +133,7 @@ export function ApplicationSettings() {
 							},
 							t(
 								"settings.application.commandsHint",
-								"Save supported shortcuts across apps during future recordings. Add them to the timeline later. Plain typing is excluded.",
+								"Save supported shortcuts across apps during recordings where access is already available. Ordinary typing is excluded.",
 							),
 						)}
 						{toggle(
