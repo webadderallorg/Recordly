@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() =>
@@ -27,18 +28,18 @@ function errorPresentation() {
 			actionProps?: unknown;
 			description: ReactElement<{
 				children: [
+					ReactElement<{ children: string; className: string; tabIndex: number }>,
 					ReactElement<{
 						children: [
 							ReactElement<{ error: string }>,
 							ReactElement<{ children: string; onPress: () => void }> | undefined,
 						];
 					}>,
-					ReactElement<{ children: string; className: string; tabIndex: number }>,
 				];
 			}>;
 		},
 	];
-	const [actions, diagnostic] = options.description.props.children;
+	const [diagnostic, actions] = options.description.props.children;
 	const [report, action] = actions.props.children;
 	return { options, report, action, diagnostic };
 }
@@ -108,13 +109,13 @@ it("keeps an error available for reporting until it is dismissed", () => {
 	expect(native).toHaveBeenCalledWith("Disk failed", expect.objectContaining({ timeout: 0 }));
 });
 
-it("keeps the action row before bounded diagnostics while copying the complete failure", async () => {
+it("keeps the action row below bounded diagnostics while copying the complete failure", async () => {
 	const writeText = vi.fn().mockResolvedValue(undefined);
 	vi.stubGlobal("navigator", { clipboard: { writeText } });
 	const details = Array.from(
 		{ length: 80 },
 		(_, index) => `Native encoder diagnostic ${index}`,
-	).join("\n");
+	).join("\r\n");
 	const title = "Lightning MP4 export failed";
 	toast.error(title, { description: details });
 	const { options, report, action, diagnostic } = errorPresentation();
@@ -123,6 +124,7 @@ it("keeps the action row before bounded diagnostics while copying the complete f
 	expect(report.type).toBe(ErrorReportButton);
 	expect(report.props.error).toBe(`${title}\n\n${details}`);
 	expect(diagnostic.props.children).toBe(details);
+	expect(diagnostic.props).toHaveProperty("data-log", true);
 	expect(diagnostic.props.className).toContain("overflow-y-auto");
 	expect(diagnostic.props.className).toContain("max-h-");
 	expect(diagnostic.props.tabIndex).toBe(0);
@@ -145,4 +147,52 @@ it("bounds an error passed entirely as the title without losing report or copy d
 	expect(report.props.error).toBe(message);
 	action?.props.onPress();
 	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(message));
+});
+
+it("shortens a long filename for display but reports and copies the original", async () => {
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	vi.stubGlobal("navigator", { clipboard: { writeText } });
+	const detail = "Missing file: RecordlyDemo" + "Session".repeat(20) + ".mp4";
+	toast.error("Cannot open recording", { description: detail });
+	const { report, action, diagnostic } = errorPresentation();
+	const markup = renderToStaticMarkup(diagnostic.props.children);
+	expect(markup).toContain("Missing file:");
+	expect(markup).toContain(detail.slice("Missing file: ".length));
+	expect(markup).not.toContain("title=");
+	const full = "Cannot open recording\n\n" + detail;
+	expect(report.props.error).toBe(full);
+	action?.props.onPress();
+	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(full));
+});
+
+it("keeps the URL origin separate from the scrolling path and copies the unabridged URL", async () => {
+	const writeText = vi.fn().mockResolvedValue(undefined);
+	vi.stubGlobal("navigator", { clipboard: { writeText } });
+	const origin = "https://example.invalid";
+	const path = "/recordings/" + "session".repeat(15) + "?view=preview";
+	toast.error("Share failed", { description: origin + path });
+	const { report, action, diagnostic } = errorPresentation();
+	const markup = renderToStaticMarkup(diagnostic.props.children);
+	expect(markup).toContain(">" + origin + "</span>");
+	expect(markup).toContain(path);
+	const full = "Share failed\n\n" + origin + path;
+	expect(report.props.error).toBe(full);
+	action?.props.onPress();
+	await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(full));
+});
+it("leaves a manual-copy link fully visible", () => {
+	const link = "https://example.invalid/recordings/" + "session".repeat(15);
+	toast.error("Copy this link", { description: link, copyable: false });
+	expect(errorPresentation().diagnostic.props.children).toBe(link);
+});
+
+it("bounds a long URL title when reduced motion lets it wrap", () => {
+	const link = "https://example.invalid/recordings/" + "session".repeat(100);
+	toast.error(link);
+	const [title] = native.mock.calls[0] as unknown as [
+		ReactElement<{ className: string; tabIndex: number }>,
+	];
+	expect(title.props.className).toContain("max-h-16");
+	expect(title.props.tabIndex).toBe(0);
+	expect(errorPresentation().report.props.error).toBe(link);
 });
