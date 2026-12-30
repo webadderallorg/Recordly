@@ -316,11 +316,29 @@ export function createCommandListener(keys: Record<string, number>) {
 		if (typeof code === "number") standalone.set(code, key);
 	}
 	if (typeof keys?.NumpadEnter === "number") standalone.set(keys.NumpadEnter, "Enter");
-	for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
-		const chord = commands[name];
-		const code = keys?.[chord.slice(-1)];
-		if (typeof code === "number")
-			(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
+	function mapCommands(letters: Record<string, number>) {
+		plain.clear();
+		shifted.clear();
+		for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
+			const chord = commands[name];
+			const code = letters?.[chord.slice(-1)];
+			if (typeof code === "number")
+				(chord.startsWith("Shift+") ? shifted : plain).set(code, name);
+		}
+	}
+	// Windows uiohook converts virtual keys to its named codes. X11 reports
+	// physical positions, so replace the US mapping with the server keymap.
+	mapCommands(keys);
+	function applyX11Layout(layout: string) {
+		const letters: Record<string, number> = {};
+		for (const line of layout.split("\n")) {
+			const match = /^keycode\s+(\d+)\s+=\s+([a-z])\b/i.exec(line);
+			if (!match) continue;
+			// libuiohook maps base X11 keycodes to the same scan codes minus 8.
+			const code = Number(match[1]) - 8;
+			if (code > 0 && code < 97) letters[match[2].toUpperCase()] = code;
+		}
+		if (Object.keys(letters).length) mapCommands(letters);
 	}
 	let capsQuery = 0;
 	let lastCapsState: boolean | undefined;
@@ -353,7 +371,7 @@ export function createCommandListener(keys: Record<string, number>) {
 			captureShortcut(command, "Ctrl");
 		}
 	};
-	return { keydown, keyup };
+	return { keydown, keyup, applyX11Layout };
 }
 
 export async function startInteractionCapture(shortcuts = false) {
@@ -457,6 +475,11 @@ export async function startInteractionCapture(shortcuts = false) {
 			? createCommandListener(nodeRequire("uiohook-napi").UiohookKey)
 			: undefined;
 		if (onCommand) {
+			if (process.platform === "linux") {
+				execFile("/usr/bin/xmodmap", ["-pke"], { timeout: 1000 }, (error, layout) => {
+					if (!error) onCommand.applyX11Layout(layout);
+				});
+			}
 			hook.on("keydown", onCommand.keydown);
 			hook.on("keyup", onCommand.keyup);
 		}

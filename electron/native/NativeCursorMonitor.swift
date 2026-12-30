@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 // AppKit supplies cursor images, but this command-line helper must never become
 // a foreground app. Otherwise LaunchServices gives it the parent Electron app's
@@ -414,12 +415,35 @@ let showCommands = CommandLine.arguments.contains("--shortcut-commands") && CGPr
 // Start with the actual lock state. A key release or another modifier can
 // produce a flagsChanged event without changing Caps Lock.
 var capsLockOn = showCommands && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
-let editingCommands: [Int64: String] = [
- 8: "copy", 9: "paste", 7: "cut", 6: "undo", 16: "redoY", 0: "selectAll", 1: "save", 3: "find",
- 17: "newTab", 13: "closeTab", 35: "print", 11: "bold", 34: "italic", 32: "underline",
- 31: "open", 15: "refresh",
+let editingCommands = [
+	"c": "copy", "v": "paste", "x": "cut", "z": "undo", "y": "redoY", "a": "selectAll",
+	"s": "save", "f": "find", "t": "newTab", "w": "closeTab", "p": "print", "b": "bold",
+	"i": "italic", "u": "underline", "o": "open", "r": "refresh",
 ]
-let shiftedCommands: [Int64: String] = [6: "redo", 35: "palette", 1: "saveAs", 17: "reopenTab"]
+let shiftedCommands = ["z": "redo", "p": "palette", "s": "saveAs", "t": "reopenTab"]
+
+// Resolve the Command layer of the keyboard layout (including Dvorak-QWERTY).
+// Never inspect the event's text, clipboard or input-method composition.
+func editingCommand(_ code: Int64, shifted: Bool) -> String? {
+	guard let key = UInt16(exactly: code),
+		let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+		let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+	else { return nil }
+	return withExtendedLifetime(source) {
+		let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+		guard let bytes = CFDataGetBytePtr(data) else { return nil }
+		let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+		var deadKey: UInt32 = 0
+		var length = 0
+		var letter: UniChar = 0
+		let status = UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8),
+			UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+			&deadKey, 1, &length, &letter)
+		guard status == noErr, length == 1, letter < 128 else { return nil }
+		let allowed = shifted ? shiftedCommands : editingCommands
+		return allowed[String(UnicodeScalar(UInt8(letter))).lowercased()]
+	}
+}
 
 // Navigation events can carry secondaryFn even for a plain arrow press.
 let navigationCommands: [Int64: String] = [
@@ -451,15 +475,16 @@ func mouseInteractionCallback(
 			event.flags.intersection([.maskControl, .maskAlternate]).isEmpty,
 			event.getIntegerValueField(.keyboardEventAutorepeat) == 0
 		else { return Unmanaged.passUnretained(event) }
-		let allowed: [Int64: String]
+		let code = event.getIntegerValueField(.keyboardEventKeycode)
+		let command: String?
 		if event.flags.contains(.maskCommand) {
 			guard !event.flags.contains(.maskSecondaryFn) else { return Unmanaged.passUnretained(event) }
-			allowed = event.flags.contains(.maskShift) ? shiftedCommands : editingCommands
+			command = editingCommand(code, shifted: event.flags.contains(.maskShift))
 		} else {
 			guard !event.flags.contains(.maskShift) else { return Unmanaged.passUnretained(event) }
-			allowed = navigationCommands
+			command = navigationCommands[code]
 		}
-		if let command = allowed[event.getIntegerValueField(.keyboardEventKeycode)] {
+		if let command {
 			print("COMMAND:\(command)")
 			fflush(stdout)
 		}

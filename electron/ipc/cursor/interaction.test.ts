@@ -267,3 +267,31 @@ it("records held shortcuts only once until release", () => {
 		setIsCursorCaptureActive(false);
 	}
 });
+
+it("maps X11 command letters by layout and leaves standalone keys alone", () => {
+	vi.mocked(captureShortcut).mockClear();
+	const { keydown, applyX11Layout } = createCommandListener({
+		A: 30,
+		Q: 16,
+		Z: 44,
+		Y: 21,
+		Tab: 15,
+	});
+	applyX11Layout("keycode  24 = a A\nkeycode 38 = q Q\nkeycode 29 = z Z\nkeycode 52 = y Y");
+	setIsCursorCaptureActive(true);
+	try {
+		keydown({ keycode: 30, ctrlKey: true });
+		keydown({ keycode: 16, ctrlKey: true });
+		keydown({ keycode: 21, ctrlKey: true, shiftKey: true });
+		keydown({ keycode: 44, ctrlKey: true });
+		keydown({ keycode: 15 });
+		expect(vi.mocked(captureShortcut).mock.calls.map(([key]) => key)).toEqual([
+			"selectAll",
+			"redo",
+			"redoY",
+			"Tab",
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+	}
+});
