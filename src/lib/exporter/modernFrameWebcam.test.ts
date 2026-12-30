@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_WEBCAM_OVERLAY } from "../../components/video-editor/types";
+import { WebcamBackgroundBlurEngine } from "../webcamBackgroundBlurEngine";
+import { WebcamExportBlur } from "./webcamExportBlur";
 
 const {
 	cancelForwardFrameSourceMock,
@@ -573,9 +575,45 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 			}),
 		);
 	});
-	it("keeps a resizing blur canvas texture dynamic across export frames", () => {
+	it("does not cache an unblurred fallback when a destination rejects it", async () => {
+		const process = vi
+			.spyOn(WebcamBackgroundBlurEngine.prototype, "processFrame")
+			.mockResolvedValue(null);
+		const blur = new WebcamExportBlur();
+		try {
+			const reject = () => {
+				throw new Error("Blur required");
+			};
+			for (const frame of ["first", "second"]) {
+				await expect(
+					blur.process(
+						document.createElement("canvas"),
+						320,
+						180,
+						frame,
+						{ enabled: true, amount: 12 },
+						reject,
+					),
+				).rejects.toThrow("Blur required");
+			}
+		} finally {
+			process.mockRestore();
+			blur.dispose();
+		}
+	});
+	it("composites processed webcam pixels and keeps a resizing blur texture dynamic", async () => {
 		const renderer = createRenderer();
-		renderer.config.webcam = { ...DEFAULT_WEBCAM_OVERLAY, enabled: true };
+		renderer.config.webcam = {
+			...DEFAULT_WEBCAM_OVERLAY,
+			enabled: true,
+			backgroundBlur: { enabled: true, amount: 14 },
+		};
+		const processed = createMockCanvas();
+		processed.width = 320;
+		processed.height = 180;
+		const process = vi
+			.spyOn(renderer.webcam.webcamBlur, "process")
+			.mockResolvedValue(processed);
 		renderer.currentVideoTime = 0;
 		renderer.webcamMedia.webcamVideoElement = {
 			currentTime: 0,
@@ -596,19 +634,74 @@ describe("ModernFrameRenderer webcam export fallback", () => {
 		const canvas = createMockCanvas();
 		canvas.width = 100;
 		canvas.height = 100;
-		vi.spyOn(renderer.webcam.webcamMotionBlur, "render").mockReturnValue({
+		const render = vi.spyOn(renderer.webcam.webcamMotionBlur, "render").mockReturnValue({
 			canvas,
 			x: 0,
 			y: 0,
 		});
-		renderer.webcam.updateWebcamOverlay();
+		await renderer.webcam.updateWebcamOverlay();
+		expect(render).toHaveBeenCalledWith(
+			expect.objectContaining({
+				source: renderer.webcamFrames.webcamFrameCacheCanvas,
+				sourceWidth: 320,
+				sourceHeight: 180,
+			}),
+		);
 		const sprite = renderer.webcam.webcamBlurSprite;
 		expect(sprite).toBeTruthy();
 		expect(sprite?.texture.dynamic).toBe(true);
 		canvas.width = 160;
 		canvas.height = 120;
-		renderer.webcam.updateWebcamOverlay();
+		await renderer.webcam.updateWebcamOverlay();
 		expect(renderer.webcam.webcamBlurSprite).toBe(sprite);
 		expect(sprite?.texture.source.update).toHaveBeenCalledOnce();
+		const cached = renderer.webcamFrames.webcamFrameCacheCanvas;
+		expect(cached).toBeTruthy();
+		expect(renderer.webcamFrames.webcamFrameCacheCtx?.drawImage).toHaveBeenCalledWith(
+			processed,
+			0,
+			0,
+			320,
+			180,
+			0,
+			0,
+			320,
+			180,
+		);
+		renderer.webcamMedia.webcamVideoElement.seeking = true;
+		render.mockClear();
+		await renderer.webcam.updateWebcamOverlay(0.5);
+		expect(renderer.scene.webcamRootContainer.visible).toBe(true);
+		expect(render).toHaveBeenCalledWith(expect.objectContaining({ source: cached }));
+		expect(process).toHaveBeenCalledTimes(2);
+		renderer.webcamMedia.webcamVideoElement.seeking = false;
+		renderer.config.webcam.cropRegion = { x: 0.25, y: 0, width: 0.5, height: 1 };
+		const decoded = { timestamp: 123456, displayWidth: 640, displayHeight: 360 } as VideoFrame;
+		renderer.webcamMedia.webcamDecodedFrame = decoded;
+		renderer.webcamMedia.lastSyncedWebcamTime = 0;
+		await renderer.webcam.updateWebcamOverlay(0.01);
+		await renderer.webcam.updateWebcamOverlay(0.02);
+		for (const [source, width, height, key] of process.mock.calls.slice(-2)) {
+			expect(source).toBe(decoded);
+			expect([width, height, key]).toEqual([640, 360, "decoded:123456"]);
+		}
+		expect(renderer.webcamFrames.webcamFrameCacheCtx?.drawImage).toHaveBeenCalledWith(
+			processed,
+			80,
+			0,
+			160,
+			180,
+			0,
+			0,
+			160,
+			180,
+		);
+		expect(render).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				source: renderer.webcamFrames.webcamFrameCacheCanvas,
+				sourceWidth: 160,
+				sourceHeight: 180,
+			}),
+		);
 	});
 });

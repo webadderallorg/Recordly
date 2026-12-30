@@ -238,7 +238,7 @@ export class FrameRenderer implements FrameRenderContext {
 
 		this.annotations.updateAnnotationLayer(timeMs, cursorTimeMs);
 		this.captions.updateCaptionLayer(timestamp / 1000);
-		this.webcam.updateWebcamOverlay(webcamTime, timeMs);
+		await this.webcam.updateWebcamOverlay(webcamTime, timeMs);
 		await this.annotations.renderOutput(timeMs, cursorTimeMs);
 	}
 
@@ -278,6 +278,7 @@ export class FrameRenderer implements FrameRenderContext {
 
 	cancelPendingMedia(): void {
 		this.mediaAbortController.abort();
+		this.webcam.webcamBlur.dispose();
 	}
 
 	destroy(): void {

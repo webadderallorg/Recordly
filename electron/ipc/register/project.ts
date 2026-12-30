@@ -3,6 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { normalizeWebcamBackgroundBlurSettings } from "../../../src/lib/webcamBackgroundBlur";
 import {
 	checkpointScopePath,
 	finishNamedRename,
@@ -1304,6 +1305,9 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			...source,
 			videoPath,
 			webcamPath,
+			webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+				media.webcamBackgroundBlur ?? source?.webcamBackgroundBlur,
+			),
 			timeOffsetMs: normalizeRecordingTimeOffsetMs(media.timeOffsetMs),
 		};
 		const token = randomUUID();
@@ -1334,6 +1338,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			options?: {
 				preserveProjectPath?: boolean;
 				hideOverlayCursorByDefault?: boolean;
+				webcamBackgroundBlur?: unknown;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 		) => {
@@ -1356,6 +1361,9 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 
 			const nextSession = {
 				...resolvedSession,
+				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+					options?.webcamBackgroundBlur ?? resolvedSession.webcamBackgroundBlur,
+				),
 				hideOverlayCursorByDefault:
 					normalizeBoolean(options?.hideOverlayCursorByDefault) ||
 					normalizeBoolean(resolvedSession.hideOverlayCursorByDefault),
@@ -1379,6 +1387,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			}
 			if (
 				nextSession.webcamPath ||
+				options?.webcamBackgroundBlur !== undefined ||
 				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
 			) {
 				await persistRecordingSessionManifest(nextSession);
@@ -1408,6 +1417,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
+				webcamBackgroundBlur?: unknown;
 				captureSourceKind?: RecordingSessionData["captureSourceKind"];
 			},
 			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
@@ -1421,6 +1431,12 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			const nextSession: RecordingSessionData = {
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
+				webcamBackgroundBlur: normalizeWebcamBackgroundBlurSettings(
+					session.webcamBackgroundBlur ??
+						(currentRecordingSession?.videoPath === normalizedVideoPath
+							? currentRecordingSession.webcamBackgroundBlur
+							: undefined),
+				),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
 				hideOverlayCursorByDefault: normalizeBoolean(session.hideOverlayCursorByDefault),
 				captureSourceKind:

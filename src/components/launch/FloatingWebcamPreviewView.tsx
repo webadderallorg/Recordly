@@ -1,3 +1,5 @@
+import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
+import type { WebcamBackgroundBlurSettings } from "@/lib/webcamBackgroundBlur";
 import type { MouseEventHandler, ReactNode } from "react";
 import type { useWebcamPreviewOverlay } from "./hooks/useWebcamPreviewOverlay";
 import styles from "./LaunchWindow.module.css";
@@ -6,12 +8,16 @@ import { WebcamUnavailable } from "./WebcamUnavailable";
 /** Renders the circular floating camera and its docked recording controls. */
 export function FloatingWebcamPreviewView({
 	preview,
+	backgroundBlur,
+	sourceKey,
 	hudBar,
 	finishHudTransition,
 	handleHudMouseEnter,
 	handleHudMouseLeave,
 	title,
 }: {
+	backgroundBlur: WebcamBackgroundBlurSettings;
+	sourceKey: string;
 	preview: ReturnType<typeof useWebcamPreviewOverlay>;
 	hudBar: ReactNode;
 	finishHudTransition: () => void;
@@ -60,7 +66,9 @@ export function FloatingWebcamPreviewView({
 				{webcamPreviewError ? (
 					<WebcamUnavailable error={webcamPreviewError} floating />
 				) : (
-					<video
+					<WebcamBackgroundBlurPreview
+						backgroundBlur={backgroundBlur}
+						sourceKey={sourceKey}
 						ref={setRecordingWebcamPreviewNode}
 						className={styles.recordingWebcamPreviewVideo}
 						muted

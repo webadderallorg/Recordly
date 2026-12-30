@@ -101,6 +101,9 @@ export function useRecorderStartup(context: RecorderContext) {
 			}
 			sessionReservationToken = reservation.token;
 			if (startWasCancelled()) return;
+			const blur = await context.refreshWebcamBackgroundBlur();
+			if (startWasCancelled()) return;
+			context.recordingWebcamBlur.current = blur;
 			operation.step("prepare-source");
 			const preparedStart = await prepareRecordingStart();
 			if (!preparedStart || startWasCancelled()) {

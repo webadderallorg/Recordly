@@ -1,4 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react";
+import { saveEditorBlurPreference } from "@/components/webcam/webcamBlurPreference";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import {
 	type EditorPresetSnapshot,
@@ -137,8 +138,17 @@ export function useVideoEditorPresets({
 			appearance.setCropRegion({ ...snapshot.cropRegion });
 			const webcam = snapshot.webcam;
 			if (webcam) {
+				const blur = webcam.backgroundBlur;
+				const previous = appearance.webcam.backgroundBlur;
+				if (
+					blur &&
+					(blur.enabled !== previous?.enabled || blur.amount !== previous?.amount)
+				) {
+					void saveEditorBlurPreference(blur);
+				}
 				appearance.setWebcam((current) => ({
 					...webcam,
+					backgroundBlur: blur ?? current.backgroundBlur,
 					sourcePath: current.sourcePath,
 					hideAfterMs: current.hideAfterMs,
 					visibleRanges: current.visibleRanges,

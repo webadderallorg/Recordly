@@ -1020,6 +1020,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		options?: {
 			preserveProjectPath?: boolean;
 			hideOverlayCursorByDefault?: boolean;
+			webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			captureSourceKind?: "screen" | "window";
 		},
 	) => {
@@ -1031,6 +1032,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			webcamPath?: string | null;
 			timeOffsetMs?: number;
 			hideOverlayCursorByDefault?: boolean;
+			webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			captureSourceKind?: "screen" | "window";
 		},
 		options?: { preserveProjectPath?: boolean; supplemental?: boolean },
@@ -1473,12 +1475,18 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getAppVersion: () => ipcRenderer.invoke("app:getVersion"),
 	getAnnouncements: () => ipcRenderer.invoke("announcements:get"),
 	getRecordingPreferences: () => ipcRenderer.invoke("get-recording-preferences"),
+	onWebcamBlurPreferenceChanged: (callback: () => void) => {
+		const listener = () => callback();
+		ipcRenderer.on("webcam-blur-preference-changed", listener);
+		return () => ipcRenderer.removeListener("webcam-blur-preference-changed", listener);
+	},
 	getRecordingAudioLabConfig: () => ipcRenderer.invoke("get-recording-audio-lab-config"),
 	setRecordingPreferences: (prefs: {
 		microphoneEnabled?: boolean;
 		microphoneDeviceId?: string;
 		systemAudioEnabled?: boolean;
 		webcamEnabled?: boolean;
+		webcamBackgroundBlur?: { enabled: boolean; amount: number };
 		webcamDeviceId?: string;
 		floatingWebcamPreviewVisible?: boolean;
 	}) => invokeWithDiagnostics("set-recording-preferences", prefs),

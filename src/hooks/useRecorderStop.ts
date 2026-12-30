@@ -31,6 +31,7 @@ export function useRecorderStop(
 		| "notifyRecordingFinalizationFailure"
 		| "finalizeRecordingSession"
 		| "webcamTimeOffsetMs"
+		| "recordingWebcamBlur"
 		| "hideEditorOverlayCursorByDefault"
 		| "captureSourceKind"
 		| "storeMicrophoneSidecar"
@@ -106,6 +107,7 @@ export function useRecorderStop(
 			void (async () => {
 				const stopStart = performance.now();
 				const stopCaptureSourceKind = captureSourceKind.current;
+				const webcamBackgroundBlur = context.recordingWebcamBlur.current;
 				console.log("[PERF:RENDERER] Total Stop Sequence: STARTED");
 
 				const fallbackStartDelayMs = microphoneFallback.startDelayMs;
@@ -234,6 +236,7 @@ export function useRecorderStop(
 											hideOverlayCursorByDefault:
 												hideEditorOverlayCursorByDefault.current,
 											captureSourceKind: stopCaptureSourceKind,
+											webcamBackgroundBlur,
 										},
 										{ supplemental: true },
 									);
@@ -293,6 +296,7 @@ export function useRecorderStop(
 								hideOverlayCursorByDefault:
 									hideEditorOverlayCursorByDefault.current,
 								captureSourceKind: stopCaptureSourceKind,
+								webcamBackgroundBlur,
 							},
 							{ supplemental: true },
 						);

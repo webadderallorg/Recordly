@@ -241,7 +241,13 @@
 		"webcamPreviewFrame": "Rahmen",
 		"webcamFrameStandard": "Standard",
 		"webcamFrameSoftBlur": "Weicher Rand",
-		"webcamFrameHide": "Ausblenden"
+		"webcamFrameHide": "Ausblenden",
+		"webcamBackgroundBlur": "Hintergrund weichzeichnen",
+		"webcamBackgroundBlurStrength": "Unschärfestärke",
+		"webcamBackgroundBlurLoading": "Hintergrundunschärfe wird geladen…",
+		"webcamBackgroundBlurUnavailable": "Hintergrundunschärfe ist nicht verfügbar.",
+		"webcamBackgroundBlurRetry": "Erneut versuchen",
+		"webcamBackgroundBlurExportFallback": "Die Hintergrundunschärfe konnte nicht angewendet werden. Der Export wird mit der unveränderten Webcam fortgesetzt."
 	},
 	"sections": {
 		"scene": "Szene",

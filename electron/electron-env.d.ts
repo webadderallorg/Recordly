@@ -973,18 +973,20 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
-		prepareCheckpointMedia: (media: {
-			videoPath: string;
-			webcamPath?: string | null;
-			timeOffsetMs?: number;
-		}) => Promise<
+		prepareCheckpointMedia: (
+			media: Pick<
+				RendererRecordingSessionData,
+				"videoPath" | "webcamPath" | "webcamBackgroundBlur" | "timeOffsetMs"
+			>,
+		) => Promise<
 			| { success: false }
-			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+			| { success: true; token: string; session: RendererRecordingSessionData }
 		>;
 		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (
 			path: string,
 			options?: {
+				webcamBackgroundBlur?: { enabled: boolean; amount: number };
 				preserveProjectPath?: boolean;
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
@@ -997,6 +999,7 @@ interface Window {
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
+				webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			},
 			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
@@ -1008,6 +1011,7 @@ interface Window {
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
 				captureSourceKind?: "screen" | "window";
+				webcamBackgroundBlur?: { enabled: boolean; amount: number };
 			};
 		}>;
 		getCurrentVideoPath: () => Promise<{ success: boolean; path?: string }>;
@@ -1462,6 +1466,7 @@ interface Window {
 		/** Hide the OS cursor before browser capture starts. */
 		hideOsCursor: () => Promise<{ success: boolean }>;
 		/** Recording preferences (mic, system audio, webcam) */
+		onWebcamBlurPreferenceChanged?: (callback: () => void) => () => void;
 		getRecordingPreferences: () => Promise<{
 			success: boolean;
 			microphoneEnabled: boolean;
@@ -1470,6 +1475,7 @@ interface Window {
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible: boolean;
+			webcamBackgroundBlur: { enabled: boolean; amount: number };
 		}>;
 		getRecordingAudioLabConfig: () => Promise<{
 			browserMicrophoneProfile: string;
@@ -1482,6 +1488,7 @@ interface Window {
 			webcamEnabled?: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible?: boolean;
+			webcamBackgroundBlur?: { enabled: boolean; amount: number };
 		}) => Promise<{ success: boolean; error?: string }>;
 		/** Countdown timer before recording */
 		getCountdownDelay: () => Promise<{ success: boolean; delay: number }>;

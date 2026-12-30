@@ -67,6 +67,7 @@ export function usePlaybackWebcamLayout(input: usePlaybackWebcamLayoutInput) {
 
 	// Retain only a completed frame from the current source while a seek decodes.
 	const renderedSourceRef = useRef<string | null>(null);
+	const processedFrameRef = useRef<HTMLCanvasElement | null>(null);
 
 	const webcamEnabled = webcam?.enabled ?? false;
 	const webcamShape = webcam?.shape ?? "squircle";
@@ -241,6 +242,7 @@ export function usePlaybackWebcamLayout(input: usePlaybackWebcamLayoutInput) {
 				overlay.clientWidth,
 			);
 			const video = webcamVideoRef.current;
+			const processed = webcam?.backgroundBlur?.enabled ? processedFrameRef.current : null;
 			if (!video || video.readyState < 2 || !webcamMediaSynchronized) {
 				webcamMotionBlurRef.current.reset();
 			}
@@ -260,9 +262,9 @@ export function usePlaybackWebcamLayout(input: usePlaybackWebcamLayoutInput) {
 							timeMs: timelineTimeRef.current * 1000,
 							playing: isPlayingRef.current && !isSeekingRef.current,
 							amount: zoomMotionBlurRef.current,
-							source: video,
-							sourceWidth: video.videoWidth,
-							sourceHeight: video.videoHeight,
+							source: processed ?? video,
+							sourceWidth: processed?.width ?? video.videoWidth,
+							sourceHeight: processed?.height ?? video.videoHeight,
 							cropRegion: webcamCropRegion,
 							mirror: webcamMirror,
 							shadow: webcamShadow,
@@ -342,7 +344,17 @@ export function usePlaybackWebcamLayout(input: usePlaybackWebcamLayoutInput) {
 			applyWebcamBubbleLayout(animationStateRef.current.appliedScale || 1);
 		}
 	}, [isPlaying, webcamMotionBlurRef, applyWebcamBubbleLayout, animationStateRef]);
+	const handleWebcamBlurFrame = useCallback(
+		(canvas: HTMLCanvasElement | null) => {
+			processedFrameRef.current = canvas;
+			if (!canvas) renderedSourceRef.current = null;
+			// A paused preview has no ticker to redraw the feathered overlay.
+			applyWebcamBubbleLayout(animationStateRef.current.appliedScale || 1);
+		},
+		[applyWebcamBubbleLayout, animationStateRef],
+	);
 	return {
+		handleWebcamBlurFrame,
 		webcamEnabled,
 		webcamMargin,
 		webcamWidth,

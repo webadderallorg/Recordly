@@ -56,6 +56,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	padding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	onWebcamBackgroundBlurWarning?: () => void;
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;
@@ -225,6 +226,7 @@ export interface LegacyFrameRendererContext {
 	webcamVideoElement: HTMLVideoElement | null;
 	webcamSeekPromise: Promise<void> | null;
 	webcamFrameCacheCanvas: HTMLCanvasElement | null;
+	webcamFrameCacheKey?: string;
 	webcamFrameCacheCtx: CanvasRenderingContext2D | null;
 	lastSyncedWebcamTime: number | null;
 	cleanupWebcamSource: (() => void) | null;
@@ -259,8 +261,9 @@ export interface LegacyFrameRendererContext {
 	): Promise<void>;
 	updateLayout(): void;
 	updateAnimationState(timeMs: number, cursorTimeMs?: number): number;
-	compositeWithShadows(includeWebcam?: boolean): void;
-	drawWebcamOverlay(ctx: CanvasRenderingContext2D, width: number, height: number): void;
+	webcamBlur: import("./webcamExportBlur").WebcamExportBlur;
+	compositeWithShadows(includeWebcam?: boolean): Promise<void>;
+	drawWebcamOverlay(ctx: CanvasRenderingContext2D, width: number, height: number): Promise<void>;
 	closeWebcamDecodedFrame(): void;
 	getCanvas(): HTMLCanvasElement;
 	destroy(): void;

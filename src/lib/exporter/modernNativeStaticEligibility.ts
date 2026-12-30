@@ -254,6 +254,8 @@ export function getNativeStaticLayoutSkipReasons(
 	if (!metal && (session.config.autoCaptions ?? []).length > 0) {
 		reasons.push("unsupported-caption-overlay");
 	}
+	if (session.config.webcam?.enabled && session.config.webcam.backgroundBlur?.enabled)
+		reasons.push("unsupported-webcam-background-blur");
 	if (session.config.webcam?.enabled && !metal) {
 		// Other native GPU compositors use a different corner and shadow model.
 		// Keep webcam exports on the shared renderer used by preview.

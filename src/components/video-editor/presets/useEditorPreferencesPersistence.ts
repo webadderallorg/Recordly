@@ -1,4 +1,5 @@
-import { type MutableRefObject, useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { invalidateEditorBlurRetry } from "@/components/webcam/webcamBlurPreference";
 import { desktopWallpaperPreference } from "@/lib/desktopWallpaper";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import {
@@ -33,6 +34,18 @@ export function useEditorPreferencesPersistence({
 	const previousRef = useRef<
 		(Partial<EditorPreferences> & { padding?: EditorPreferences["screenPadding"] }) | null
 	>(null);
+	// SliderControl flushes its last drag on passive unmount. A replacement
+	// must invalidate that value before cleanup, without moving storage writes into layout.
+	useLayoutEffect(() => {
+		const previous = previousRef.current;
+		if (
+			restoringPreferencesRef.current ||
+			!previous ||
+			previous.webcam?.sourcePath !== appearance.webcam.sourcePath
+		)
+			invalidateEditorBlurRetry();
+	}, [appearance.webcam, restoringPreferencesRef]);
+
 	useEffect(() => {
 		const current = {
 			autoApplyFreshRecordingAutoZooms: appearance.autoApplyFreshRecordingAutoZooms,

@@ -2,19 +2,37 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExportBranchContext } from "./exportBranchContext";
 import { runGifExport } from "./runGifExport";
 
-const mocks = vi.hoisted(() => ({ exportGif: vi.fn(), saveBlob: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	exportGif: vi.fn(),
+	saveBlob: vi.fn(),
+	streamBlob: vi.fn(),
+	warn: vi.fn(),
+	blurFails: false,
+}));
 vi.mock("@/lib/exporter/gifExporter", () => ({
 	GifExporter: class {
-		export = mocks.exportGif;
+		constructor(private readonly config: { onWebcamBackgroundBlurWarning?: () => void }) {}
+		async export() {
+			if (mocks.blurFails) {
+				try {
+					this.config.onWebcamBackgroundBlurWarning?.();
+				} catch (error) {
+					return { success: false, error: (error as Error).message };
+				}
+			}
+			return mocks.exportGif();
+		}
 		cancel() {}
 	},
 }));
 vi.mock("./buildExportRenderOptions", () => ({ buildExportRenderOptions: () => ({}) }));
 vi.mock("./exportPersistence", () => ({
 	saveExportBlob: mocks.saveBlob,
-	streamExportBlobToTempFile: vi.fn(),
+	streamExportBlobToTempFile: mocks.streamBlob,
 }));
-vi.mock("@/components/ui/toast", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
+vi.mock("@/components/ui/toast", () => ({
+	toast: { info: vi.fn(), error: vi.fn(), warning: mocks.warn },
+}));
 vi.mock("@/i18n/runtime", () => ({ translate: (_key: string, fallback: string) => fallback }));
 
 function context() {
@@ -50,9 +68,47 @@ function context() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.blurFails = false;
+	mocks.streamBlob.mockResolvedValue("/tmp/share.gif");
 	mocks.exportGif.mockResolvedValue({ success: true, blob: new Blob(["gif"]) });
 });
 
+describe("GIF webcam blur", () => {
+	it.each(["share", "agent"])("blocks unblurred GIF output for %s", async (destination) => {
+		const { value, session } = context();
+		value.options =
+			destination === "share" ? { destination } : { agentOutputPath: "/tmp/agent.gif" };
+		mocks.blurFails = true;
+		await expect(runGifExport(value)).resolves.toEqual({ exit: false });
+		expect(session.setExportError).toHaveBeenCalledWith(
+			expect.stringContaining("Background blur is unavailable."),
+		);
+		expect(mocks.streamBlob).not.toHaveBeenCalled();
+		expect(mocks.saveBlob).not.toHaveBeenCalled();
+		expect(mocks.warn).not.toHaveBeenCalled();
+	});
+	it("still prepares a shared GIF when blur succeeds", async () => {
+		const { value } = context();
+		value.options = { destination: "share" };
+		await expect(runGifExport(value)).resolves.toEqual({ exit: true, path: "/tmp/share.gif" });
+		expect(mocks.streamBlob).toHaveBeenCalledOnce();
+		expect(mocks.warn).not.toHaveBeenCalled();
+	});
+	it("warns and keeps a local GIF when blur is unavailable", async () => {
+		const { value, session } = context();
+		mocks.blurFails = true;
+		value.recordSuccessfulExport = vi.fn();
+		value.smokeExportStartedAt = null;
+		mocks.saveBlob.mockResolvedValueOnce({
+			saveResult: { success: true, path: "/tmp/local.gif" },
+			pendingSave: { fileName: "local.gif" },
+		});
+		await runGifExport(value);
+		expect(mocks.warn).toHaveBeenCalledOnce();
+		expect(session.setExportedFilePath).toHaveBeenCalledWith("/tmp/local.gif");
+		expect(mocks.streamBlob).not.toHaveBeenCalled();
+	});
+});
 describe("GIF save and failure recovery", () => {
 	it("returns the agent path after saving directly and recording export history", async () => {
 		const { value, session } = context();

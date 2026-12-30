@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { RECORDINGS_SETTINGS_FILE } from "../constants";
@@ -7,6 +8,7 @@ export interface RecordingPreferencesPatch {
 	microphoneEnabled?: boolean;
 	microphoneDeviceId?: string;
 	systemAudioEnabled?: boolean;
+	webcamBackgroundBlur?: { enabled: boolean; amount: number };
 	webcamEnabled?: boolean;
 	webcamDeviceId?: string;
 	floatingWebcamPreviewVisible?: boolean;
@@ -17,14 +19,27 @@ type RecordingSettingsPatch = RecordingPreferencesPatch & { recordingsDir?: stri
 export function createRecordingPreferencesStore(filePath: string) {
 	let operationQueue: Promise<void> = Promise.resolve();
 
-	const readFile = async (): Promise<Record<string, unknown>> => {
+	const readFile = async (recoverCorruption = false): Promise<Record<string, unknown>> => {
+		let content: Buffer;
 		try {
-			const content = await fs.readFile(filePath, "utf-8");
-			const parsed = parseJsonWithByteOrderMark<unknown>(content);
-			return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-				? (parsed as Record<string, unknown>)
-				: {};
-		} catch {
+			content = await fs.readFile(filePath);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+			throw error;
+		}
+		try {
+			if (!isUtf8(content)) throw new SyntaxError("Invalid recording preferences encoding");
+			const parsed = parseJsonWithByteOrderMark<unknown>(content.toString("utf8"));
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+				throw new SyntaxError("Invalid recording preferences");
+			return parsed as Record<string, unknown>;
+		} catch (error) {
+			if (!recoverCorruption || !(error instanceof SyntaxError)) throw error;
+			// Never replace unreadable settings. Archive the exact bytes we parsed before
+			// recovering malformed JSON, including when a previous backup already exists.
+			const backup = `${filePath}.${randomUUID()}.corrupt`;
+			await fs.writeFile(backup, content, { flag: "wx", mode: 0o600 });
+			console.warn("Backed up invalid recording preferences before saving new settings.");
 			return {};
 		}
 	};
@@ -36,7 +51,7 @@ export function createRecordingPreferencesStore(filePath: string) {
 		},
 		async update(patch: RecordingSettingsPatch): Promise<void> {
 			const operation = operationQueue.then(async () => {
-				const existing = await readFile();
+				const existing = await readFile(true);
 				const temporary = `${filePath}.${randomUUID()}.tmp`;
 				try {
 					await fs.writeFile(

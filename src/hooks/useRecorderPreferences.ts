@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
+import { saveWebcamBlurPreference } from "@/components/webcam/webcamBlurPreference";
 import { translate } from "@/i18n/runtime";
 import { loadAppSetting } from "@/lib/appSettings";
 import { hasSkippedOnboardingSignIn } from "@/lib/auth/onboardingSignIn";
@@ -8,6 +9,11 @@ import {
 	hasRequiredRecordingPermissions,
 	requestMissingRecordingPermissions,
 } from "@/lib/recordingPermissions";
+import {
+	DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	normalizeWebcamBackgroundBlurSettings,
+	type WebcamBackgroundBlurSettings,
+} from "@/lib/webcamBackgroundBlur";
 import { hasCompletedOnboarding } from "@/shared/onboarding";
 import {
 	type BrowserMicrophoneProfile,
@@ -25,6 +31,14 @@ export function useRecorderPreferences() {
 
 	const [webcamEnabled, setWebcamEnabled] = useState(false);
 
+	const [webcamBackgroundBlur, setWebcamBackgroundBlur] = useState<WebcamBackgroundBlurSettings>(
+		DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	);
+	const latestBlur = useRef(webcamBackgroundBlur);
+	// Initial hydration is a fallback until a manual edit or a successful refresh.
+	const blurRevision = useRef(0);
+	const blurRequest = useRef(0);
+	const hasUnsavedBlur = useRef(false);
 	const [webcamDeviceId, setWebcamDeviceId] = useState<string | undefined>(undefined);
 
 	const [countdownDelay, setCountdownDelayState] = useState(3);
@@ -130,6 +144,12 @@ export function useRecorderPreferences() {
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
+				if (blurRevision.current === 0) {
+					latestBlur.current = normalizeWebcamBackgroundBlurSettings(
+						result.webcamBackgroundBlur,
+					);
+					setWebcamBackgroundBlur(latestBlur.current);
+				}
 				if (!edited.current.webcamDeviceId && result.webcamDeviceId) {
 					setWebcamDeviceId(result.webcamDeviceId);
 				}
@@ -168,6 +188,49 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setRecordingPreferences({ webcamEnabled: enabled });
 	}, []);
 
+	// The HUD can outlive the editor. Read its last saved change for each take,
+	// without overwriting a newer manual choice made during the IPC call.
+	const refreshWebcamBackgroundBlur = useCallback(async (signal?: AbortSignal) => {
+		if (hasUnsavedBlur.current) return latestBlur.current;
+		const request = ++blurRequest.current;
+		const revision = blurRevision.current;
+		try {
+			const result = await window.electronAPI.getRecordingPreferences();
+			if (
+				result.success &&
+				!signal?.aborted &&
+				blurRequest.current === request &&
+				blurRevision.current === revision
+			) {
+				blurRevision.current += 1;
+				latestBlur.current = normalizeWebcamBackgroundBlurSettings(
+					result.webcamBackgroundBlur,
+				);
+				setWebcamBackgroundBlur(latestBlur.current);
+			}
+		} catch (error) {
+			console.warn("Could not refresh webcam blur preferences", error);
+		}
+		return latestBlur.current;
+	}, []);
+	const persistWebcamBackgroundBlur = useCallback(
+		async (settings: WebcamBackgroundBlurSettings, phase: "preview" | "commit" = "commit") => {
+			blurRevision.current += 1;
+			const value = normalizeWebcamBackgroundBlurSettings(settings);
+			latestBlur.current = value;
+			setWebcamBackgroundBlur(value);
+			hasUnsavedBlur.current = true;
+			if (phase === "preview") return;
+			await saveWebcamBlurPreference(
+				value,
+				() => latestBlur.current === value && hasUnsavedBlur.current,
+				() => {
+					hasUnsavedBlur.current = false;
+				},
+			);
+		},
+		[],
+	);
 	const persistWebcamDeviceId = useCallback((deviceId: string | undefined) => {
 		edited.current.webcamDeviceId = true;
 		setWebcamDeviceId(deviceId);
@@ -190,6 +253,36 @@ export function useRecorderPreferences() {
 		persistMicrophoneDeviceId,
 		persistSystemAudioEnabled,
 		persistWebcamEnabled,
+		webcamBackgroundBlur,
+		refreshWebcamBackgroundBlur,
+		persistWebcamBackgroundBlur,
 		persistWebcamDeviceId,
 	};
+}
+
+// The HUD can remain visible without gaining focus while the editor saves.
+// Keep the current take's preview fixed and catch up when the HUD becomes idle.
+export function useLaunchBlurSync(
+	busy: boolean,
+	refresh: (signal?: AbortSignal) => Promise<WebcamBackgroundBlurSettings>,
+) {
+	const deferred = useRef(false);
+	useEffect(() => {
+		let pending: AbortController | undefined;
+		const update = async () => {
+			deferred.current = true;
+			if (busy) return;
+			pending?.abort();
+			const request = new AbortController();
+			pending = request;
+			await refresh(request.signal);
+			if (!request.signal.aborted) deferred.current = false;
+		};
+		const unsubscribe = window.electronAPI?.onWebcamBlurPreferenceChanged?.(update);
+		if (!busy && deferred.current) void update();
+		return () => {
+			pending?.abort();
+			unsubscribe?.();
+		};
+	}, [busy, refresh]);
 }

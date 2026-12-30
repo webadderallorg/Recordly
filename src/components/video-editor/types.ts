@@ -1,4 +1,8 @@
 import type { CursorVisualType } from "@/shared/cursorVisualTypes";
+import {
+	DEFAULT_WEBCAM_BACKGROUND_BLUR,
+	type WebcamBackgroundBlurSettings,
+} from "@/lib/webcamBackgroundBlur";
 
 export type ZoomDepth = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -304,6 +308,7 @@ export interface WebcamOverlaySettings {
 	roundnessVersion?: typeof WEBCAM_ROUNDNESS_VERSION;
 	shadow: number;
 	margin: number;
+	backgroundBlur: WebcamBackgroundBlurSettings;
 }
 
 export const DEFAULT_CURSOR_SIZE = 3.0;
@@ -375,6 +380,7 @@ export const DEFAULT_WEBCAM_OVERLAY: WebcamOverlaySettings = {
 	roundnessVersion: WEBCAM_ROUNDNESS_VERSION,
 	shadow: DEFAULT_WEBCAM_SHADOW,
 	margin: DEFAULT_WEBCAM_MARGIN,
+	backgroundBlur: { ...DEFAULT_WEBCAM_BACKGROUND_BLUR },
 };
 
 export interface TrimRegion {

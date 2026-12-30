@@ -4,7 +4,7 @@ import { buildExportRenderOptions } from "./buildExportRenderOptions";
 import type { ExportBranchContext, ExportBranchOutcome } from "./exportBranchContext";
 import { getExportFileName } from "./exportFileName";
 import { saveExportBlob, streamExportBlobToTempFile } from "./exportPersistence";
-import { trackOmittedExportLayers } from "./exportRunnerSupport";
+import { createWebcamBlurFallbackHandler, trackOmittedExportLayers } from "./exportRunnerSupport";
 export async function runGifExport(context: ExportBranchContext): Promise<ExportBranchOutcome> {
 	const {
 		input,
@@ -47,6 +47,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 	diagnostics.beginAttempt("gif");
 	const { GifExporter } = await import("@/lib/exporter/gifExporter");
 	if (exportWasCancelled()) return { exit: true };
+	const sharing = options?.destination === "share";
 	const omittedLayers = trackOmittedExportLayers(diagnostics.record);
 	const gifExporter = new GifExporter({
 		videoUrl: videoPath,
@@ -57,6 +58,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 		sizePreset: settings.gifConfig.sizePreset,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
+		onWebcamBackgroundBlurWarning: createWebcamBlurFallbackHandler(context),
 		...buildExportRenderOptions({
 			appearance,
 			timeline,
@@ -117,7 +119,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 			estimatedTimeRemaining: Number.POSITIVE_INFINITY,
 			phase: "saving",
 		}));
-		if (options?.destination === "share") {
+		if (sharing) {
 			diagnostics.stage("prepare-share-file");
 			const tempPath = await streamExportBlobToTempFile(exportBlob, "gif", diagnostics);
 			if (!tempPath)

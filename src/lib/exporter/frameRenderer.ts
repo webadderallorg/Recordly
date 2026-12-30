@@ -66,8 +66,10 @@ import {
 	syncWebcamFrame as syncWebcamFrameOperation,
 } from "./legacyFrameWebcamMedia";
 import { SourceRedactionCanvas } from "./sourceRedaction";
+import { WebcamExportBlur } from "./webcamExportBlur";
 
 export class FrameRenderer {
+	readonly webcamBlur = new WebcamExportBlur();
 	private get context(): LegacyFrameRendererContext {
 		// Preserve one shared resource owner across the focused rendering/export operations.
 		return this as unknown as LegacyFrameRendererContext;
@@ -259,6 +261,7 @@ export class FrameRenderer {
 
 	cancelPendingMedia(): void {
 		this.mediaAbortController.abort();
+		this.webcamBlur.dispose();
 		return cancelPendingMediaOperation(this.context);
 	}
 
@@ -287,7 +290,7 @@ export class FrameRenderer {
 		return updateAnimationStateOperation(this.context, timeMs, cursorTimeMs);
 	}
 
-	protected compositeWithShadows(includeWebcam = true): void {
+	protected compositeWithShadows(includeWebcam = true): Promise<void> {
 		if (this.config.backgroundBlur > 0) {
 			this.backgroundBlurCanvas ??= document.createElement("canvas");
 		}
@@ -302,7 +305,7 @@ export class FrameRenderer {
 		ctx: CanvasRenderingContext2D,
 		width: number,
 		height: number,
-	): void {
+	): Promise<void> {
 		return drawWebcamOverlayOperation(this.context, ctx, width, height);
 	}
 

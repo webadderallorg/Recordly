@@ -1,6 +1,8 @@
 import { useMemo } from "react";
+import { WebcamBackgroundBlurPreview } from "@/components/webcam/WebcamBackgroundBlurPreview";
 import { recordAppDiagnostic } from "@/lib/feedback/diagnostics";
 import { createPreviewLoad, recordPreviewFailure } from "@/lib/feedback/previewDiagnostics";
+import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
 import { formatAspectRatioForCSS } from "@/utils/aspectRatioUtils";
 import { GLASS_RIM_COLOR } from "../glassRim";
 import { PlaybackAnnotations } from "./PlaybackAnnotations";
@@ -67,6 +69,7 @@ export type PlaybackViewInput = Pick<
 	| "webcamCropPreviewContentStyle"
 	| "webcamVideoRef"
 	| "handleWebcamMediaReady"
+	| "handleWebcamBlurFrame"
 	| "captionFontReady"
 	| "activeCaptionLayout"
 	| "autoCaptionSettings"
@@ -134,6 +137,7 @@ export function PlaybackView(input: PlaybackViewInput) {
 		webcamCropPreviewContentStyle,
 		webcamVideoRef,
 		handleWebcamMediaReady,
+		handleWebcamBlurFrame,
 		te,
 		annotationFrameStore,
 		clipPlaybackRef,
@@ -307,7 +311,14 @@ export function PlaybackView(input: PlaybackViewInput) {
 											className="pointer-events-none absolute"
 											style={webcamCropPreviewContentStyle}
 										>
-											<video
+											<WebcamBackgroundBlurPreview
+												backgroundBlur={
+													webcam.enabled && webcam.backgroundBlur
+														? webcam.backgroundBlur
+														: DEFAULT_WEBCAM_BACKGROUND_BLUR
+												}
+												sourceKey={`editor:${webcamVideoPath}`}
+												onBlurFrame={handleWebcamBlurFrame}
 												crossOrigin="anonymous"
 												ref={webcamVideoRef}
 												src={webcamVideoPath}

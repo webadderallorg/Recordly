@@ -9,6 +9,7 @@ import {
 	useRef,
 } from "react";
 import { toast } from "@/components/ui/toast";
+import { DEFAULT_WEBCAM_BACKGROUND_BLUR } from "@/lib/webcamBackgroundBlur";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { EditorHistoryStack } from "../editorHistory";
 import { persistEditorHistory, restoreEditorHistory } from "../editorHistoryPersistence";
@@ -129,6 +130,7 @@ export function useProjectLifecycle(input: Input) {
 				const restored = await window.electronAPI.prepareCheckpointMedia({
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
+					webcamBackgroundBlur: editor.webcam.backgroundBlur,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
 				});
 				if (!restored.success) return false;
@@ -139,6 +141,7 @@ export function useProjectLifecycle(input: Input) {
 					{
 						videoPath: sourcePath,
 						webcamPath: editor.webcam.sourcePath,
+						webcamBackgroundBlur: editor.webcam.backgroundBlur,
 						timeOffsetMs: editor.webcam.timeOffsetMs,
 					},
 					{ preserveProjectPath: Boolean(path) },
@@ -360,11 +363,16 @@ export function useProjectLifecycle(input: Input) {
 	);
 
 	const syncRecordingSessionWebcam = useCallback(
-		async (webcamPath: string | null, offset?: number) => {
+		async (
+			webcamPath: string | null,
+			offset?: number,
+			webcamBackgroundBlur = appearance.webcam.backgroundBlur,
+		) => {
 			if (!input.currentSourcePath || !window.electronAPI.setCurrentRecordingSession) return;
 			await window.electronAPI.setCurrentRecordingSession(
 				{
 					videoPath: input.currentSourcePath,
+					webcamBackgroundBlur,
 					webcamPath,
 					timeOffsetMs:
 						webcamPath && Number.isFinite(offset)
@@ -376,7 +384,12 @@ export function useProjectLifecycle(input: Input) {
 				{ preserveProjectPath: Boolean(project.currentProjectPath) },
 			);
 		},
-		[input.currentSourcePath, project.currentProjectPath, appearance.webcam.timeOffsetMs],
+		[
+			input.currentSourcePath,
+			project.currentProjectPath,
+			appearance.webcam.timeOffsetMs,
+			appearance.webcam.backgroundBlur,
+		],
 	);
 	const syncActiveVideoSource = useCallback(
 		async (sourcePath: string, webcamPath?: string | null) => {
@@ -384,6 +397,7 @@ export function useProjectLifecycle(input: Input) {
 				await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
+						webcamBackgroundBlur: appearance.webcam.backgroundBlur,
 						webcamPath,
 						timeOffsetMs: appearance.webcam.timeOffsetMs,
 					},
@@ -394,7 +408,11 @@ export function useProjectLifecycle(input: Input) {
 					preserveProjectPath: Boolean(project.currentProjectPath),
 				});
 		},
-		[appearance.webcam.timeOffsetMs, project.currentProjectPath],
+		[
+			appearance.webcam.timeOffsetMs,
+			appearance.webcam.backgroundBlur,
+			project.currentProjectPath,
+		],
 	);
 	const resetSourceScopedEditorState = useCallback(() => {
 		const current = inputRef.current;
@@ -434,12 +452,17 @@ export function useProjectLifecycle(input: Input) {
 			...previous,
 			enabled: true,
 			sourcePath: result.path ?? null,
+			backgroundBlur: DEFAULT_WEBCAM_BACKGROUND_BLUR,
 			loop: true,
 			hideAfterMs: undefined,
 			visibleRanges: undefined,
 			timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 		}));
-		await syncRecordingSessionWebcam(result.path, DEFAULT_WEBCAM_TIME_OFFSET_MS);
+		await syncRecordingSessionWebcam(
+			result.path,
+			DEFAULT_WEBCAM_TIME_OFFSET_MS,
+			DEFAULT_WEBCAM_BACKGROUND_BLUR,
+		);
 		toast.success(input.t("settings.effects.webcamFootageAdded"));
 	}, [appearance.setWebcam, syncRecordingSessionWebcam, input.t]);
 	const handleClearWebcam = useCallback(async () => {

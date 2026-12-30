@@ -276,6 +276,32 @@ describe("editorPreferences", () => {
 		expect(normalizeEditorPreferences({ exportQuality: "hd" }).exportQuality).toBe("hd");
 	});
 
+	it("normalizes and persists webcam background blur preferences", () => {
+		const localStorage = createStorageMock();
+		vi.stubGlobal("localStorage", localStorage);
+
+		expect(
+			normalizeEditorPreferences({
+				webcam: {
+					...DEFAULT_EDITOR_PREFERENCES.webcam,
+					backgroundBlur: { enabled: true, amount: 99 },
+				},
+			}).webcam.backgroundBlur,
+		).toEqual({ enabled: true, amount: 20 });
+
+		saveEditorPreferences({
+			webcam: {
+				...DEFAULT_EDITOR_PREFERENCES.webcam,
+				backgroundBlur: { enabled: true, amount: 7 },
+			},
+		});
+
+		expect(loadEditorPreferences().webcam.backgroundBlur).toEqual({
+			enabled: true,
+			amount: 7,
+		});
+	});
+
 	it("defaults cursor preferences to Tahoe at 2.5x with gentler sway", () => {
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorStyle).toBe("tahoe");
 		expect(DEFAULT_EDITOR_PREFERENCES.cursorSize).toBe(2.5);
@@ -813,6 +839,41 @@ describe("source-specific webcam metadata", () => {
 		expect(snapshot).toMatchObject({ padding: { top: 30 }, backgroundBlur: 3 });
 		expect(snapshot).not.toHaveProperty("webcam");
 		vi.unstubAllGlobals();
+	});
+
+	it("distinguishes a legacy webcam style from an explicit blur-off choice after a save", () => {
+		const webcam = {
+			...DEFAULT_EDITOR_PREFERENCES.webcam,
+			backgroundBlur: undefined,
+			roundnessVersion: 1,
+			width: 42,
+		};
+		const off = { enabled: false, amount: 14 };
+		vi.stubGlobal(
+			"localStorage",
+			createStorageMock({
+				[EDITOR_PRESETS_STORAGE_KEY]: JSON.stringify([
+					{ id: "legacy", name: "Legacy", snapshot: { webcam } },
+					{
+						id: "off",
+						name: "Off",
+						snapshot: { webcam: { ...webcam, backgroundBlur: off } },
+					},
+				]),
+			}),
+		);
+		try {
+			expect(saveEditorPresets(loadEditorPresets())).toBe(true);
+			const presets = loadEditorPresets();
+			const legacy = presets.find(({ id }) => id === "legacy")?.snapshot.webcam;
+			expect(legacy).toMatchObject({ width: 42 });
+			expect(legacy).not.toHaveProperty("backgroundBlur");
+			expect(presets.find(({ id }) => id === "off")?.snapshot.webcam?.backgroundBlur).toEqual(
+				off,
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it("does not copy imported source ranges into a reusable style preset", () => {

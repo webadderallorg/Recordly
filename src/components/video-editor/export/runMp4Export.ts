@@ -19,6 +19,7 @@ import {
 } from "./exportPersistence";
 import { prepareExportRouteMemory } from "./exportRouteMemory";
 import {
+	createWebcamBlurFallbackHandler,
 	showCaptionSidecarWarning,
 	showExportErrorToast,
 	trackOmittedExportLayers,
@@ -171,6 +172,7 @@ export async function runMp4Export(context: ExportBranchContext): Promise<Export
 		maxPendingFrames: smokeExportConfig.maxPendingFrames,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
+		onWebcamBackgroundBlurWarning: createWebcamBlurFallbackHandler(context),
 		onBackendAttempt: diagnostics.backend,
 		...buildExportRenderOptions({
 			appearance,

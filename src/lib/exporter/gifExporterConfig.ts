@@ -55,6 +55,7 @@ export interface GifExporterConfig extends ExportDiagnosticCallbacks {
 	videoPadding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	onWebcamBackgroundBlurWarning?: () => void;
 	webcamUrl?: string | null;
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];
@@ -158,6 +159,7 @@ export function buildGifFrameRendererConfig(
 		padding: config.padding,
 		cropRegion: config.cropRegion,
 		webcam: config.webcam,
+		onWebcamBackgroundBlurWarning: config.onWebcamBackgroundBlurWarning,
 		webcamUrl: config.webcamUrl,
 		videoWidth: videoInfo.width,
 		videoHeight: videoInfo.height,

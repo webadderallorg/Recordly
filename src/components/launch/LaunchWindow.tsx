@@ -116,6 +116,8 @@ function LaunchWindowContent() {
 		setWebcamEnabled,
 		webcamDeviceId,
 		setWebcamDeviceId,
+		webcamBackgroundBlur,
+		setWebcamBackgroundBlur,
 		countdownDelay,
 		setCountdownDelay,
 		preparePermissions,
@@ -548,6 +550,8 @@ function LaunchWindowContent() {
 				videoDevices={videoDevices}
 				webcamDeviceId={webcamDeviceId}
 				selectedVideoDeviceId={selectedVideoDeviceId}
+				backgroundBlur={webcamBackgroundBlur}
+				onBackgroundBlurChange={setWebcamBackgroundBlur}
 				onSelectVideoDevice={(deviceId) => {
 					setWebcamEnabled(true);
 					setSelectedVideoDeviceId(deviceId);
@@ -687,6 +691,8 @@ function LaunchWindowContent() {
 						{!showRecordingWebcamPreview && hudBar}
 						{showRecordingWebcamPreview && (
 							<FloatingWebcamPreviewView
+								backgroundBlur={webcamBackgroundBlur}
+								sourceKey={`launch:${webcamDeviceId ?? "default"}`}
 								preview={webcamPreview}
 								hudBar={hudBar}
 								finishHudTransition={finishHudTransition}

@@ -47,6 +47,7 @@ export interface VideoExporterConfig extends ExportConfig {
 	videoPadding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	onWebcamBackgroundBlurWarning?: () => void;
 	webcamUrl?: string | null;
 	annotationRegions?: AnnotationRegion[];
 	autoCaptions?: CaptionCue[];

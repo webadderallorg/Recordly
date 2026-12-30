@@ -38,6 +38,12 @@ export function useEditorPresets({
 	const currentSignatures = useMemo(
 		() => ({
 			withWebcam: serializeEditorPresetSnapshot(currentSnapshot),
+			withoutBlur: currentSnapshot.webcam
+				? serializeEditorPresetSnapshot({
+						...currentSnapshot,
+						webcam: { ...currentSnapshot.webcam, backgroundBlur: undefined },
+					})
+				: undefined,
 			withoutWebcam: serializeEditorPresetSnapshot({ ...currentSnapshot, webcam: undefined }),
 		}),
 		[currentSnapshot],
@@ -60,7 +66,11 @@ export function useEditorPresets({
 	const currentEditorPreset = useMemo(() => {
 		const matches = ({ id, snapshot }: EditorPreset) =>
 			savedSignatures.get(id) ===
-			(snapshot.webcam ? currentSignatures.withWebcam : currentSignatures.withoutWebcam);
+			(!snapshot.webcam
+				? currentSignatures.withoutWebcam
+				: snapshot.webcam.backgroundBlur
+					? currentSignatures.withWebcam
+					: currentSignatures.withoutBlur);
 		const selected = editorPresets.find((preset) => preset.id === activePresetId);
 		if (selected && matches(selected)) return selected;
 		return matchesDefault ? null : (editorPresets.find(matches) ?? null);

@@ -47,6 +47,7 @@ export interface FrameRenderConfig extends Pick<ExportDiagnosticCallbacks, "onDi
 	padding?: Padding | number;
 	cropRegion: CropRegion;
 	webcam?: WebcamOverlaySettings;
+	onWebcamBackgroundBlurWarning?: () => void;
 	webcamUrl?: string | null;
 	videoWidth: number;
 	videoHeight: number;

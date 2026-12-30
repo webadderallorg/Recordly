@@ -19,6 +19,9 @@ function createContext() {
 		recordingActive: { current: false },
 		browserFinalizing: { current: false },
 		recordingStartGeneration: { current: 0 },
+		recordingWebcamBlur: { current: null },
+		refreshWebcamBackgroundBlur: vi.fn().mockResolvedValue({ enabled: false, amount: 15 }),
+		webcamBackgroundBlur: { enabled: true, amount: 17 },
 		hasPromptedForReselect: { current: true },
 		pendingStart: { current: null as Promise<void> | null },
 		setStarting: vi.fn(),
@@ -102,6 +105,7 @@ describe("recording startup coordination", () => {
 			useNativeWindowsCapture: false,
 		});
 		await start(context);
+		expect(context.recordingWebcamBlur.current).toEqual({ enabled: false, amount: 15 });
 		expect(startNativeRecorder).toHaveBeenCalledWith(
 			context,
 			expect.objectContaining({ shouldWarmStartNativeCapture: true }),

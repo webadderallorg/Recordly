@@ -10,6 +10,7 @@ import { hideCursor } from "../../cursorHider";
 import { applyWindowControl } from "../../windowControls";
 import { COUNTDOWN_SETTINGS_FILE, SHORTCUTS_FILE } from "../constants";
 import { recordingFocus } from "../recording/focus";
+import { normalizeRecordingPreferences } from "../recordingPreferences";
 import {
 	type RecordingPreferencesPatch,
 	recordingPreferencesStore,
@@ -166,31 +167,12 @@ export function registerSettingsHandlers() {
 	// ---------------------------------------------------------------------------
 	ipcMain.handle("get-recording-preferences", async () => {
 		try {
-			const parsed = await recordingPreferencesStore.read();
 			return {
 				success: true,
-				microphoneEnabled: parsed.microphoneEnabled === true,
-				microphoneDeviceId:
-					typeof parsed.microphoneDeviceId === "string"
-						? parsed.microphoneDeviceId
-						: undefined,
-				systemAudioEnabled: parsed.systemAudioEnabled === true,
-				webcamEnabled: parsed.webcamEnabled === true,
-				webcamDeviceId:
-					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
-				// Shown by default; only an explicit "hide" is remembered as hidden.
-				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
+				...normalizeRecordingPreferences(await recordingPreferencesStore.read()),
 			};
 		} catch {
-			return {
-				success: true,
-				microphoneEnabled: false,
-				microphoneDeviceId: undefined,
-				systemAudioEnabled: false,
-				webcamEnabled: false,
-				webcamDeviceId: undefined,
-				floatingWebcamPreviewVisible: true,
-			};
+			return { success: false, ...normalizeRecordingPreferences(undefined) };
 		}
 	});
 
@@ -198,14 +180,29 @@ export function registerSettingsHandlers() {
 		return getBrowserMicrophoneProfileFromEnv();
 	});
 
-	ipcMain.handle("set-recording-preferences", async (_, prefs: RecordingPreferencesPatch) => {
+	ipcMain.handle("set-recording-preferences", async (event, prefs: RecordingPreferencesPatch) => {
 		try {
 			await recordingPreferencesStore.update(prefs);
-			return { success: true };
 		} catch (error) {
 			console.error("Failed to save recording preferences:", error);
 			return { success: false, error: String(error) };
 		}
+		if (prefs.webcamBackgroundBlur !== undefined) {
+			for (const win of BrowserWindow.getAllWindows()) {
+				if (
+					win.isDestroyed() ||
+					win.webContents === event.sender ||
+					win.webContents.isDestroyed()
+				)
+					continue;
+				try {
+					win.webContents.send("webcam-blur-preference-changed");
+				} catch (error) {
+					console.warn("Could not deliver webcam blur change:", error);
+				}
+			}
+		}
+		return { success: true };
 	});
 
 	ipcMain.handle("get-countdown-delay", async () => {

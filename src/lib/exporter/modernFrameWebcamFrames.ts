@@ -118,7 +118,10 @@ export class FrameWebcamFrames {
 			const usesDefaultCropRegion = isWebcamCropRegionDefault(
 				this.context.config.webcam?.cropRegion,
 			);
+			// Segmentation replaces a video element with a reusable canvas.
+			// Keep a synchronized copy even without a crop so slow seeks can reuse it.
 			const needsCacheBackedSource =
+				this.context.config.webcam?.backgroundBlur?.enabled ||
 				!usesDefaultCropRegion ||
 				(typeof HTMLVideoElement !== "undefined" && liveSource instanceof HTMLVideoElement);
 

@@ -9,6 +9,7 @@
 	},
 	"include": [
 		"vite.config.ts",
+		"webcamSegmentationAssets.ts",
 		"scripts/electronDevProcessLifecycle.ts",
 		"scripts/electronDevRuntime.ts"
 	]

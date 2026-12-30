@@ -63,7 +63,7 @@ export async function renderFrame(
 			await context.syncBackgroundFrame(backgroundTimelineTimestamp / 1_000_000);
 		}
 		context.app.renderer.render(context.app.stage);
-		context.compositeWithShadows(false);
+		await context.compositeWithShadows(false);
 		return;
 	}
 
@@ -172,7 +172,7 @@ export async function renderFrame(
 	context.app.renderer.render(context.app.stage);
 
 	// Composite with shadows to final output canvas
-	context.compositeWithShadows();
+	await context.compositeWithShadows();
 
 	// Draw device frame overlay on top of video content
 

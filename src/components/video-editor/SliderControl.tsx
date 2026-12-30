@@ -60,6 +60,7 @@ interface SliderControlProps {
 	max: number;
 	step: number;
 	onChange: (value: number) => void;
+	onCommit?: (value: number) => void;
 	formatValue: (value: number) => string;
 }
 export const SliderControl = memo(function SliderControl({
@@ -73,16 +74,29 @@ export const SliderControl = memo(function SliderControl({
 	max,
 	step,
 	onChange,
+	onCommit,
 	formatValue,
 }: SliderControlProps) {
 	const thumbRef = useRef<HTMLDivElement>(null);
-	const pointerActive = useRef(false);
+	// Pointer events can outpace the controlled value, including a return
+	// to the original setting before the parent renders.
+	const lastDragValue = useRef<number | null>(null);
 	const [dragValue, setDragValue] = useState<number | null>(null);
 	const isPointerDragging = dragValue !== null;
-	const endPointerDrag = useCallback(() => {
-		pointerActive.current = false;
-		setDragValue(null);
+	// HeroUI and the window can both end a drag. Consume the last snapped
+	// value once, including when focus leaves the window mid-drag.
+	const pendingCommit = useRef<(() => void) | null>(null);
+	const commit = useCallback(() => {
+		const save = pendingCommit.current;
+		pendingCommit.current = null;
+		save?.();
 	}, []);
+	useEffect(() => commit, [commit]);
+	const endPointerDrag = useCallback(() => {
+		commit();
+		lastDragValue.current = null;
+		setDragValue(null);
+	}, [commit]);
 
 	useEffect(() => {
 		if (!isPointerDragging) return;
@@ -111,14 +125,22 @@ export const SliderControl = memo(function SliderControl({
 			step={isPointerDragging ? pointerStep : step}
 			onChange={(nextValue) => {
 				const next = Number(nextValue);
-				if (pointerActive.current) setDragValue(next);
+				const dragging = lastDragValue.current !== null;
+				if (dragging) setDragValue(next);
 				const snapped = Number(
 					Math.min(
 						max,
 						Math.max(min, min + Math.round((next - min) / step) * step),
 					).toFixed(10),
 				);
-				if (snapped !== value) onChange(snapped);
+				if (snapped !== (lastDragValue.current ?? value)) {
+					if (dragging) lastDragValue.current = snapped;
+					onChange(snapped);
+					if (onCommit) {
+						if (dragging) pendingCommit.current = () => onCommit(snapped);
+						else onCommit(snapped);
+					}
+				}
 			}}
 			onChangeEnd={endPointerDrag}
 			className={hideLabel ? "my-1 w-full gap-y-0" : "my-1 w-full gap-y-2"}
@@ -138,7 +160,7 @@ export const SliderControl = memo(function SliderControl({
 					onPointerDownCapture={(event) => {
 						if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey)
 							return;
-						pointerActive.current = true;
+						lastDragValue.current = value;
 						setDragValue(value);
 					}}
 				>

@@ -36,6 +36,7 @@ function createContext() {
 		notifyRecordingFinalizationFailure: vi.fn().mockResolvedValue(undefined),
 		finalizeRecordingSession: vi.fn().mockResolvedValue(undefined),
 		webcamTimeOffsetMs: { current: 0 },
+		webcamBackgroundBlur: { enabled: true, amount: 17 },
 		hideEditorOverlayCursorByDefault: { current: false },
 		captureSourceKind: { current: "window" as "screen" | "window" },
 		storeMicrophoneSidecar: vi.fn().mockResolvedValue(true),
@@ -47,7 +48,7 @@ function createContext() {
 	context.openLoadingEditor = vi.fn(session.openLoadingEditor);
 	context.finalizeRecordingSession = vi.fn(session.finalizeRecordingSession);
 	context.notifyRecordingFinalizationFailure = vi.fn(session.notifyRecordingFinalizationFailure);
-	return context;
+	return { ...context, recordingWebcamBlur: session.recordingWebcamBlur };
 }
 const api = {
 	stopNativeScreenRecording: vi.fn(),
@@ -154,7 +155,10 @@ describe("recording stop editor handoff", () => {
 		expect(api.finishRecordingEditor).toHaveBeenCalledOnce();
 		expect(api.setCurrentVideoPath).toHaveBeenCalledWith(
 			"/recordings/completed.mp4",
-			expect.objectContaining({ captureSourceKind: "window" }),
+			expect.objectContaining({
+				captureSourceKind: "window",
+				webcamBackgroundBlur: context.webcamBackgroundBlur,
+			}),
 		);
 		expect(context.openLoadingEditor.mock.invocationCallOrder[0]).toBeLessThan(
 			context.finalizeRecordingSession.mock.invocationCallOrder[0],
@@ -273,4 +277,20 @@ it("publishes the Stop callback only after the render commits", () => {
 	commit();
 	stopRecording.current();
 	expect(api.stopNativeScreenRecording).toHaveBeenCalledOnce();
+});
+
+it("uses the take's launch settings in both late native sidecar updates", async () => {
+	const context = createContext();
+	const blur = context.webcamBackgroundBlur;
+	context.webcamBackgroundBlur = { enabled: false, amount: 12 };
+	context.stopWebcamRecorder.mockResolvedValue("/camera.mp4");
+	api.stopNativeScreenRecording.mockResolvedValue({ success: true, path: "/take.mp4" });
+	stop(context);
+	await vi.waitFor(() => expect(api.setCurrentRecordingSession).toHaveBeenCalledTimes(2));
+	expect(api.setCurrentVideoPath).toHaveBeenCalledWith(
+		"/take.mp4",
+		expect.objectContaining({ webcamBackgroundBlur: blur }),
+	);
+	for (const [session] of api.setCurrentRecordingSession.mock.calls)
+		expect(session.webcamBackgroundBlur).toEqual(blur);
 });
