@@ -24,7 +24,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 		shouldDeferAnnouncements,
 		shouldDeferAnnouncements,
 	);
-	const shownThisSessionRef = useRef(new Set<string>());
+	const session = useRef(new Map<string, "shown" | "interrupted">());
 
 	useEffect(() => {
 		if (deferred) return;
@@ -42,6 +42,11 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				return;
 			}
 
+			// Resume the interrupted impression without spending another one. Only adjust
+			// the selection snapshot, so expiry, audience and dismissals still apply.
+			for (const [id, status] of session.current) {
+				if (status === "interrupted" && impressionCounts[id] > 0) impressionCounts[id]--;
+			}
 			const notifications = selectAnnouncements({
 				bundled: BUNDLED_ANNOUNCEMENT_FEED.announcements,
 				remote: parseAnnouncementFeed(remoteFeed).announcements,
@@ -54,9 +59,8 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 				.slice(0, MAX_NOTIFICATIONS_PER_LOAD);
 
 			for (const announcement of notifications) {
-				if (shownThisSessionRef.current.has(announcement.id)) {
-					continue;
-				}
+				const previous = session.current.get(announcement.id);
+				if (previous === "shown") continue;
 
 				const dismiss = () => dismissAnnouncements([announcement.id]);
 				const controls = {
@@ -81,6 +85,7 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 							(announcement.displayDurationSeconds ??
 								DEFAULT_NOTIFICATION_DURATION_SECONDS) * 1_000,
 						onDismiss: dismiss,
+						onSilenced: () => session.current.set(announcement.id, "interrupted"),
 						action:
 							action && controls.action
 								? {
@@ -111,8 +116,8 @@ export function LiveAnnouncementNotifications({ audience }: { audience: Announce
 					},
 				);
 				if (key === SUPPRESSED_TOAST) return;
-				shownThisSessionRef.current.add(announcement.id);
-				recordAnnouncementImpression(announcement.id);
+				session.current.set(announcement.id, "shown");
+				if (!previous) recordAnnouncementImpression(announcement.id);
 			}
 		};
 

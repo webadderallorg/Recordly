@@ -14,6 +14,7 @@ type Options = {
 	duration?: number;
 	action?: { label: ReactNode; onClick: () => void };
 	onDismiss?: () => void;
+	onSilenced?: () => void;
 	copyable?: boolean;
 };
 type Variant = "default" | "accent" | "success" | "warning" | "danger";
@@ -24,11 +25,17 @@ function canSilence(variant: Variant) {
 }
 
 // Closing via HeroUI invokes onClose. A focus change must not persist a dismissal.
-const silencedOnFocus = new Map<string, { hidden: boolean }>();
+const silencedOnFocus = new Map<
+	string,
+	{ hidden: boolean; onSilenced?: () => void; id?: string | number }
+>();
 subscribeToFocusMode(() => {
 	if (!isFocusModeEnabled()) return;
 	for (const [key, entry] of silencedOnFocus) {
 		entry.hidden = true;
+		silencedOnFocus.delete(key);
+		if (entry.id !== undefined && ids.get(entry.id) === key) ids.delete(entry.id);
+		entry.onSilenced?.();
 		heroToast.close(key);
 	}
 });
@@ -132,7 +139,7 @@ function presentToast(title: ReactNode, options: Options = {}, variant: Variant 
 	) : (
 		displayTitle
 	);
-	const entry = { hidden: false };
+	const entry = { hidden: false, id: options.id, onSilenced: options.onSilenced };
 	const nativeOptions = {
 		variant,
 		description: reportable ? (
