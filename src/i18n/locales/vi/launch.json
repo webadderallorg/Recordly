@@ -70,6 +70,8 @@
 		"enableFocusMode": "Bật chế độ tập trung",
 		"disableFocusMode": "Tắt chế độ tập trung",
 		"focusModeUnavailable": "Nền tảng này không hỗ trợ chế độ tập trung",
+		"loadingFocusMode": "Đang kiểm tra chế độ tập trung…",
+		"retryFocusMode": "Kiểm tra lại chế độ tập trung",
 		"focusModeError": "Không thể thay đổi chế độ tập trung"
 	},
 	"sourceSelector": {

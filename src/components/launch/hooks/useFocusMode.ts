@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "../../../contexts/I18nContext";
 import { applyFocusMode, watchFocusMode } from "../../../lib/focusModeSync";
@@ -16,16 +16,24 @@ export function useFocusMode() {
 	const [focusModeEnabled, setFocusModeEnabled] = useState<boolean>();
 	const [retryRead, setRetryRead] = useState<() => void>();
 	const [focusModeSupported, setFocusModeSupported] = useState(true);
+	const revision = useRef(0);
 	const [saving, setSaving] = useState(false);
 	const focusModeLoading = saving || (focusModeEnabled === undefined && !retryRead);
 
 	const applyState = useCallback((enabled: boolean, supported: boolean) => {
+		revision.current++;
 		setRetryRead(undefined);
 		setFocusModeEnabled(enabled);
 		setFocusModeSupported(supported);
 	}, []);
 
-	useEffect(() => watchFocusMode(applyState, (retry) => setRetryRead(() => retry)), [applyState]);
+	useEffect(() => {
+		const stop = watchFocusMode(applyState, (retry) => setRetryRead(() => retry));
+		return () => {
+			revision.current++;
+			stop();
+		};
+	}, [applyState]);
 
 	// ── Toggle ────────────────────────────────────────────────────────────────
 	const toggleFocusMode = useCallback(async () => {
@@ -37,12 +45,16 @@ export function useFocusMode() {
 		}
 
 		const next = !focusModeEnabled;
+		const requestedAt = revision.current;
 		setSaving(true);
 
 		try {
 			const result = await window.electronAPI?.setFocusMode?.(next);
 
 			if (result?.success) {
+				// Main broadcasts to the sender too. Only use the reply as a fallback
+				// if no confirmed update arrived while this request was in flight.
+				if (revision.current !== requestedAt) return;
 				applyFocusMode(result.enabled);
 				applyState(result.enabled, result.supported);
 			} else {

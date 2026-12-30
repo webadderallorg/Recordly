@@ -70,6 +70,8 @@
 		"enableFocusMode": "Odak modunu etkinleştir",
 		"disableFocusMode": "Odak modunu kapat",
 		"focusModeUnavailable": "Bu platformda odak modu kullanılamıyor",
+		"loadingFocusMode": "Odak modu kontrol ediliyor…",
+		"retryFocusMode": "Odak modunu tekrar kontrol et",
 		"focusModeError": "Odak modu değiştirilemedi"
 	},
 	"sourceSelector": {

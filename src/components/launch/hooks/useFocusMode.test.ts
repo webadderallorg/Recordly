@@ -31,6 +31,11 @@ vi.mock("react", async () => {
 	const actual = await vi.importActual<typeof import("react")>("react");
 	return {
 		...actual,
+		useRef: (initial: unknown) => {
+			const idx = stateIndex++;
+			if (!stateMap.has(idx)) stateMap.set(idx, { current: initial });
+			return stateMap.get(idx);
+		},
 		useState: (initial: unknown) => {
 			const idx = stateIndex++;
 			if (!stateMap.has(idx)) {
@@ -187,6 +192,24 @@ describe("useFocusMode hook", () => {
 		await Promise.resolve();
 		expect(setFocusModeEnabledRefMock).toHaveBeenCalledExactlyOnceWith(true);
 		expect(setFocusModeInitializedMock).toHaveBeenCalled();
+	});
+
+	it("keeps a newer broadcast when an earlier toggle completes late", async () => {
+		const enabled = { success: true, enabled: true, supported: true };
+		const disabled = { ...enabled, enabled: false };
+		mockGetFocusModeStatus.mockResolvedValueOnce(enabled);
+		mockSetFocusMode.mockResolvedValueOnce(disabled);
+		await runHook();
+		const result = await runHook(false);
+		const pending = result.toggleFocusMode();
+		listenerCallback!(disabled);
+		listenerCallback!(enabled);
+		await pending;
+		expect(mockSetFocusMode).toHaveBeenCalledWith(false);
+		expect(setFocusModeEnabledRefMock).toHaveBeenLastCalledWith(true);
+		const latest = await runHook(false);
+		expect(latest.focusModeEnabled).toBe(true);
+		expect(latest.focusModeLoading).toBe(false);
 	});
 
 	it("toggles focus mode and calls setFocusMode", async () => {

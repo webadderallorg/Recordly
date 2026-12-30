@@ -96,7 +96,6 @@ function LaunchWindowContent() {
 	const t = useScopedT("launch");
 	const captureT = useScopedT("capture");
 	const { openId } = useLaunchPopoverCoordinator();
-	const settingsT = useScopedT("settings");
 	const { readFailed, focusModeEnabled, focusModeSupported, focusModeLoading, toggleFocusMode } =
 		useFocusMode();
 	let focusModeLabel = focusModeEnabled
@@ -105,10 +104,10 @@ function LaunchWindowContent() {
 	let focusModeIcon = focusModeEnabled ? <BellOffIcon size={18} /> : <BellIcon size={18} />;
 	if (!focusModeSupported) focusModeLabel = t("recording.focusModeUnavailable");
 	else if (readFailed) {
-		focusModeLabel = settingsT("application.retry");
+		focusModeLabel = t("recording.retryFocusMode");
 		focusModeIcon = <ArrowClockwise size={18} />;
 	} else if (focusModeEnabled === undefined) {
-		focusModeLabel = settingsT("application.loading");
+		focusModeLabel = t("recording.loadingFocusMode");
 		focusModeIcon = <Spinner size="sm" />;
 	}
 	const [discarding, setDiscarding] = useState(false);

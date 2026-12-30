@@ -59,6 +59,8 @@
 		"enableFocusMode": "Activer le mode concentration",
 		"disableFocusMode": "Désactiver le mode concentration",
 		"focusModeUnavailable": "Le mode concentration n'est pas disponible sur cette plateforme",
+		"loadingFocusMode": "Vérification du mode concentration…",
+		"retryFocusMode": "Vérifier à nouveau le mode concentration",
 		"focusModeError": "Impossible de modifier le mode concentration",
 		"update": {
 			"update": "Mettre à jour",

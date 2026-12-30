@@ -59,6 +59,8 @@
 		"enableFocusMode": "Enable focus mode",
 		"disableFocusMode": "Disable focus mode",
 		"focusModeUnavailable": "Focus mode unavailable on this platform",
+		"loadingFocusMode": "Checking focus mode…",
+		"retryFocusMode": "Retry checking focus mode",
 		"focusModeError": "Failed to change focus mode",
 		"update": {
 			"update": "Update",

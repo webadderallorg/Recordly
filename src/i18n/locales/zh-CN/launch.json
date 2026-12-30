@@ -59,6 +59,8 @@
 		"enableFocusMode": "开启专注模式",
 		"disableFocusMode": "关闭专注模式",
 		"focusModeUnavailable": "专注模式在此平台上不可用",
+		"loadingFocusMode": "正在检查专注模式…",
+		"retryFocusMode": "重新检查专注模式",
 		"focusModeError": "更改专注模式失败",
 		"update": {
 			"update": "更新",

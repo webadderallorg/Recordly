@@ -59,6 +59,8 @@
 		"enableFocusMode": "집중 모드 사용",
 		"disableFocusMode": "집중 모드 사용 안 함",
 		"focusModeUnavailable": "이 플랫폼에서는 집중 모드를 사용할 수 없습니다",
+		"loadingFocusMode": "집중 모드 확인 중…",
+		"retryFocusMode": "집중 모드 다시 확인",
 		"focusModeError": "집중 모드를 변경하지 못했습니다",
 		"update": {
 			"update": "업데이트",
