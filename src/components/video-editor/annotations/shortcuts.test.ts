@@ -71,3 +71,9 @@ it("defaults new manual and imported blocks to Keyboard and keeps existing choic
 	expect(shortcutKeys("Ctrl++")).toEqual(["Ctrl", "+"]);
 	expect(shortcutKeys("Win+Shift+ArrowLeft")).toEqual(["Win", "⇧", "←"]);
 });
+
+it("keeps Windows shortcuts portable across hosts", () => {
+	expect(shortcutKeys("Windows Key+Shift+PrintScreen")).toEqual(["Win", "⇧", "PrtSc"]);
+	expect(shortcutKeys("ctrl+alt+del")).toEqual(["Ctrl", "Alt", "Delete"]);
+	expect(shortcutKeys("AltGr+Page Down")).toEqual(["AltGr", "PgDn"]);
+});

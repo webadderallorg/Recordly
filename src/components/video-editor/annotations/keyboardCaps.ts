@@ -1,25 +1,50 @@
+import { drawKeyIcon } from "./keyboardIcons";
+
 // Shared design coordinates keep the faces, gaps and legends proportional at any export size.
 const gap = 70;
 const faceHeight = 408;
 const groupHeight = 592;
 const modifiers = new Map([
-	["⇪", { name: "caps lock", symbol: "⇪", width: 872 }],
-	["⌘", { name: "command", symbol: "⌘", width: 668 }],
-	["⇧", { name: "shift", symbol: "⇧", width: 594 }],
-	["⌥", { name: "option", symbol: "⌥", width: 646 }],
-	["Ctrl", { name: "control", symbol: "⌃", width: 646 }],
-	["Alt", { name: "alt", symbol: "⌥", width: 510 }],
-	["Win", { name: "windows", symbol: "⊞", width: 668 }],
-	["fn", { name: "function", symbol: "fn", width: 646 }],
-	["Return", { name: "return", symbol: "↩", width: 660 }],
-	["Enter", { name: "enter", symbol: "↵", width: 600 }],
-	["Backspace", { name: "backspace", symbol: "⌫", width: 820 }],
-	["Delete", { name: "delete", symbol: "⌦", width: 620 }],
-	["Tab", { name: "tab", symbol: "⇥", width: 550 }],
-	["Esc", { name: "esc", symbol: "⎋", width: 480 }],
-	["Space", { name: "space", symbol: "␣", width: 1000 }],
-	["Home", { name: "home", symbol: "↖", width: 600 }],
-	["End", { name: "end", symbol: "↘", width: 550 }],
+	["⇪", { name: "caps lock", width: 872 }],
+	["⌘", { name: "command", width: 668 }],
+	["⇧", { name: "shift", width: 594 }],
+	["⌥", { name: "option", width: 646 }],
+	["Ctrl", { name: "control", width: 646 }],
+	["Alt", { name: "alt", width: 510 }],
+	["Win", { name: "windows", width: 668 }],
+	["fn", { name: "function", width: 646 }],
+	["Return", { name: "return", width: 660 }],
+	["Enter", { name: "enter", width: 600 }],
+	["Backspace", { name: "backspace", width: 820 }],
+	["Delete", { name: "delete", width: 620 }],
+	["Tab", { name: "tab", width: 550 }],
+	["Esc", { name: "esc", width: 480 }],
+	["Space", { name: "space", width: 1000 }],
+	["Home", { name: "home", width: 600 }],
+	["End", { name: "end", width: 550 }],
+	["PgUp", { name: "page up", width: 720 }],
+	["PgDn", { name: "page down", width: 860 }],
+	["Ins", { name: "Ins", width: 480 }],
+	["PrtSc", { name: "PrtSc", width: 600 }],
+	["AltGr", { name: "AltGr", width: 620 }],
+	["Num Lock", { name: "Num Lock", width: 850 }],
+	["Scroll Lock", { name: "Scroll Lock", width: 920 }],
+	["Pause", { name: "Pause", width: 630 }],
+	["Menu", { name: "Menu", width: 610 }],
+]);
+
+const windowsKeys = new Set([
+	"Win",
+	"AltGr",
+	"Ins",
+	"PrtSc",
+	"Num Lock",
+	"Scroll Lock",
+	"Pause",
+	"Menu",
+	"PgUp",
+	"PgDn",
+	"Enter",
 ]);
 
 export function drawKeyboard(
@@ -35,6 +60,8 @@ export function drawKeyboard(
 		ctx.font = weight + " " + size + "px system-ui, sans-serif";
 	};
 	font(186);
+	const mac = keys.some((k) => k === "⌘" || k === "⌥");
+	const windows = keys.some((k) => !mac && (windowsKeys.has(k) || k === "Alt" || k === "Ctrl"));
 	const caps = keys.map((key) => {
 		const modifier = modifiers.get(key);
 		return {
@@ -91,13 +118,24 @@ export function drawKeyboard(
 		if (modifier) {
 			ctx.fillStyle = "#fafafa";
 			ctx.textAlign = "right";
-			font(104, 560);
-			ctx.letterSpacing = "3px";
-			ctx.fillText(modifier.name, w - 60, 337, w - 118);
-			ctx.letterSpacing = "0px";
-			ctx.textAlign = "center";
-			font(136, 500);
-			ctx.fillText(modifier.symbol, w - 128, 162);
+			const icon = mac && key === "Ctrl" ? "⌃" : mac && key === "Alt" ? "⌥" : key;
+			const hasIcon = drawKeyIcon(ctx, icon, w - 120, 112, 120);
+			if (!hasIcon && key !== "fn") {
+				ctx.textAlign = "center";
+				font(132, 560);
+				ctx.fillText(key, w / 2, 250, w - 100);
+			} else {
+				font(104, 560);
+				ctx.letterSpacing = "3px";
+				const name = windows
+					? modifier.name.replace(/\b[a-z]/g, (c) => c.toUpperCase())
+					: modifier.name;
+				ctx.fillText(name, w - 60, 337, w - 118);
+				ctx.letterSpacing = "0px";
+				ctx.textAlign = "center";
+				font(136, 500);
+				if (key === "fn") ctx.fillText("fn", w - 128, 162);
+			}
 			if (key === "⇪") {
 				ctx.beginPath();
 				ctx.arc(94, 94, 36, 0, 2 * Math.PI);
@@ -108,15 +146,17 @@ export function drawKeyboard(
 			ctx.textAlign = "center";
 			ctx.fillStyle = "#121212";
 			font(186);
-			const metrics = ctx.measureText(key);
-			ctx.fillText(
-				key,
-				w / 2,
-				faceHeight / 2 -
-					6 +
-					(metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2,
-				w - 100,
-			);
+			if (!drawKeyIcon(ctx, key, w / 2, faceHeight / 2, 174)) {
+				const metrics = ctx.measureText(key);
+				ctx.fillText(
+					key,
+					w / 2,
+					faceHeight / 2 -
+						6 +
+						(metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2,
+					w - 100,
+				);
+			}
 		}
 		ctx.translate(w + gap, 0);
 	}
