@@ -1,5 +1,6 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, useMemo } from "react";
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { useScopedT } from "@/contexts/I18nContext";
 import { groupMaskMatches, type MaskMatch } from "../annotations/detection";
 import {
@@ -50,7 +51,7 @@ export function useAnnotationRegionCommands({
 			addShortcuts: (
 				blocks: ReturnType<typeof import("../annotations/shortcuts").buildShortcutBlocks>,
 			) => insert(blocks),
-			handleShortcutStyleChange: (id: string, style: "flat" | "raised") =>
+			handleShortcutStyleChange: (id: string, style: ShortcutStyle) =>
 				edit(id, { op: "shortcutStyle", style }),
 			handleAnnotationAdded(
 				span: Span,

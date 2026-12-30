@@ -44,3 +44,15 @@ it("keeps custom keycaps editable in a separate row after saving and loading", (
 	expect(resolveDropRowId("a", "row-annotation-1", items)).toBe(SHORTCUT_ROW_ID);
 	expect(shortcutKeys("Cmd+Shift+P")).toEqual(["⌘", "⇧", "P"]);
 });
+
+it("keeps the keyboard style and recognises a manually labelled Caps Lock key", () => {
+	const block = createAnnotation({
+		id: "caps",
+		type: "shortcut",
+		content: "Caps Lock+Cmd+X",
+		shortcutStyle: "keyboard",
+	});
+	const [loaded] = readAnnotations(JSON.parse(JSON.stringify([block])));
+	expect(loaded.shortcutStyle).toBe("keyboard");
+	expect(shortcutKeys(loaded.content)).toEqual(["⇪", "⌘", "X"]);
+});

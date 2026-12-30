@@ -3,6 +3,7 @@ import { BluetoothKeys } from "@/components/ui/bluetooth-key";
 import { drawSquircleOnCanvas } from "@/lib/geometry/squircle";
 import { CAPTION_FONT_WEIGHT, getCaptionPadding, getCaptionScaledRadius } from "../captionStyle";
 import { type AnnotationRegion, getDefaultCaptionFontFamily } from "../types";
+import { drawKeyboard } from "./keyboardCaps";
 import { shortcutKeys } from "./shortcuts";
 
 const sprites = new Map<string, Promise<HTMLImageElement>>();
@@ -26,6 +27,8 @@ export async function drawShortcut(
 ) {
 	const keys = shortcutKeys(annotation.content);
 	if (!keys.length || width <= 0 || height <= 0) return;
+	if (annotation.shortcutStyle === "keyboard")
+		return drawKeyboard(ctx, keys, x, y, width, height);
 	if (annotation.shortcutStyle === "raised") {
 		const id = JSON.stringify(keys);
 		let sprite = sprites.get(id);
@@ -78,9 +81,12 @@ export function ShortcutCaps({
 	shortcutStyle,
 }: Pick<AnnotationRegion, "content" | "shortcutStyle">) {
 	if (shortcutStyle === "raised") return <BluetoothKeys labels={shortcutKeys(content)} />;
-	return <FlatKeys content={content} />;
+	return <CanvasKeys content={content} shortcutStyle={shortcutStyle} />;
 }
-function FlatKeys({ content }: { content: string }) {
+function CanvasKeys({
+	content,
+	shortcutStyle,
+}: Pick<AnnotationRegion, "content" | "shortcutStyle">) {
 	const ref = useRef<HTMLCanvasElement>(null);
 	useLayoutEffect(() => {
 		const canvas = ref.current;
@@ -90,13 +96,21 @@ function FlatKeys({ content }: { content: string }) {
 			canvas.width = Math.ceil(canvas.clientWidth * scale);
 			canvas.height = Math.ceil(canvas.clientHeight * scale);
 			const ctx = canvas.getContext("2d");
-			if (ctx) void drawShortcut(ctx, { content }, 0, 0, canvas.width, canvas.height);
+			if (ctx)
+				void drawShortcut(
+					ctx,
+					{ content, shortcutStyle },
+					0,
+					0,
+					canvas.width,
+					canvas.height,
+				);
 		};
 		draw();
 		const observer = new ResizeObserver(draw);
 		observer.observe(canvas);
 		return () => observer.disconnect();
-	}, [content]);
+	}, [content, shortcutStyle]);
 	return (
 		<canvas ref={ref} aria-label={content} className="block size-full pointer-events-none" />
 	);

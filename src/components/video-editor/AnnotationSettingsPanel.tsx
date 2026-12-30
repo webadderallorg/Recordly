@@ -6,6 +6,7 @@ import { ColorControl, ColorPalette } from "@/components/ui/color-picker";
 import { Info, Trash as Trash2, UploadSimple as Upload } from "@/components/ui/icons";
 import { Slider } from "@/components/ui/slider";
 import { toast } from "@/components/ui/toast";
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { useScopedT } from "../../contexts/I18nContext";
 import { getArrowComponent } from "./ArrowSvgs";
@@ -24,7 +25,7 @@ import type {
 interface AnnotationSettingsPanelProps {
 	annotation: AnnotationRegion;
 	onContentChange: (content: string) => void;
-	onShortcutStyleChange?: (style: "flat" | "raised") => void;
+	onShortcutStyleChange?: (style: ShortcutStyle) => void;
 	onTypeChange: (type: AnnotationType) => void;
 	onStyleChange: (style: Partial<AnnotationRegion["style"]>) => void;
 	onFigureDataChange?: (figureData: FigureData) => void;
@@ -164,16 +165,21 @@ export function AnnotationSettingsPanel({
 									value={annotation.shortcutStyle ?? "flat"}
 									onValueChange={(value) =>
 										onShortcutStyleChange?.(
-											value === "raised" ? "raised" : "flat",
+											value === "raised" || value === "keyboard"
+												? value
+												: "flat",
 										)
 									}
-									className="grid grid-cols-2 gap-1.5"
+									className="grid grid-cols-[1fr_1fr_1.3fr] gap-1.5"
 								>
 									<ChoiceItem value="flat">
 										{t("annotations.flat", "Flat")}
 									</ChoiceItem>
 									<ChoiceItem value="raised">
 										{t("annotations.raised", "Raised")}
+									</ChoiceItem>
+									<ChoiceItem value="keyboard">
+										{t("annotations.keyboard", "Keyboard")}
 									</ChoiceItem>
 								</ChoiceGroup>
 							</>

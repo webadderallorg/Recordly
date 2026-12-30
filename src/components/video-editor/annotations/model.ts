@@ -1,3 +1,4 @@
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { normalizeAnnotationMotion } from "../annotationMotion";
 import {
 	type AnnotationRegion,
@@ -52,8 +53,9 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 		startMs,
 		endMs: Math.max(startMs + 1, end),
 		type,
-		...(type === "shortcut" && input.shortcutStyle === "raised"
-			? { shortcutStyle: "raised" as const }
+		...(type === "shortcut" &&
+		(input.shortcutStyle === "raised" || input.shortcutStyle === "keyboard")
+			? { shortcutStyle: input.shortcutStyle }
 			: {}),
 		content:
 			type === "shortcut"
@@ -113,7 +115,7 @@ export function nextAnnotationLayer(regions: readonly AnnotationRegion[]) {
 }
 
 export type AnnotationEdit =
-	| { op: "shortcutStyle"; style: "flat" | "raised" }
+	| { op: "shortcutStyle"; style: ShortcutStyle }
 	| { op: "type"; type: AnnotationType; placeholder: string }
 	| { op: "span"; start: number; end: number; trackIndex?: number }
 	| { op: "content"; content: string; target?: "text" | "image" }

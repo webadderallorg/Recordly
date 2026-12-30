@@ -647,8 +647,9 @@ export function getDefaultCaptionFontFamily() {
 	return '"SF Pro Text", "SF Pro Display", "Helvetica Neue", sans-serif';
 }
 
+export type ShortcutStyle = "flat" | "raised" | "keyboard";
 export interface AnnotationRegion {
-	shortcutStyle?: "flat" | "raised";
+	shortcutStyle?: ShortcutStyle;
 	maskGroup?: import("./annotations/tracking").MaskGroup;
 	maskTrack?: import("./annotations/tracking").MaskTrack;
 	motion?: import("./annotationMotion").AnnotationMotion;

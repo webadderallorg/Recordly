@@ -8,6 +8,8 @@ import {
 
 export const shortcutBounds = { position: { x: 2, y: 88 }, size: { width: 26, height: 9 } };
 const symbols: Record<string, string> = {
+	capslock: "⇪",
+	"caps lock": "⇪",
 	cmd: "⌘",
 	command: "⌘",
 	shift: "⇧",
