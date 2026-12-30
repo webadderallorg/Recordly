@@ -233,6 +233,11 @@ export function mergeCues(cues: CaptionCue[], idA: string, idB: string): Caption
 		for (const track of left.alternates ?? []) {
 			const matching = right.alternates?.find((t) => t.language === track.language);
 			if (!matching) return cues;
+			// Silence contributes no words. Only untimed speech requires a text-only merge.
+			if (!track.text.trim() || !matching.text.trim()) {
+				mergedCue.alternates.push(track.text.trim() ? track : matching);
+				continue;
+			}
 			mergedCue.alternates.push({
 				language: track.language,
 				text: track.text + " " + matching.text,

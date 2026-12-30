@@ -23,6 +23,8 @@ describe("clip split selection", () => {
 		const commands = () =>
 			useClipRegionCommands({
 				clipRegions: clips,
+				autoCaptions: [],
+				setAutoCaptions: vi.fn(),
 				selectedClipId,
 				sourceDurationMs: 3_000,
 				nextClipIdRef,

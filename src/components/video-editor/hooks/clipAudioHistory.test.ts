@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SourceAudioTrackSettings } from "../audio/audioTypes";
 import { useSourceAudioTrackSettings } from "../audio/useSourceAudioTrackSettings";
+import { projectCaptionCues } from "../captionTimeline";
+import { DEFAULT_REMOVAL_OPTIONS, findRemovalRanges } from "../fillerSilenceRemoval";
 import { useTimelineState } from "../state/useTimelineState";
 import type { ZoomRegion } from "../types";
 import { useClipRegionCommands } from "./useClipRegionCommands";
@@ -94,7 +96,7 @@ vi.mock("react", () => ({
 		return [value, dispatch] as const;
 	},
 }));
-vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 function setup(
 	overrides: Record<string, SourceAudioTrackSettings> = {
@@ -141,11 +143,79 @@ function setup(
 
 beforeEach(() => {
 	hooks.reset();
-	vi.stubGlobal("document", { activeElement: null });
+	vi.stubGlobal("document", { activeElement: null, documentElement: { lang: "en" } });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("clip source audio editing history", () => {
+	it("removes the spoken filler from preview, translations and subtitle exports with one undo", () => {
+		const render = setup();
+		const cue = {
+			id: "cue",
+			startMs: 0,
+			endMs: 800,
+			text: "so um this",
+			words: [
+				{ text: "so", startMs: 0, endMs: 200 },
+				{ text: "um", startMs: 250, endMs: 500 },
+				{ text: "this", startMs: 550, endMs: 800 },
+			],
+			alternates: [{ language: "fr", text: "alors ceci" }],
+		};
+		render().timeline.setAutoCaptions([cue]);
+		render().clips.handleRemoveSourceRanges(
+			findRemovalRanges([cue], { ...DEFAULT_REMOVAL_OPTIONS, language: "en" }),
+		);
+		const { timeline, history } = render();
+		expect(timeline.autoCaptions.map((c) => c.text)).toEqual(["so", "this"]);
+		expect(timeline.autoCaptions.map((c) => c.alternates?.[0]?.text)).toEqual([
+			"alors",
+			"ceci",
+		]);
+		expect(
+			projectCaptionCues(timeline.autoCaptions, timeline.clipRegions).map(
+				({ startMs, endMs, text }) => [startMs, endMs, text],
+			),
+		).toEqual([
+			[0, 250, "so"],
+			[250, 550, "this"],
+		]);
+		history.handleUndo();
+		expect(render().timeline.autoCaptions).toEqual([cue]);
+		expect(render().timeline.clipRegions).toHaveLength(1);
+	});
+
+	it("ripples audio across interior and trailing cuts and undoes both cuts together", () => {
+		const render = setup();
+		const audio = [1250, 2000, 2960, 3500, 4500].map((startMs, index) => ({
+			id: `audio-${index + 1}`,
+			startMs,
+			endMs: startMs + 250,
+			audioPath: "music.wav",
+			volume: 1,
+		}));
+		render().timeline.setAudioRegions(audio);
+		const before = render();
+		before.clips.handleRemoveSourceRanges([
+			{ kind: "filler", startMs: 1000, endMs: 1500 },
+			{ kind: "silence", startMs: 3000, endMs: 4000 },
+		]);
+		const cut = render();
+		expect(cut.timeline.audioRegions).toMatchObject([
+			{ startMs: 1000, endMs: 1250 },
+			{ startMs: 1500, endMs: 1750 },
+			{ startMs: 2460, endMs: 2500 },
+			{ startMs: 3000, endMs: 3250 },
+		]);
+		cut.history.handleUndo();
+		const restored = render();
+		expect(restored.timeline.clipRegions).toEqual(before.timeline.clipRegions);
+		expect(restored.timeline.audioRegions).toEqual(audio);
+		expect(restored.timeline.sourceAudioTrackSettingsByClip).toEqual(
+			before.timeline.sourceAudioTrackSettingsByClip,
+		);
+	});
+
 	it("preserves silent source tracks in both split halves through undo and redo", () => {
 		const render = setup();
 		render().clips.handleClipSplit(2000);

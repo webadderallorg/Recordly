@@ -25,7 +25,7 @@ import {
 } from "../types";
 import { WebcamCropControl } from "../WebcamCropControl";
 import { BackgroundSettings } from "./BackgroundSettings";
-import { CaptionGenerationSettings } from "./CaptionGenerationSettings";
+import { CaptionGenerationSettings, SpeechRemovalSettings } from "./CaptionGenerationSettings";
 import { CursorClickEffectCards } from "./CursorAppearancePreviews";
 import { WebcamSettings } from "./WebcamSettings";
 
@@ -254,6 +254,35 @@ describe("webcam settings controls", () => {
 });
 
 describe("caption generation settings controls", () => {
+	it("defaults to pauses only for unknown speech and previews the saved filler language", () => {
+		const render = (language: string) => {
+			const section = captionView({
+				advanced: false,
+				captionCueCount: 1,
+				captionCues: [
+					{
+						id: "speech",
+						startMs: 0,
+						endMs: 500,
+						text: "euh",
+						words: [{ text: "euh", startMs: 0, endMs: 500 }],
+					},
+				],
+				clipRegions: [{ id: "clip", startMs: 0, endMs: 3000, speed: 1 }],
+				autoCaptionSettings: { ...DEFAULT_AUTO_CAPTION_SETTINGS, language },
+				onRemoveFillersAndSilences: vi.fn(),
+			});
+			return renderToStaticMarkup(
+				<SpeechRemovalSettings {...control(section, SpeechRemovalSettings)} />,
+			);
+		};
+		const auto = render("auto");
+		expect(auto).toContain("Minimum pause (seconds)");
+		expect(auto).toContain("Shorten pauses");
+		expect(auto).toContain("No long pauses found");
+		expect(render("fr-CA")).toContain("Filler words: {{fillers}}");
+	});
+
 	it("automatically detects language and merges style edits into saved caption settings", () => {
 		const onAutoCaptionSettingsChange = vi.fn();
 		const tree = captionView({ onAutoCaptionSettingsChange });

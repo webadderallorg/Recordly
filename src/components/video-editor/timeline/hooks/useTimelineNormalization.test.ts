@@ -45,3 +45,22 @@ it("still clamps zoom fragments to the timeline and repairs empty spans", () => 
 		["empty", { start: 1000, end: 1100 }],
 	]);
 });
+
+it("keeps independently anchored audio and short retained tails off earlier footage", () => {
+	const onAudioSpanChange = vi.fn();
+	const audio = { audioPath: "music.wav", volume: 1 };
+	useTimelineNormalization({
+		totalMs: 5000,
+		safeMinDurationMs: 100,
+		zoomRegions: [],
+		trimRegions: [],
+		speedRegions: [],
+		audioRegions: [
+			{ ...audio, id: "offscreen", startMs: 5100, endMs: 5500 },
+			{ ...audio, id: "tail", startMs: 4960, endMs: 5000 },
+		],
+		onZoomSpanChange: vi.fn(),
+		onAudioSpanChange,
+	});
+	expect(onAudioSpanChange).not.toHaveBeenCalled();
+});

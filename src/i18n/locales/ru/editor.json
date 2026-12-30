@@ -292,7 +292,8 @@
 	"timeline": {
 		"expand": "Развернуть таймлайн",
 		"collapse": "Свернуть таймлайн",
-		"unsupportedSpeed": "Это устройство не поддерживает предпросмотр на такой скорости."
+		"unsupportedSpeed": "Это устройство не поддерживает предпросмотр на такой скорости.",
+		"fillersSilencesRemoved": "Удалено слов-паразитов: {{fillers}}, пауз: {{silences}} ({{seconds}} с)"
 	},
 	"openRecordingsFolder": "Открыть папку с записями",
 	"theme": {

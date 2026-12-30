@@ -165,6 +165,8 @@ export function useTimelineEditingController(input: Input) {
 		],
 	);
 	const clipCommands = useClipRegionCommands({
+		autoCaptions: timeline.autoCaptions,
+		setAutoCaptions: timeline.setAutoCaptions,
 		getSourceAudioTrackSettingsForClip: audio.getSourceAudioTrackSettingsForClip,
 		setAnnotationRegions: timeline.setAnnotationRegions,
 		setAudioRegions: timeline.setAudioRegions,

@@ -230,6 +230,8 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onGenerateAutoCaptions: autoCaptionController.handleGenerateAutoCaptions,
 		onClearAutoCaptions: captionCommands.handleClearAutoCaptions,
 		captionCurrentTimeMs: activeEffectSection === "caption" ? previewTimeMs : 0,
+		clipRegions: timeline.clipRegions,
+		onRemoveFillersAndSilences: clipCommands.handleRemoveSourceRanges,
 		selectedCaptionId: timeline.selectedCaptionId,
 		onBeginCaptionEdit: captionCommands.handleBeginCaptionEdit,
 		onCaptionTextEdit: captionCommands.handleCaptionTextEdit,
