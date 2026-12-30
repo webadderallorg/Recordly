@@ -30,6 +30,7 @@ import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { cloneStructured } from "../videoEditorUtils";
 import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
+import { matchingRecordingSession } from "./recordingCapture";
 import { migrateLegacyTrimOnlyProject } from "./legacyTrimMigration";
 
 type Input = {
@@ -99,7 +100,7 @@ export function useProjectLifecycle(input: Input) {
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
 			const loadedProject = candidate;
-			const captureMetadata = normalizeProjectCaptureMetadata(loadedProject.captureMetadata);
+			let captureMetadata = normalizeProjectCaptureMetadata(loadedProject.captureMetadata);
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
 			const normalizedEditor = normalizeSavedProjectEditor(
@@ -137,7 +138,16 @@ export function useProjectLifecycle(input: Input) {
 				if (!restored.success) return false;
 				checkpointToken = restored.token;
 				presentation = restored.session;
+				captureMetadata ??= normalizeProjectCaptureMetadata(
+					restored.session.captureMetadata,
+				);
 			} else if (editor.webcam.sourcePath) {
+				if (!captureMetadata) {
+					const source = await window.electronAPI.getRecordingCaptureMetadata(sourcePath);
+					if (!isCurrent()) return false;
+					if (!source.success) throw new Error("Could not load project media");
+					captureMetadata = normalizeProjectCaptureMetadata(source.captureMetadata);
+				}
 				const result = await window.electronAPI.setCurrentRecordingSession?.(
 					{
 						videoPath: sourcePath,
@@ -148,14 +158,18 @@ export function useProjectLifecycle(input: Input) {
 					{ preserveProjectPath: Boolean(path) },
 				);
 				if (result && !result.success) throw new Error("Could not load project media");
-				const session = await window.electronAPI.getCurrentRecordingSession?.();
-				presentation = session?.success ? session.session : null;
+				presentation = await matchingRecordingSession(sourcePath);
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
 					captureMetadata,
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
+				if (!captureMetadata) {
+					const session = await matchingRecordingSession(sourcePath);
+					captureMetadata = normalizeProjectCaptureMetadata(session?.captureMetadata);
+					if (captureMetadata) presentation = session;
+				}
 			}
 			if (!isCurrent()) return false;
 			if (restoringCheckpoint) {

@@ -282,3 +282,49 @@ it("does not restore a removed webcam after delayed approval", async () => {
 		expect.objectContaining({ videoPath, webcamPath: null }),
 	);
 });
+
+it("opens identical device metadata on read-only media but persists changed metadata", async () => {
+	const videoPath = "/approved/phone.mov";
+	const open = handlers.get("set-current-video-path")!;
+	const { format, ...rest } = iosCaptureMetadata;
+	mocks.resolveSession.mockResolvedValue({ videoPath, captureMetadata: { format, ...rest } });
+	mocks.persistSession.mockRejectedValue(new Error("EROFS"));
+	await expect(
+		open(trusted, videoPath, { captureMetadata: iosCaptureMetadata }),
+	).resolves.toMatchObject({ success: true });
+	expect(mocks.persistSession).not.toHaveBeenCalled();
+	const changed = { ...iosCaptureMetadata, narrationRecorded: true };
+	await expect(open(trusted, videoPath, { captureMetadata: changed })).rejects.toThrow("EROFS");
+	expect(mocks.persistSession).toHaveBeenCalledWith(
+		expect.objectContaining({ captureMetadata: changed }),
+	);
+});
+
+it("limits device metadata lookup to approved media", async () => {
+	const read = handlers.get("get-recording-capture-metadata")!;
+	mocks.resolve.mockResolvedValueOnce(null);
+	expect(await read(trusted, "/not-approved.mov")).toEqual({ success: false });
+	expect(mocks.resolveSession).not.toHaveBeenCalled();
+	mocks.resolveSession.mockResolvedValue({ captureMetadata: iosCaptureMetadata });
+	expect(await read(trusted, "/approved/alias.mov")).toEqual({
+		success: true,
+		captureMetadata: iosCaptureMetadata,
+	});
+	expect(mocks.resolveSession).toHaveBeenCalledWith("/approved/video.mp4");
+});
+
+it("retains capture metadata across webcam updates only on the same recording", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	const videoPath = "/approved/phone.mov";
+	await update(trusted, { videoPath, captureMetadata: iosCaptureMetadata });
+	await update(trusted, {
+		videoPath,
+		webcamPath: "/approved/camera.mov",
+		captureMetadata: { invalid: true },
+	});
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ captureMetadata: iosCaptureMetadata }),
+	);
+	await update(trusted, { videoPath: "/desktop.mp4" });
+	expect(mocks.persistSession.mock.lastCall?.[0].captureMetadata).toBeUndefined();
+});

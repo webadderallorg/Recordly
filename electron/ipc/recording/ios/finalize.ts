@@ -288,6 +288,53 @@ export function finalizeIOSRecording(
 		.catch(() => undefined);
 	return work;
 }
+export function validateIOSNativeVideo(video: IOSMediaInspection, result: NativeCaptureResult) {
+	if (video.audio) throw new Error("INVALID_NATIVE_VIDEO_TRACKS");
+	return validateIOSVideoInspection(
+		video,
+		result.format,
+		nativeTimeDifferenceMs(result.video.duration, zero),
+	);
+}
+function outputChannels(result: Pick<NativeCaptureResult, "microphone" | "deviceAudio">) {
+	return result.microphone &&
+		!result.deviceAudio &&
+		(result.microphone.mediaFormat as IOSAudioFormat).channels === 1
+		? 1
+		: 2;
+}
+function validateFinalMovie(
+	inspection: IOSMediaInspection,
+	result: NativeCaptureResult,
+	expectedDurationMs: number,
+) {
+	const durationMs = validateIOSVideoInspection(inspection, result.format, expectedDurationMs);
+	if (
+		inspection.audio?.sampleRate !== 48000 ||
+		inspection.audio.channels !== outputChannels(result)
+	)
+		throw new Error("INVALID_FINAL_AUDIO");
+	return durationMs;
+}
+export async function inspectExistingIOSMovie(
+	storage: IOSSessionStorage,
+	result: NativeCaptureResult,
+	deps: IOSFinalizeDependencies,
+) {
+	let path: string;
+	try {
+		path = await resolveIOSArtifact(storage, "recording.mov");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw error;
+	}
+	const durationMs = validateFinalMovie(
+		await deps.inspectMedia(path),
+		result,
+		nativeTimeDifferenceMs(result.video.duration, zero),
+	);
+	return { path, durationMs };
+}
 async function finalize(
 	{ storage, nativeResult }: { storage: IOSSessionStorage; nativeResult: NativeCaptureResult },
 	deps: IOSFinalizeDependencies,
@@ -299,33 +346,12 @@ async function finalize(
 	// A crash after rename must resume from the inspected movie even when optional
 	// native sidecars are unavailable; no second encode or alignment pass is needed.
 	if (journal.nativeResult && (result.deviceAudio || result.microphone)) {
-		const existingOutput = await resolveIOSArtifact(storage, "recording.mov", true);
-		const present = await fs
-			.stat(existingOutput)
-			.then(() => true)
-			.catch(() => false);
-		if (present) {
-			const inspected = await deps.inspectMedia(existingOutput);
-			validateIOSVideoInspection(
-				inspected,
-				result.format,
-				nativeTimeDifferenceMs(result.video.duration, zero),
-			);
-			if (
-				!inspected.audio ||
-				inspected.audio.sampleRate !== 48000 ||
-				inspected.audio.channels !==
-					(result.microphone &&
-					!result.deviceAudio &&
-					(result.microphone.mediaFormat as IOSAudioFormat).channels === 1
-						? 1
-						: 2)
-			)
-				throw new Error("INVALID_FINAL_AUDIO");
+		const movie = await inspectExistingIOSMovie(storage, result, deps);
+		if (movie) {
 			return commitIOSResult(
 				storage,
 				result,
-				existingOutput,
+				movie.path,
 				"recording.mov",
 				journal.state === "committed",
 				deps,
@@ -334,12 +360,7 @@ async function finalize(
 	}
 	const source = await resolveIOSArtifact(storage, "source-video.mov");
 	const video = await deps.inspectMedia(source);
-	if (video.audio) throw new Error("INVALID_NATIVE_VIDEO_TRACKS");
-	const durationMs = validateIOSVideoInspection(
-		video,
-		result.format,
-		nativeTimeDifferenceMs(result.video.duration, zero),
-	);
+	const durationMs = validateIOSNativeVideo(video, result);
 	await deps.checkpoint?.("native-validated");
 	const audio = await inspectIOSAudioTracks(storage, result, deps);
 	const finalName = audio.length ? "recording.mov" : "source-video.mov";
@@ -375,23 +396,13 @@ async function finalize(
 			const inspected = await deps.inspectMedia(
 				await resolveIOSArtifact(storage, "recording.pending.mov"),
 			);
-			validateIOSVideoInspection(inspected, result.format, durationMs);
-			if (
-				!inspected.audio ||
-				inspected.audio.sampleRate !== 48000 ||
-				inspected.audio.channels !==
-					(audio.length === 1 && audio[0].channels === 1 && audio[0].kind === "microphone"
-						? 1
-						: 2)
-			)
-				throw new Error("INVALID_FINAL_AUDIO");
+			validateFinalMovie(inspected, result, durationMs);
 			await fs.rename(pending, output);
 			await updateIOSJournal(storage, { state: "renamed", committedFile: finalName });
 			await deps.checkpoint?.("output-renamed");
 		}
 		const inspected = await deps.inspectMedia(await resolveIOSArtifact(storage, finalName));
-		validateIOSVideoInspection(inspected, result.format, durationMs);
-		if (!inspected.audio) throw new Error("INVALID_FINAL_AUDIO");
+		validateFinalMovie(inspected, result, durationMs);
 	}
 	return commitIOSResult(storage, result, output, finalName, journal.state === "committed", deps);
 }
@@ -438,12 +449,7 @@ async function commitIOSResult(
 						outputAudio: {
 							codec: "aac",
 							sampleRate: 48000,
-							channels:
-								result.microphone &&
-								!result.deviceAudio &&
-								(result.microphone.mediaFormat as IOSAudioFormat).channels === 1
-									? 1
-									: 2,
+							channels: outputChannels(result),
 						},
 					}
 				: {}),

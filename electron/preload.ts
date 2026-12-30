@@ -1102,6 +1102,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("recording-session-changed", listener);
 		return () => ipcRenderer.removeListener("recording-session-changed", listener);
 	},
+	getRecordingCaptureMetadata: (filePath: string) =>
+		ipcRenderer.invoke("get-recording-capture-metadata", filePath),
 	getCurrentRecordingSession: () => {
 		return ipcRenderer.invoke("get-current-recording-session");
 	},

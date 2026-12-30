@@ -37,13 +37,17 @@ import { recordingFocus } from "../recording/focus";
 import { getSourceArea } from "../sourceArea";
 import {
 	currentProjectPath,
+	currentRecordingSession,
+	currentVideoPath,
 	isCursorCaptureActive,
 	retainEditorSavePath,
 	selectedSource,
 	setCurrentProjectPath,
+	setCurrentRecordingSession,
+	setCurrentVideoPath,
 	setSelectedSource,
 } from "../state";
-import type { SelectedSource, WindowBounds } from "../types";
+import type { RecordingSessionData, SelectedSource, WindowBounds } from "../types";
 import { getScreen, parseWindowId } from "../utils";
 import { isWaylandScreenCastMissing } from "../waylandScreenCast";
 import { bringWindowsWindowForward, resolveWindowsWindowBounds } from "../windowsWindowControl";
@@ -459,9 +463,33 @@ export function registerSourceHandlers({
 		createEditorWindow,
 		recordingEditor,
 	);
-	function openRecordingEditor(reload = true) {
+	function openRecordingEditor(reload = true, beforeOpen?: () => void) {
 		cancelHiddenHudRestoreOnActivation();
-		return recordingNavigation.open(reload);
+		return recordingNavigation.open(reload, beforeOpen);
+	}
+	function openSavedRecording(recording: RecordingSessionData): "opened" | "blocked" {
+		if (recordingEditorLoading.active) return "blocked";
+		recordingEditorLoading.clearError();
+		setHudRecordingPreparationActive(false);
+		getHudOverlayWindow()?.hide();
+		const previousProject = currentProjectPath;
+		const previousVideo = currentVideoPath;
+		const previousSession = currentRecordingSession;
+		try {
+			return openRecordingEditor(true, () => {
+				setCurrentProjectPath(null);
+				setCurrentVideoPath(recording.videoPath);
+				setCurrentRecordingSession(recording);
+			});
+		} catch (error) {
+			// A failed reload may leave the original project visible during Retry.
+			if (currentRecordingSession === recording) {
+				setCurrentProjectPath(previousProject);
+				setCurrentVideoPath(previousVideo);
+				setCurrentRecordingSession(previousSession);
+			}
+			throw error;
+		}
 	}
 	const sourceListPicker = createSourceListPicker(
 		() => getSourceSelectorWindow() ?? createSourceSelectorWindow(),
@@ -838,5 +866,5 @@ body{background:transparent;overflow:hidden;width:100vw;height:100vh}
 		}
 		openRecordingEditor();
 	});
-	return { pickSourceList: () => sourceListPicker.open() };
+	return { pickSourceList: () => sourceListPicker.open(), openSavedRecording };
 }

@@ -1011,6 +1011,10 @@ interface Window {
 			},
 			options?: { preserveProjectPath?: boolean; supplemental?: boolean },
 		) => Promise<{ success: boolean }>;
+		getRecordingCaptureMetadata: (filePath: string) => Promise<{
+			success: boolean;
+			captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
+		}>;
 		getCurrentRecordingSession: () => Promise<{
 			success: boolean;
 			session?: {

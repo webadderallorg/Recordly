@@ -15,19 +15,20 @@ import {
 	setDiagnosticView,
 } from "@/lib/feedback/diagnostics";
 import { fromFileUrl, resolveVideoUrl } from "../projectPersistence";
-import type { useAppearanceState } from "../state/useAppearanceState";
-import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
+import {
+	applyFreshDeviceDefaults,
+	type FreshDeviceState,
+	matchingRecordingSession,
+} from "./recordingCapture";
 import type { ApplyProjectOptions } from "./useProjectLifecycle";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
 
-type UseProjectOpenActionsInput = {
-	project: ReturnType<typeof useProjectState>;
-	appearance: ReturnType<typeof useAppearanceState>;
+type UseProjectOpenActionsInput = FreshDeviceState & {
 	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
 	hasUnsavedChanges: boolean;
 	setIsPlaying: Set<boolean>;
@@ -42,7 +43,9 @@ type UseProjectOpenActionsInput = {
 	saveProject: ReturnType<typeof useProjectSaveActions>["saveProject"];
 	refreshProjectLibrary: (parentOperationId?: string) => Promise<void>;
 	resetSourceScopedEditorState: () => void;
-	applySessionPresentation: (session: null) => void;
+	applySessionPresentation: (
+		session: Awaited<ReturnType<typeof matchingRecordingSession>>,
+	) => void;
 	handleSaveProject: () => Promise<unknown>;
 	handleSaveProjectAs: () => Promise<unknown>;
 };
@@ -60,6 +63,8 @@ export function useProjectOpenActions({
 	refreshProjectLibrary,
 	resetSourceScopedEditorState,
 	applySessionPresentation,
+	timeline,
+	restoringPreferencesRef,
 	handleSaveProject,
 	handleSaveProjectAs,
 }: UseProjectOpenActionsInput) {
@@ -317,6 +322,7 @@ export function useProjectOpenActions({
 			});
 			if (!setPathResult.success) throw new Error("Could not load media");
 			const sourceVideoUrl = await resolveVideoUrl(sourcePath);
+			const session = await matchingRecordingSession(sourcePath);
 			try {
 				videoPlaybackRef.current?.pause();
 			} catch {
@@ -330,6 +336,12 @@ export function useProjectOpenActions({
 			project.setCurrentProjectPath(null);
 			project.setLastSavedSnapshot(null);
 			resetSourceScopedEditorState();
+			applyFreshDeviceDefaults(session?.captureMetadata, {
+				project,
+				appearance,
+				timeline,
+				restoringPreferencesRef,
+			});
 			appearance.setWebcam((previous) => ({
 				...previous,
 				hideAfterMs: undefined,
@@ -339,7 +351,7 @@ export function useProjectOpenActions({
 				loop: false,
 				timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 			}));
-			applySessionPresentation(null);
+			applySessionPresentation(session?.captureMetadata ? session : null);
 			project.setError(null);
 			toast.dismiss("project-open-error");
 			project.setProjectBrowserOpen(false);
@@ -364,6 +376,8 @@ export function useProjectOpenActions({
 		setDuration,
 		resetSourceScopedEditorState,
 		applySessionPresentation,
+		timeline,
+		restoringPreferencesRef,
 		refreshProjectLibrary,
 		reportOpenError,
 	]);

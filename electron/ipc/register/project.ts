@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import {
 	checkpointScopePath,
@@ -1386,7 +1387,7 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			}
 			if (
 				nextSession.webcamPath ||
-				nextSession.captureMetadata ||
+				!isDeepStrictEqual(nextSession.captureMetadata, resolvedSession.captureMetadata) ||
 				nextSession.captureSourceKind !== resolvedSession.captureSourceKind
 			) {
 				await persistRecordingSessionManifest(nextSession);
@@ -1423,19 +1424,21 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 		) => {
 			const normalizedVideoPath =
 				normalizeVideoSourcePath(session.videoPath) ?? session.videoPath;
-			const previousCaptureSourceKind =
+			const previousSession =
 				currentRecordingSession?.videoPath === normalizedVideoPath
-					? currentRecordingSession.captureSourceKind
+					? currentRecordingSession
 					: undefined;
 			const nextSession: RecordingSessionData = {
 				videoPath: normalizedVideoPath,
 				webcamPath: normalizeVideoSourcePath(session.webcamPath ?? null),
 				timeOffsetMs: normalizeRecordingTimeOffsetMs(session.timeOffsetMs),
-				captureMetadata: normalizeCaptureMetadata(session.captureMetadata),
+				captureMetadata:
+					normalizeCaptureMetadata(session.captureMetadata) ??
+					previousSession?.captureMetadata,
 				hideOverlayCursorByDefault: normalizeBoolean(session.hideOverlayCursorByDefault),
 				captureSourceKind:
 					normalizeCaptureSourceKind(session.captureSourceKind) ??
-					previousCaptureSourceKind,
+					previousSession?.captureSourceKind,
 			};
 			if (
 				options?.supplemental
@@ -1473,6 +1476,15 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 			return { success: true };
 		},
 	);
+
+	// Read the original sidecar before a project with webcam edits replaces it.
+	handle("get-recording-capture-metadata", async (_, filePath: unknown) => {
+		if (typeof filePath !== "string" || !filePath) return { success: false };
+		const approved = await resolveApprovedLocalMediaPath(filePath);
+		if (!approved) return { success: false };
+		const session = await resolveRecordingSession(approved);
+		return { success: true, captureMetadata: session?.captureMetadata };
+	});
 
 	handle("get-current-recording-session", () => {
 		if (!currentRecordingSession) {

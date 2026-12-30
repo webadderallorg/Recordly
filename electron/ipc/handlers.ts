@@ -74,17 +74,17 @@ export function registerIpcHandlers(
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void,
 	authFlowStorageHooks?: AuthFlowStorageHooks,
 ) {
-	registerIOSCaptureHandlers({
-		getMainWindow: recordingEditor.findEditor,
-		getSourceSelectorWindow,
-		createEditorWindow,
-		onRecordingStateChange,
-	});
-	const { pickSourceList } = registerSourceHandlers({
+	const { pickSourceList, openSavedRecording } = registerSourceHandlers({
 		createEditorWindow,
 		recordingEditor,
 		createSourceSelectorWindow,
 		getSourceSelectorWindow,
+	});
+	registerIOSCaptureHandlers({
+		getMainWindow: recordingEditor.findEditor,
+		getSourceSelectorWindow,
+		openSavedRecording,
+		onRecordingStateChange,
 	});
 	registerCapturePickerHandlers({ pickSourceList });
 	registerRecordingHandlers(onRecordingStateChange);

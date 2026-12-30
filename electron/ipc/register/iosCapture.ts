@@ -45,7 +45,6 @@ import {
 	updateIOSJournal,
 	validateIOSStorage,
 } from "../recording/ios/storage";
-import { setCurrentProjectPath, setCurrentRecordingSession, setCurrentVideoPath } from "../state";
 import { getRecordingsDir } from "../utils";
 
 let activeController: IOSCaptureController | undefined;
@@ -93,7 +92,7 @@ export async function interruptIOSCapture(reason = "system-suspend") {
 export function registerIOSCaptureHandlers(input: {
 	getMainWindow: () => BrowserWindow | null;
 	getSourceSelectorWindow: () => BrowserWindow | null;
-	createEditorWindow: () => void;
+	openSavedRecording: (recording: CommittedIOSRecording) => "opened" | "blocked";
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void;
 }) {
 	if (activeController) throw new Error("iOS capture handlers already registered");
@@ -114,10 +113,16 @@ export function registerIOSCaptureHandlers(input: {
 		for (;;) {
 			try {
 				await rememberApprovedLocalReadPath(recording.videoPath);
-				setCurrentProjectPath(null);
-				setCurrentVideoPath(recording.videoPath);
-				setCurrentRecordingSession(recording);
-				input.createEditorWindow();
+				// Recovery or an older finalizer may finish after a new take has started.
+				const lease = getRecordingLease();
+				const otherTake =
+					lease &&
+					(lease.owner === "desktop" ||
+						controller.getSnapshot().sessionId !== recording.sessionId);
+				if (otherTake || input.openSavedRecording(recording) === "blocked") {
+					shell.showItemInFolder(recording.videoPath);
+					return;
+				}
 				break;
 			} catch {
 				const { response } = await dialog.showMessageBox({

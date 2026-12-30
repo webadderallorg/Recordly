@@ -1,3 +1,4 @@
+import { iosCaptureMetadata as metadata } from "@/shared/__fixtures__/iosCaptureMetadata";
 import { afterEach, expect, it, vi } from "vitest";
 import { useInitialEditorSource } from "./useInitialEditorSource";
 const effects = vi.hoisted(() => [] as (() => unknown)[]);
@@ -6,34 +7,11 @@ vi.mock("react", async (importOriginal) => ({
 	useEffect: (callback: () => unknown) => effects.push(callback),
 	useRef: (current: unknown) => ({ current }),
 }));
-const metadata = {
-	version: 1 as const,
-	sourceKind: "ios-device" as const,
-	mode: "passthrough" as const,
-	format: {
-		codedWidth: 100,
-		codedHeight: 200,
-		displayWidth: 200,
-		displayHeight: 100,
-		codec: "h264",
-		colorPrimaries: null,
-		transferFunction: null,
-		ycbcrMatrix: null,
-		fullRange: null,
-		transform: [0, 1, -1, 0, 200, 0] as const,
-		observedFrameRate: 30,
-		fingerprint: "fixture",
-	},
-	deviceAudioRecorded: false,
-	narrationRecorded: false,
-	stopReason: "user-stop",
-	interrupted: false,
-};
 afterEach(() => {
 	effects.length = 0;
 	vi.unstubAllGlobals();
 });
-function setup(saved = false) {
+function setup(saved = false, importedMediaPath?: string) {
 	const api = {
 		loadCurrentProjectFile: vi.fn(async () =>
 			saved
@@ -74,6 +52,7 @@ function setup(saved = false) {
 	const presentation = vi.fn();
 	const restoringPreferencesRef = { current: false };
 	useInitialEditorSource({
+		importedMediaPath,
 		project,
 		appearance,
 		timeline,
@@ -117,4 +96,20 @@ it("loads saved editor settings before considering fresh-session defaults", asyn
 	expect(s.api.getCurrentRecordingSession).not.toHaveBeenCalled();
 	expect(s.appearance.setShowCursor).not.toHaveBeenCalled();
 	expect(s.appearance.setCropRegion).not.toHaveBeenCalled();
+});
+it("imports the selected raw iOS take with its device defaults", async () => {
+	const s = setup(false, "/source.mov");
+	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
+	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(metadata);
+	expect(s.presentation).toHaveBeenCalledWith(
+		expect.objectContaining({ captureMetadata: metadata }),
+	);
+	expect(s.appearance.setShowCursor).toHaveBeenCalledWith(false);
+	expect(s.restoringPreferencesRef.current).toBe(true);
+});
+it("ignores an active recording unrelated to the requested raw video", async () => {
+	const s = setup(false, "/other.mov");
+	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
+	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(undefined);
+	expect(s.appearance.setShowCursor).not.toHaveBeenCalled();
 });

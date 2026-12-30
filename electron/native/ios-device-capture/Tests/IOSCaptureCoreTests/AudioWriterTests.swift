@@ -31,6 +31,36 @@ final class AudioWriterTests: XCTestCase {
         let duration = result["duration"] as! [String: Any]
         XCTAssertEqual(Double(duration["value"] as! String)! / Double(duration["timescale"] as! Int32), 0.05, accuracy: 0.001)
     }
+    func testAcceptedSilenceSurvivesQueueOverflowOnFollowingSample() async throws {
+        let first = try syntheticAudioSample(at: 100)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var busy = false
+        let writer = try AudioWriter(url: url, firstSample: first) { _, input in
+            MediaWriteQueue { sample in
+                guard !busy, input.isReadyForMoreMediaData else { return false }
+                guard input.append(sample) else { throw CaptureFailure("WRITER_FAILED") }
+                return true
+            }
+        }
+        try writer.append(first)
+        busy = true
+        for index in 1...5 { try writer.append(syntheticAudioSample(at: 100 + Double(index) / 100)) }
+        // The gap takes the last available slot, leaving no room for the next real packet.
+        XCTAssertThrowsError(try writer.append(syntheticAudioSample(at: 100.08))) {
+            XCTAssertEqual(($0 as? CaptureFailure)?.code, "WRITER_FAILED")
+        }
+        busy = false
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            writer.finish { continuation.resume(with: $0) }
+        }
+        XCTAssertEqual(writer.sampleCount, 6 * 480)
+        XCTAssertEqual(writer.gaps.count, 1)
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        XCTAssertEqual(duration.seconds, 0.08, accuracy: 0.0001)
+        XCTAssertEqual(CMTimeSubtract(writer.endHostTime, writer.firstHostTime).seconds, duration.seconds, accuracy: 0.0001)
+    }
+
     func testBackwardAudioTimestampFailsInsteadOfFlattening() throws {
         let first = try syntheticAudioSample(at: 100)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")

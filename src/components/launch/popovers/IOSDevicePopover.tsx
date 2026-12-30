@@ -86,17 +86,25 @@ export function IOSDevicePopover({
 			setRefreshingDevices(false);
 		}
 	}, [setDiscoveryError]);
+	const pendingPreparation = useRef<{ generation: number } | null>(null);
 	const previousSessionId = useRef(ios.snapshot.sessionId);
 	useEffect(() => {
 		const released = previousSessionId.current && !ios.snapshot.sessionId;
 		previousSessionId.current = ios.snapshot.sessionId;
+		if (released && pendingPreparation.current?.generation !== ios.snapshot.generation)
+			pendingPreparation.current = null;
 		if (ios.enabled && released && ["idle", "cancelled"].includes(ios.snapshot.phase))
 			void refreshDevices();
-	}, [ios.enabled, ios.snapshot.sessionId, ios.snapshot.phase, refreshDevices]);
+	}, [
+		ios.enabled,
+		ios.snapshot.sessionId,
+		ios.snapshot.phase,
+		ios.snapshot.generation,
+		refreshDevices,
+	]);
 	useEffect(() => {
 		if (!ios.snapshot.source && deviceVisible) requestClose("ios");
 	}, [deviceVisible, ios.snapshot.source, requestClose]);
-	const pendingPreparation = useRef<ReturnType<typeof ios.prepare> | null>(null);
 	useEffect(
 		() => () => {
 			pendingPreparation.current = null;
@@ -104,19 +112,21 @@ export function IOSDevicePopover({
 		[],
 	);
 	const prepareDevice = async (source: IOSDeviceSource, options: IOSRecordingOptions) => {
-		// The next snapshot may arrive after a second click on another device.
-		if (disabled || pendingPreparation.current) return;
+		if (disabled) return;
+		// A new click can arrive before React observes the session release.
+		const { generation, sessionId } = ios.getSnapshot();
+		const pending = pendingPreparation.current;
+		if (pending && (sessionId || pending.generation === generation)) return;
 		setDeviceError(false);
-		const request = ios.prepare(source, options);
+		const request = { generation };
 		pendingPreparation.current = request;
 		try {
-			await request;
+			await ios.prepare(source, options);
 		} catch {
 			if (pendingPreparation.current !== request) return;
 			const current = ios.getSnapshot();
 			const sameSession =
-				current.sessionId === ios.snapshot.sessionId &&
-				current.generation === ios.snapshot.generation;
+				current.sessionId === sessionId && current.generation === generation;
 			const failedSelection =
 				current.phase === "failed" &&
 				current.source?.id === source.id &&

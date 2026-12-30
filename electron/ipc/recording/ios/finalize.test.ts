@@ -442,3 +442,44 @@ it.each([
 	);
 	expect((await registry.scan(path.dirname(f.storage.directory)))[0]?.status).toBe(status);
 });
+
+it.each([
+	["5000", 48000, 1, "recoverable-av"],
+	["1000", 48000, 1, "recoverable-video"],
+	["5000", 44100, 1, "recoverable-video"],
+	["5000", 48000, 2, "recoverable-video"],
+] as const)("verifies an existing movie before recovery (%s ms, %i Hz, %i channels)", async (value, sampleRate, channels, status) => {
+	const f = await audioFixture();
+	await updateIOSJournal(f.storage, {
+		state: "renamed",
+		nativeResult: f.nativeResult,
+		committedFile: "recording.mov",
+	});
+	await fs.writeFile(path.join(f.storage.directory, "recording.mov"), "assembled");
+	await fs.unlink(path.join(f.storage.directory, "microphone.mov"));
+	const registry = new IOSRecoveryRegistry(
+		{
+			inspectMedia: async (file) =>
+				file.endsWith("recording.mov")
+					? {
+							decodable: true,
+							video: format,
+							duration: { value, timescale: 1000 },
+							audio: { codec: "aac", sampleRate, channels },
+						}
+					: f.inspectMedia(file),
+		},
+		true,
+	);
+	expect((await registry.scan(path.dirname(f.storage.directory)))[0]).toMatchObject({
+		status,
+		durationMs: 5000,
+	});
+	const saved = await registry.recover({
+		sessionId: id,
+		mode: status === "recoverable-av" ? "with-audio" : "video-only",
+	});
+	expect(path.basename(saved.videoPath)).toBe(
+		status === "recoverable-av" ? "recording.mov" : "source-video.mov",
+	);
+});

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 	root: "",
 	hud: undefined as TestWindow | undefined,
 	selectedSource: undefined as unknown,
+	session: { videoPath: "/existing.mov" },
 	scan: vi.fn(),
 	recover: vi.fn(),
 	resolveDirectory: vi.fn(),
@@ -88,6 +89,8 @@ vi.mock("electron", () => ({
 vi.mock("../../rendererServer", () => ({ getPackagedRendererBaseUrl: () => undefined }));
 vi.mock("../../windows", () => ({
 	getHudOverlayWindow: () => mocks.hud,
+	setHudRecordingPreparationActive: vi.fn(),
+	cancelHiddenHudRestoreOnActivation: vi.fn(),
 	reassertHudOverlayMousePassthrough: vi.fn(),
 }));
 vi.mock("../paths/binaries", () => ({ ensureIOSDeviceCaptureHelperBinary: mocks.ensureBinary }));
@@ -127,8 +130,15 @@ vi.mock("../state", () => ({
 	setSelectedSource: (source: unknown) => {
 		mocks.selectedSource = source;
 	},
+	currentProjectPath: "/existing.recordly",
+	currentVideoPath: "/existing.mov",
+	get currentRecordingSession() {
+		return mocks.session;
+	},
 	setCurrentProjectPath: vi.fn(),
-	setCurrentRecordingSession: vi.fn(),
+	setCurrentRecordingSession: vi.fn((session: { videoPath: string }) => {
+		mocks.session = session;
+	}),
 	setCurrentVideoPath: vi.fn(),
 }));
 vi.mock("../utils", () => ({
@@ -265,13 +275,22 @@ function recording(sessionId: string, stopReason = "stopped"): CommittedIOSRecor
 		},
 	};
 }
-function createWindow(): TestWindow {
+function createWindow() {
 	const webContents = Object.assign(new EventEmitter(), {
 		mainFrame: { url: "file:///recordly/dist/index.html?windowType=hud-overlay" },
 		send: vi.fn(),
 		isDestroyed: () => false,
 	});
-	const win = { webContents, isDestroyed: () => false, close: vi.fn() };
+	const win = {
+		webContents,
+		isDestroyed: () => false,
+		close: vi.fn(),
+		isMinimized: () => false,
+		show: vi.fn(),
+		hide: vi.fn(),
+		focus: vi.fn(),
+		reload: vi.fn(),
+	};
 	mocks.windows.push(win);
 	return win;
 }
@@ -297,6 +316,7 @@ beforeEach(async () => {
 	mocks.helpers.length = 0;
 	mocks.hud = undefined;
 	mocks.selectedSource = undefined;
+	mocks.session = { videoPath: "/existing.mov" };
 	mocks.enabled = false;
 	mocks.root = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-ios-ipc-test-"));
 	mocks.ensureBinary.mockResolvedValue("/recordly/helper");
@@ -312,7 +332,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 });
-async function register(enabled = true) {
+async function register(enabled = true, existingEditor = false) {
 	mocks.enabled = enabled;
 	const main = createWindow();
 	const picker = createWindow();
@@ -320,22 +340,26 @@ async function register(enabled = true) {
 	mocks.hud = main;
 	const createEditor = vi.fn();
 	const recordingChanged = vi.fn();
-	const module = await import("./iosCapture");
-	const controller = module.registerIOSCaptureHandlers({
-		getMainWindow: () => main as never,
-		getSourceSelectorWindow: () => picker as never,
-		createEditorWindow: createEditor,
-		onRecordingStateChange: recordingChanged,
-	});
-	closeController = () => controller.shutdown();
+	const canReload = vi.fn(() => true);
 	const sources = await import("./sources");
-	sources.registerSourceHandlers({
-		recordingEditor: { findEditor: () => null, canReload: () => true },
+	const { openSavedRecording } = sources.registerSourceHandlers({
+		recordingEditor: {
+			findEditor: () => (existingEditor ? (editor as never) : null),
+			canReload,
+		},
 		createEditorWindow: createEditor,
 		createSourceSelectorWindow: () => picker as never,
 		getSourceSelectorWindow: () => picker as never,
 	});
-	return { main, picker, editor, controller, createEditor, recordingChanged };
+	const module = await import("./iosCapture");
+	const controller = module.registerIOSCaptureHandlers({
+		getMainWindow: () => main as never,
+		getSourceSelectorWindow: () => picker as never,
+		openSavedRecording,
+		onRecordingStateChange: recordingChanged,
+	});
+	closeController = () => controller.shutdown();
+	return { main, picker, editor, controller, createEditor, recordingChanged, canReload };
 }
 async function prepare(main: TestWindow) {
 	await invoke("ios-capture:discover", event(main));
@@ -609,4 +633,80 @@ it("can reveal a recovered movie when opening the editor fails", async () => {
 	expect(mocks.recover).toHaveBeenCalledOnce();
 	expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(result.videoPath);
 	expect(mocks.discard).not.toHaveBeenCalled();
+});
+
+it("sets the new iOS session before reloading a clean editor after Retry", async () => {
+	const h = await register(true, true);
+	const state = await import("../state");
+	const ready = await prepare(h.main);
+	await invoke("ios-capture:start", event(h.main), ready.sessionId);
+	mocks.approveRead.mockRejectedValueOnce(new Error("approval unavailable"));
+	mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+	const result = await invoke("ios-capture:stop", event(h.main), ready.sessionId);
+	expect(state.setCurrentProjectPath).toHaveBeenCalledExactlyOnceWith(null);
+	expect(state.setCurrentRecordingSession).toHaveBeenCalledExactlyOnceWith(result);
+	expect(state.setCurrentRecordingSession).toHaveBeenCalledBefore(h.editor.reload);
+	expect(h.editor.reload).toHaveBeenCalledOnce();
+	expect(h.editor.focus).toHaveBeenCalledOnce();
+	expect(h.createEditor).not.toHaveBeenCalled();
+	expect(mocks.reveal).not.toHaveBeenCalled();
+});
+
+it("preserves unsaved edits or an active export and reveals the saved take", async () => {
+	const h = await register(true, true);
+	const state = await import("../state");
+	h.canReload.mockReturnValue(false);
+	const ready = await prepare(h.main);
+	await invoke("ios-capture:start", event(h.main), ready.sessionId);
+	const result = (await invoke(
+		"ios-capture:stop",
+		event(h.main),
+		ready.sessionId,
+	)) as CommittedIOSRecording;
+	expect(state.setCurrentProjectPath).not.toHaveBeenCalled();
+	expect(state.setCurrentVideoPath).not.toHaveBeenCalled();
+	expect(state.setCurrentRecordingSession).not.toHaveBeenCalled();
+	expect(h.editor.reload).not.toHaveBeenCalled();
+	expect(h.editor.focus).toHaveBeenCalledOnce();
+	expect(h.editor.webContents.send).not.toHaveBeenCalledWith("recording-session-changed", result);
+	expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(result.videoPath);
+	expect(h.controller.getSnapshot().phase).toBe("completed");
+});
+
+it("restores the original session after a failed reload and rechecks unsaved edits before Retry", async () => {
+	const h = await register(true, true);
+	const state = await import("../state");
+	const result = recording("12345678-1234-4123-8123-123456789abc", "recovered-interruption");
+	mocks.recover.mockResolvedValueOnce(result);
+	h.editor.reload.mockImplementationOnce(() => {
+		h.canReload.mockReturnValue(false);
+		throw new Error("reload unavailable");
+	});
+	mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+	await invoke("ios-capture:recover", event(h.main), {
+		sessionId: result.sessionId,
+		mode: "video-only",
+	});
+	expect(h.editor.reload).toHaveBeenCalledOnce();
+	expect(state.setCurrentProjectPath).toHaveBeenLastCalledWith("/existing.recordly");
+	expect(state.setCurrentVideoPath).toHaveBeenLastCalledWith("/existing.mov");
+	expect(state.currentRecordingSession).toEqual({ videoPath: "/existing.mov" });
+	expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(result.videoPath);
+});
+
+it("reveals a recovered movie without hiding the controls for a new take", async () => {
+	const h = await register(true, true);
+	const ready = await prepare(h.main);
+	await invoke("ios-capture:start", event(h.main), ready.sessionId);
+	const result = recording("12345678-1234-4123-8123-123456789abc", "recovered-interruption");
+	mocks.recover.mockResolvedValueOnce(result);
+	await invoke("ios-capture:recover", event(h.main), {
+		sessionId: result.sessionId,
+		mode: "video-only",
+	});
+	expect(h.main.hide).not.toHaveBeenCalled();
+	expect(h.editor.reload).not.toHaveBeenCalled();
+	expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(result.videoPath);
+	await invoke("ios-capture:stop", event(h.main), ready.sessionId);
+	expect(h.editor.reload).toHaveBeenCalledOnce();
 });

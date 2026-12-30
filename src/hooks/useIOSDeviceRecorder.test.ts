@@ -53,6 +53,24 @@ describe("native recorder adapter", () => {
 		expect(api.start).toHaveBeenCalledWith("session");
 		expect(adapter.getSnapshot().phase).toBe("starting");
 	});
+	it("deduplicates preparation until the controller releases the session", async () => {
+		const { adapter, api, change } = harness();
+		change({ phase: "idle", sessionId: null, source: null });
+		const permission = Promise.withResolvers<IOSCaptureSnapshot>();
+		api.prepare.mockReturnValueOnce(permission.promise);
+		const options = { deviceAudio: true, microphoneToken: null };
+		const old = adapter.prepare(phone, options);
+		await Promise.resolve();
+		change({ phase: "preparing", generation: 1, source: phone, sessionId: "old" });
+		expect(adapter.prepare(phone, options)).toBe(old);
+		change({ phase: "idle", source: null, sessionId: null });
+		const fresh = adapter.prepare(phone, options);
+		expect(fresh).not.toBe(old);
+		permission.reject(new Error("INVALID_REQUEST"));
+		await expect(old).rejects.toThrow("INVALID_REQUEST");
+		await fresh;
+		expect(api.prepare).toHaveBeenCalledTimes(2);
+	});
 	it("does not invent recording on accepted start or accept stale snapshots", async () => {
 		const { adapter } = harness();
 		await adapter.startPrepared();

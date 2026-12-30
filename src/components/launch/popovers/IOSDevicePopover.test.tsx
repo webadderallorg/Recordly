@@ -112,3 +112,29 @@ it.each([
 	await expect(prepare.mock.results[0].value).rejects.toThrow("DEVICE_BUSY");
 	expect(open).toHaveBeenCalledTimes(expected);
 });
+
+it("accepts another device after a cancelled quit while permission is pending", async () => {
+	const { prepare, adapter, devices } = renderPrompt();
+	const permission = Promise.withResolvers<ReturnType<typeof adapter.getSnapshot>>();
+	const replacement = Promise.withResolvers<ReturnType<typeof adapter.getSnapshot>>();
+	prepare.mockReturnValueOnce(permission.promise).mockReturnValueOnce(replacement.promise);
+	choices.get("ios.useAsSource Phone")!();
+	adapter.accept({
+		...adapter.getSnapshot(),
+		phase: "preparing",
+		sessionId: "old",
+		source: devices[0],
+		generation: 1,
+	});
+	adapter.accept({ ...adapter.getSnapshot(), phase: "idle", sessionId: null, source: null });
+	choices.get("ios.useAsSource Tablet")!();
+	expect(prepare).toHaveBeenCalledTimes(2);
+	expect(prepare.mock.calls[1][0]).toBe(devices[1]);
+
+	permission.reject(new Error("INVALID_REQUEST"));
+	await expect(permission.promise).rejects.toThrow("INVALID_REQUEST");
+	choices.get("ios.useAsSource Phone")!();
+	expect(prepare).toHaveBeenCalledTimes(2);
+	expect(open).not.toHaveBeenCalled();
+	replacement.resolve(adapter.getSnapshot());
+});

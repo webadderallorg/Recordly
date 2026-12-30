@@ -27,10 +27,13 @@ export const EMPTY_IOS_SNAPSHOT: IOSCaptureSnapshot = {
 /** View adapter only. Session lifetime and editor handoff belong to main. */
 export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 	let snapshot = EMPTY_IOS_SNAPSHOT;
+	let preparationEpoch = 0;
 	const listeners = new Set<() => void>();
 	const pending = new Map<string, Promise<unknown>>();
 	const accept = (next: IOSCaptureSnapshot) => {
 		if (next.sequence < snapshot.sequence) return;
+		// A cancelled quit can release the session before a permission prompt settles.
+		if (snapshot.sessionId && !next.sessionId) preparationEpoch++;
 		snapshot = next;
 		listeners.forEach((listener) => listener());
 	};
@@ -65,7 +68,7 @@ export function createIOSRecorderAdapter(api: IOSCaptureAPI | undefined) {
 		},
 		prepare: (source: IOSDeviceSource, options: IOSRecordingOptions) =>
 			once(
-				`prepare:${source.deviceToken}:${source.generation}:${JSON.stringify(options)}`,
+				`prepare:${preparationEpoch}:${source.deviceToken}:${source.generation}:${JSON.stringify(options)}`,
 				async () => {
 					const next = await requireAPI().prepare({
 						deviceToken: source.deviceToken,

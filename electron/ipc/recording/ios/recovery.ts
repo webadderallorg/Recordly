@@ -12,6 +12,8 @@ import {
 	finalizeIOSRecording,
 	finalizeRecoveredIOSVideo,
 	inspectIOSAudioTracks,
+	inspectExistingIOSMovie,
+	validateIOSNativeVideo,
 	validateIOSVideoInspection,
 	type IOSFinalizeDependencies,
 } from "./finalize";
@@ -112,57 +114,52 @@ export class IOSRecoveryRegistry {
 			try {
 				result = parseNativeCaptureResult(journal.nativeResult);
 			} catch {
-				/* Missing optional evidence must not acquire inferred values. */
+				try {
+					result = await readNativeCheckpoint(storage);
+				} catch {
+					/* Missing optional evidence must not acquire inferred values. */
+				}
 			}
+			if (result && result.sessionId !== sessionId) continue;
 			let durationMs: number | null = null;
 			let status: IOSRecoveryCandidate["status"] = "unrecoverable";
 			let reasonCode = "INVALID_VIDEO";
+			let sourceInspection;
 			try {
 				const source = await resolveIOSArtifact(storage, "source-video.mov");
-				const inspection = await this.deps.inspectMedia(source);
-				durationMs = validateIOSVideoInspection(inspection);
-				try {
-					result = parseNativeCaptureResult(journal.nativeResult);
-				} catch {
-					try {
-						result = await readNativeCheckpoint(storage);
-					} catch {
-						/* Missing optional evidence must not acquire inferred values. */
-					}
-				}
-				if (result && result.sessionId !== sessionId) throw new Error("INVALID_SESSION");
-
-				// Unknown original encoder mode is not guessed from the codec.
+				sourceInspection = await this.deps.inspectMedia(source);
+				durationMs = validateIOSVideoInspection(
+					sourceInspection,
+					result?.format ?? journal.format,
+				);
 				if (!result && (!journal.mode || !journal.format)) {
 					reasonCode = "PROVENANCE_UNAVAILABLE";
 				} else {
 					status = "recoverable-video";
 					reasonCode = "TIMING_UNAVAILABLE";
-					try {
-						if (!result) throw new Error("TIMING_UNAVAILABLE");
-						const audio = await inspectIOSAudioTracks(storage, result, this.deps);
-						if (audio.length) {
-							status = "recoverable-av";
-							reasonCode = "INTERRUPTED";
-						}
-					} catch {
-						/* Missing optional evidence must not acquire inferred values. */
-					}
 				}
 			} catch {
-				/* Missing optional evidence must not acquire inferred values. */
+				// A renamed movie may still be usable without the original video.
 			}
-			if (result && (result.deviceAudio || result.microphone)) {
+			if (
+				result &&
+				result.video.relativeName === "source-video.mov" &&
+				(result.deviceAudio || result.microphone)
+			) {
 				try {
-					const finalPath = await resolveIOSArtifact(storage, "recording.mov");
-					const finalInspection = await this.deps.inspectMedia(finalPath);
-					durationMs = validateIOSVideoInspection(finalInspection, result.format);
-					if (finalInspection.audio) {
+					const movie = await inspectExistingIOSMovie(storage, result, this.deps);
+					if (movie && journal.nativeResult) {
+						durationMs = movie.durationMs;
 						status = "recoverable-av";
 						reasonCode = "FINALIZED_MOVIE_AVAILABLE";
+					} else if (status === "recoverable-video" && sourceInspection) {
+						validateIOSNativeVideo(sourceInspection, result);
+						await inspectIOSAudioTracks(storage, result, this.deps);
+						status = "recoverable-av";
+						reasonCode = "INTERRUPTED";
 					}
 				} catch {
-					/* Missing optional evidence must not acquire inferred values. */
+					// Never offer audio if finalization would reject the existing movie or tracks.
 				}
 			}
 			if (this.scanInvalidations !== invalidated) return [];

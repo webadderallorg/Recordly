@@ -5,7 +5,7 @@ import CoreMedia
 public final class AudioWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
-    private lazy var writes = MediaWriteQueue(writer: writer, input: input)
+    private let writes: MediaWriteQueue
     private let description: CMFormatDescription
     public let sampleRate: Double
     public let channels: Int
@@ -13,7 +13,11 @@ public final class AudioWriter {
     public private(set) var endHostTime: CMTime
     public private(set) var sampleCount = 0
     public private(set) var gaps: [[String: Any]] = []
-    public init(url: URL, firstSample: CMSampleBuffer) throws {
+    public convenience init(url: URL, firstSample: CMSampleBuffer) throws {
+        try self.init(url: url, firstSample: firstSample, makeQueue: MediaWriteQueue.init(writer:input:))
+    }
+
+    init(url: URL, firstSample: CMSampleBuffer, makeQueue: (AVAssetWriter, AVAssetWriterInput) -> MediaWriteQueue) throws {
         guard let description = CMSampleBufferGetFormatDescription(firstSample), let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee,
               asbd.mFormatID == kAudioFormatLinearPCM, asbd.mBitsPerChannel == 16, asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger != 0, asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0, asbd.mSampleRate > 0, asbd.mChannelsPerFrame > 0, asbd.mChannelsPerFrame <= 2 else { throw CaptureFailure("UNSUPPORTED_FORMAT") }
         self.description = description; sampleRate = asbd.mSampleRate; channels = Int(asbd.mChannelsPerFrame)
@@ -21,6 +25,7 @@ public final class AudioWriter {
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         writer.movieFragmentInterval = CMTime(value: 10, timescale: 1); writer.initialMovieFragmentInterval = CMTime(value: 1, timescale: 1)
         input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: description)
+        writes = makeQueue(writer, input)
         input.expectsMediaDataInRealTime = true
         guard writer.canAdd(input) else { throw CaptureFailure("UNSUPPORTED_FORMAT") }; writer.add(input)
         guard writer.startWriting() else { throw CaptureFailure("WRITER_FAILED") }
@@ -33,8 +38,15 @@ public final class AudioWriter {
         guard pts.isNumeric, duration.isNumeric, duration > .zero, CMTimeSubtract(endHostTime, pts).seconds <= 1 / sampleRate else { throw CaptureFailure("AUDIO_INTERRUPTED") }
         if CMTimeSubtract(pts, endHostTime).seconds > 1 / sampleRate {
             guard gaps.count < 128 else { throw CaptureFailure("AUDIO_INTERRUPTED") }
+            let gap: [String: Any] = [
+                "start": try jsonObject(NativeTime(CMTimeSubtract(endHostTime, firstHostTime))),
+                "duration": try jsonObject(NativeTime(CMTimeSubtract(pts, endHostTime))),
+                "representedInMedia": true
+            ]
             try appendSilence(until: pts)
-            gaps.append(["start": try jsonObject(NativeTime(CMTimeSubtract(endHostTime, firstHostTime))), "duration": try jsonObject(NativeTime(CMTimeSubtract(pts, endHostTime))), "representedInMedia": true])
+            // The silence is part of the take even if the next packet cannot be queued.
+            gaps.append(gap)
+            endHostTime = pts
         }
         try writes.append(sample)
         endHostTime = CMTimeAdd(pts, duration); sampleCount += CMSampleBufferGetNumSamples(sample)
