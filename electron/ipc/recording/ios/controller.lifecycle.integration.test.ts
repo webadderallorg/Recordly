@@ -60,6 +60,7 @@ function controller(overrides: Partial<IOSControllerDependencies>) {
 		finalize: async () => {
 			throw new Error("finalization unexpected");
 		},
+		releaseUnused: async () => undefined,
 		discard: async () => undefined,
 		onCommitted: () => undefined,
 		...overrides,
@@ -99,11 +100,11 @@ it("cancelling while allocation is pending deletes only the newly allocated empt
 		allocated = resolve;
 	});
 	const helper = transport();
-	const discard = vi.fn(async () => undefined);
+	const releaseUnused = vi.fn(async () => undefined);
 	const instance = controller({
 		createHelper: async () => helper,
 		allocate: () => allocation,
-		discard,
+		releaseUnused,
 	});
 	await instance.discover();
 	const preparation = instance.prepare({
@@ -122,7 +123,7 @@ it("cancelling while allocation is pending deletes only the newly allocated empt
 	};
 	allocated(storage);
 	await rejected;
-	expect(discard).toHaveBeenCalledExactlyOnceWith(storage);
+	expect(releaseUnused).toHaveBeenCalledExactlyOnceWith(storage);
 	expect(
 		vi.mocked(helper.request).mock.calls.some(([request]) => request.command === "prepare"),
 	).toBe(false);

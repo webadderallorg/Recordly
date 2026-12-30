@@ -102,6 +102,7 @@ function harness(
 		}),
 		permissions: async () => {},
 		finalize,
+		releaseUnused: async () => {},
 		discard: async () => {},
 		onCommitted: committed,
 		...overrides,
@@ -646,18 +647,20 @@ it("ignores a failed journal write from a replaced preparation", async () => {
 	});
 });
 
-it("keeps a replacement ready when discarding the previous preparation finishes", async () => {
+it("keeps a replacement ready when releasing the previous preparation finishes", async () => {
 	let finish!: () => void;
-	const discard = vi.fn(
-		() =>
-			new Promise<void>((resolve) => {
-				finish = resolve;
-			}),
-	);
-	const h = harness({ discard });
+	const releaseUnused = vi
+		.fn(async () => {})
+		.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					finish = resolve;
+				}),
+		);
+	const h = harness({ releaseUnused });
 	const id = await h.ready();
 	const cancelled = h.controller.cancel(id, true);
-	await vi.waitFor(() => expect(discard).toHaveBeenCalledOnce());
+	await vi.waitFor(() => expect(releaseUnused).toHaveBeenCalledOnce());
 	const replacement = await h.ready();
 	finish();
 	await cancelled;
@@ -744,6 +747,44 @@ it("delivers a take that completes within the shutdown grace period", async () =
 	expect(h.committed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: id }));
 	expect(h.controller.getSnapshot().phase).toBe("completed");
 	expect(getRecordingLease()).toBeNull();
+});
+
+it("cleans only the unused preparations when changing audio and releasing the device", async () => {
+	const releaseUnused = vi.fn(async () => {});
+	const discard = vi.fn(async () => {});
+	const h = harness({ releaseUnused, discard });
+	const first = await h.ready();
+	const next = await h.controller.prepare({
+		deviceToken: "phone",
+		generation: 1,
+		options: { ...options, deviceAudio: true },
+	});
+	expect(releaseUnused).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ sessionId: first }),
+	);
+	await h.controller.release(next.sessionId!);
+	expect(releaseUnused).toHaveBeenNthCalledWith(
+		2,
+		expect.objectContaining({ sessionId: next.sessionId }),
+	);
+	expect(discard).not.toHaveBeenCalled();
+});
+
+it("releases an unused preparation on shutdown but retains a failed take", async () => {
+	const releaseUnused = vi.fn(async () => {});
+	const h = harness({ releaseUnused });
+	const first = await h.ready();
+	await h.controller.shutdown();
+	expect(releaseUnused).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({ sessionId: first }),
+	);
+	const next = harness({ releaseUnused });
+	const id = await next.ready();
+	const starting = next.controller.start(id);
+	next.exit();
+	await expect(starting).rejects.toThrow("HELPER_EXITED");
+	await next.controller.release(id);
+	expect(releaseUnused).toHaveBeenCalledOnce();
 });
 
 it("marks a saved current take complete after a helper exits during finalization", async () => {

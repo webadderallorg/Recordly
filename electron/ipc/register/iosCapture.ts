@@ -39,6 +39,7 @@ import {
 	IOS_ARTIFACT_NAMES,
 	IOS_SESSION_UUID,
 	readIOSJournal,
+	releaseUnusedIOSStorage,
 	resolveIOSArtifact,
 	updateIOSJournal,
 	validateIOSStorage,
@@ -159,6 +160,7 @@ export function registerIOSCaptureHandlers(input: {
 				request: (media) => systemPreferences.askForMediaAccess(media),
 			}),
 		journal: updateIOSJournal,
+		releaseUnused: releaseUnusedIOSStorage,
 		finalize: (storage, nativeResult, signal) =>
 			finalizeIOSRecording(
 				{ storage, nativeResult },
