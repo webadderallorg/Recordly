@@ -519,12 +519,26 @@ describe("export save dialog names", () => {
 
 			await fs.writeFile(tempPath, "tall video");
 			registerOwnedExportPath(tempPath);
+			// Windows cannot replace a destination while its reservation is open.
+			const destination = path.join(chosen, "Demo-9x16 1.mp4");
+			const { open, rename } = fs;
+			let reservation: fs.FileHandle | undefined;
+			vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+				const handle = await open(...args);
+				if (args[0] === destination) reservation = handle;
+				return handle;
+			});
+			vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+				if (to === destination && reservation && reservation.fd !== -1) {
+					throw Object.assign(new Error("Destination in use"), { code: "EBUSY" });
+				}
+				await rename(from, to);
+			});
 			const result = await handler(event, {
 				tempPath,
 				fileName: "../Demo-9x16.mp4",
 				besidePath: first,
 			});
-			const destination = path.join(chosen, "Demo-9x16 1.mp4");
 			expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
 			expect(result).toMatchObject({ success: true, path: destination });
 			await expect(fs.readFile(destination, "utf8")).resolves.toBe("tall video");

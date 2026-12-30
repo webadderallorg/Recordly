@@ -284,6 +284,22 @@ export async function moveExportedTempFile(tempPath: string, destinationPath: st
 	}
 }
 
+function saveStreamedExport(
+	tempPath: string,
+	requestedPath: string,
+	sidecarExtensions: readonly string[],
+) {
+	return saveExportToAvailablePath(
+		requestedPath,
+		async (destination, reservation) => {
+			// Windows requires the reservation to be closed before replacing the file.
+			await reservation.close();
+			await moveExportedTempFile(tempPath, destination);
+		},
+		sidecarExtensions,
+	);
+}
+
 async function resolveAllowedReadableFilePath(
 	filePath: string,
 	label: string,
@@ -1302,9 +1318,9 @@ export function registerExportHandlers() {
 					);
 					destinationKind = exportDestinationKind(requestedPath);
 					operation.step("write-output-file");
-					const destinationPath = await saveExportToAvailablePath(
+					const destinationPath = await saveStreamedExport(
+						tempPath,
 						requestedPath,
-						(destination) => moveExportedTempFile(tempPath, destination),
 						getCaptionSidecarExtensions(sidecarPayload),
 					);
 					releaseOwnedExportPath(tempPath);
@@ -1367,12 +1383,9 @@ export function registerExportHandlers() {
 				operation.step("write-output-file");
 				// The allocator creates a file before the write callback runs.
 				await checkExportDestination(result.filePath);
-				const destinationPath = await saveExportToAvailablePath(
+				const destinationPath = await saveStreamedExport(
+					tempPath,
 					selectedPath,
-					async (destination, reservation) => {
-						await reservation.close();
-						await moveExportedTempFile(tempPath, destination);
-					},
 					getCaptionSidecarExtensions(sidecarPayload),
 				);
 				releaseOwnedExportPath(tempPath);
