@@ -93,16 +93,19 @@ export function captionsAfterCuts(cues: CaptionCue[], cuts: SourceRange[]): Capt
 			.map((track) => ({ track, parts: splitTrack(track) }));
 		const fragments: CaptionCue[] = [];
 		for (const [index, { startMs, endMs }] of spans.entries()) {
-			const timedAlternates = alternates
-				?.map(({ track, parts }) => ({ ...track, ...parts[index] }))
-				.filter((track) => track.words.length > 0);
+			// A track must remain selectable even when it is silent in this span.
+			const timedAlternates = alternates?.map(({ track, parts }) => {
+				const { text, words } = parts[index];
+				return { language: track.language, text, ...(words.length ? { words } : {}) };
+			});
+			const hasTranslation = timedAlternates?.some((track) => track.text);
 			const part = active ? active[index] : { text: untimed[index] };
-			if (!active && !part.text && timedAlternates?.length) {
+			if (!active && !part.text && hasTranslation) {
 				part.text = nearestCaptionToken(untimed, index);
 			}
 			// A timed translation can speak in a gap in the original. Keep the source
 			// silent and selectable instead of borrowing text or inventing timings.
-			if (!part.text && !timedAlternates?.length) continue;
+			if (!part.text && !hasTranslation) continue;
 			fragments.push({
 				...cue,
 				...part,

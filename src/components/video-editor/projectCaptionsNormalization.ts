@@ -57,8 +57,7 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 								if (
 									!validTrack(track?.language) ||
 									seen.has(track.language) ||
-									typeof track.text !== "string" ||
-									!track.text.trim()
+									typeof track.text !== "string"
 								)
 									return [];
 								seen.add(track.language);
@@ -83,7 +82,9 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 						...(words && words.length > 0 ? { words } : {}),
 					};
 				})
-				.filter((cue) => cue.text.length > 0)
+				// A cut can leave speech in just one language. Retain the other tracks
+				// as silent options, dropping only cues with no text in any language.
+				.filter((cue) => cue.text || cue.alternates?.some((track) => track.text))
 		: [];
 
 	const rawAutoCaptionSettings: Partial<AutoCaptionSettings> =
