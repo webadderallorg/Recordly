@@ -198,6 +198,8 @@ it("covers a final held frame at the exclusive end of moving footage", () => {
 		[{ ...clip, endMs: 2155, freezeFrames: [{ id: "held", offsetMs: 155, durationMs: 2000 }] }],
 	);
 	expect(matches[0]).toMatchObject({ previewMs: 155, endMs: 2155 });
+	const mask = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	for (const at of [155, 1500, 2155]) expect(activeMasks([mask], at)).toHaveLength(1);
 });
 
 it("pins masks to the exact held source after rounding, reopening and retiming", () => {
@@ -322,4 +324,50 @@ it("preserves a detection visible only during a held frame", () => {
 	expect(activeMasks([mask], 0)).toHaveLength(1);
 	expect(activeMasks([mask], 1999.9)).toHaveLength(1);
 	expect(activeMasks([mask], 3000)).toHaveLength(0);
+});
+
+it("ends a detection before an empty hold even when another area extends the group", () => {
+	const held = {
+		...clip,
+		endMs: 2500,
+		freezeFrames: [{ id: "held", offsetMs: 200, durationMs: 2000 }],
+	};
+	const frames = [0, 100, 200, 300, 400].map((timeMs) => ({
+		timeMs,
+		boxes: timeMs < 200 || timeMs === 400 ? [box] : [],
+	}));
+	const matches = timelineMatches(frames, [held]);
+	for (const selected of [matches.slice(0, 1), matches]) {
+		const mask = createAnnotation({ ...groupMaskMatches(selected), id: "mask", type: "blur" });
+		const reopened = createAnnotation(JSON.parse(JSON.stringify(mask)));
+		expect(activeMasks([reopened], 199.999)).toHaveLength(1);
+		for (const at of [200, 1000, 2199.999]) {
+			expect(activeMasks([reopened], at)).toHaveLength(0);
+		}
+		expect(activeMasks([reopened], 2500)).toHaveLength(selected.length - 1);
+	}
+});
+
+it("keeps a detected hold covered without extending it across an adjacent empty hold", () => {
+	const held = {
+		...clip,
+		speed: 8,
+		endMs: 4100,
+		freezeFrames: [
+			{ id: "a", offsetMs: 1, durationMs: 2000 },
+			{ id: "b", offsetMs: 3, durationMs: 2000 },
+		],
+	};
+	const frames = [1, 3, 100, 200].map((timeMs) => ({
+		timeMs,
+		boxes: timeMs === 1 || timeMs === 200 ? [box] : [],
+	}));
+	const mask = createAnnotation({
+		...groupMaskMatches(timelineMatches(frames, [held])),
+		id: "mask",
+		type: "blur",
+	});
+	expect(activeMasks([mask], 1999.999)).toHaveLength(1);
+	for (const at of [2000, 3000, 3999.999]) expect(activeMasks([mask], at)).toHaveLength(0);
+	expect(activeMasks([mask], 4025)).toHaveLength(1);
 });

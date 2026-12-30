@@ -30,6 +30,8 @@ export interface MaskTrack extends MaskClock {
 
 type MaskArea = Pick<AnnotationRegion, "position" | "size" | "startMs" | "endMs"> & {
 	maskTrack: MaskTrack;
+	/** A detection ending at hold entry excludes the stopped clock value. */
+	endExclusive?: boolean;
 };
 
 // Area times are relative to the block, not the project. Its clock keeps them

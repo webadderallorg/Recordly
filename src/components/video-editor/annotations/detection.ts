@@ -23,6 +23,7 @@ export type MaskMatch = ReturnType<typeof trackedMask> & {
 	kind: "text" | "faces";
 	startMs: number;
 	endMs: number;
+	endExclusive?: boolean;
 	previewMs: number;
 	/** Shared by all matches from the same scan, in timeline time. */
 	timelineHolds?: MaskGroup["holds"];
@@ -80,6 +81,7 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 		const visible = frames.slice(first, last);
 		if (!visible.length) continue;
 		const time = detectionTimeline(clip);
+		const holdStarts = new Set(getClipFreezeTimelineSpans(clip).map((span) => span.startMs));
 		for (const run of matchDetections(visible, to)) {
 			const startMs = Math.max(
 				clip.startMs,
@@ -94,6 +96,7 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			motion.maskTrack.offsetMs = maskSourceTime(clip, startMs) - from;
 			matches.push({
 				...(timelineHolds.length && { timelineHolds }),
+				...(holdStarts.has(endMs) && { endExclusive: true }),
 				kind: run.kind,
 				previewMs: timeMs,
 				box,
@@ -196,6 +199,7 @@ export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 			// A held-only detection spans one point on the stopped clock. Give it
 			// one microsecond of coverage without advancing the shared clock.
 			endMs: end > start ? end : start + 0.001,
+			...(match.endExclusive && { endExclusive: true }),
 			position: match.position,
 			size: match.size,
 			maskTrack: match.maskTrack,
