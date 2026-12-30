@@ -88,11 +88,34 @@ it.each([
 	await vi.advanceTimersByTimeAsync(1);
 	expect(await picker).toEqual([stale]);
 	expect(exec).toHaveBeenCalledOnce();
-	expect(selectedWindowBounds).toBeNull();
+	expect(selectedWindowBounds).toMatchObject({ x: 100, cursorOnly: true });
 	expect(ready).not.toHaveBeenCalled();
 	await vi.advanceTimersByTimeAsync(250);
 	expect(ready).toHaveBeenCalledOnce();
 	expect(ready).toHaveReturnedWith(300);
+	expect(selectedWindowBounds?.cursorOnly).not.toBe(true);
+});
+
+it("keeps cursor geometry through a failed refresh but clears it after a verified disappearance", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	exec.mockReset()
+		.mockResolvedValueOnce(windowList)
+		.mockRejectedValueOnce(new Error("transient"))
+		.mockResolvedValueOnce({ stdout: "{}" })
+		.mockResolvedValueOnce({ stdout: "[]" });
+	const ready = vi.fn();
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(selectedWindowBounds).toMatchObject({ x: 10 });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
+	await vi.advanceTimersByTimeAsync(250);
+	expect(selectedWindowBounds).toBeNull();
+	expect(ready).toHaveBeenCalledOnce();
 });
 
 it("does not recover through a title-only Windows match", async () => {
@@ -100,12 +123,15 @@ it("does not recover through a title-only Windows match", async () => {
 	vi.useFakeTimers();
 	setSelectedSource({ ...macWindow, id: "window:0:0" });
 	const ready = vi.fn();
-	const lookup = vi.mocked(resolveWindowsWindowBounds).mockClear();
+	const lookup = vi
+		.mocked(resolveWindowsWindowBounds)
+		.mockClear()
+		.mockResolvedValueOnce(macWindow);
 	startWindowBoundsCapture(ready);
 	await vi.advanceTimersByTimeAsync(1);
-	expect(lookup).not.toHaveBeenCalled();
+	expect(lookup).toHaveBeenCalledOnce();
 	expect(ready).not.toHaveBeenCalled();
-	expect(selectedWindowBounds).toBeNull();
+	expect(selectedWindowBounds).toMatchObject({ x: 10, cursorOnly: true });
 });
 
 it("rejects incomplete geometry from a Windows fallback before notifying drawings", async () => {

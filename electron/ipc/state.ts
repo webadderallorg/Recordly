@@ -106,7 +106,11 @@ export type LinuxCursorScreenPoint = {
 	updatedAt: number;
 };
 export let linuxCursorScreenPoint: LinuxCursorScreenPoint | null = null;
-export type TrackedWindowBounds = WindowBounds & { physicalOrigin?: Pick<WindowBounds, "x" | "y"> };
+export type TrackedWindowBounds = WindowBounds & {
+	physicalOrigin?: Pick<WindowBounds, "x" | "y">;
+	/** Cached or title-matched geometry cannot anchor permanent drawing points. */
+	cursorOnly?: boolean;
+};
 export let selectedWindowBounds: TrackedWindowBounds | null = null;
 export let windowBoundsCaptureInterval: NodeJS.Timeout | null = null;
 

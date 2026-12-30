@@ -113,6 +113,28 @@ describe("Windows window cursor coordinates", () => {
 		expect(projectScreenPoint(point)).toBeNull();
 	});
 
+	it("keeps cursor sampling window-relative without projecting drawings through a cached frame", () => {
+		Object.defineProperty(process, "platform", { value: "darwin" });
+		setSelectedWindowBounds({ x: -100, y: -50, width: 500, height: 500, cursorOnly: true });
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 0.2, cy: 0.1 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toBeNull();
+		setSelectedWindowBounds({ x: -50, y: -50, width: 500, height: 500 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toEqual({ cx: 0.1, cy: 0.1 });
+	});
+
+	it("keeps an unverified Windows physical origin out of drawing projections", () => {
+		setSelectedWindowBounds({
+			x: 112,
+			y: 75,
+			width: 502,
+			height: 329,
+			physicalOrigin: { x: 140, y: 94 },
+			cursorOnly: true,
+		});
+		expect(getNormalizedCursorPoint()).toEqual({ cx: 352 / 764, cy: 252 / 562 });
+		expect(projectScreenPoint({ x: 0, y: 0 })).toBeNull();
+	});
+
 	it("uses the encoded frame after the source shrinks", () => {
 		setSelectedWindowBounds({
 			x: 112,

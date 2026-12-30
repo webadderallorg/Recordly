@@ -22,31 +22,21 @@ import { resolveWindowsWindowBounds } from "../windowsWindowControl";
 const execFileAsync = promisify(execFile);
 let pendingMacWindowSources: Promise<NativeMacWindowSource[] | null> | undefined;
 
-export async function getNativeMacWindowSources(options?: {
-	maxAgeMs?: number;
-	requireFresh?: boolean;
-}) {
-	if (process.platform !== "darwin") {
-		return [] as NativeMacWindowSource[];
-	}
-
-	const maxAgeMs = options?.maxAgeMs ?? 5000;
-	const now = Date.now();
-	if (
-		!options?.requireFresh &&
-		cachedNativeMacWindowSources &&
-		now - cachedNativeMacWindowSourcesAtMs < maxAgeMs
-	) {
-		return cachedNativeMacWindowSources;
-	}
-
+// Share the helper request, never the caller's fallback policy.
+function requestMacWindowSources() {
 	pendingMacWindowSources ??= loadMacWindowSources().finally(() => {
 		pendingMacWindowSources = undefined;
 	});
-	// Share the helper request, never the caller's fallback policy. A picker can
-	// show cached windows after failure, but drawings permanently cache their projection.
-	const entries = await pendingMacWindowSources;
-	return entries ?? (options?.requireFresh ? [] : (cachedNativeMacWindowSources ?? []));
+	return pendingMacWindowSources;
+}
+
+export async function getNativeMacWindowSources(options?: { maxAgeMs?: number }) {
+	if (process.platform !== "darwin") return [] as NativeMacWindowSource[];
+	const maxAgeMs = options?.maxAgeMs ?? 5000;
+	if (cachedNativeMacWindowSources && Date.now() - cachedNativeMacWindowSourcesAtMs < maxAgeMs) {
+		return cachedNativeMacWindowSources;
+	}
+	return (await requestMacWindowSources()) ?? cachedNativeMacWindowSources ?? [];
 }
 
 async function loadMacWindowSources(): Promise<NativeMacWindowSource[] | null> {
@@ -58,9 +48,7 @@ async function loadMacWindowSources(): Promise<NativeMacWindowSource[] | null> {
 		});
 
 		const parsed = JSON.parse(stdout);
-		if (!Array.isArray(parsed)) {
-			return [];
-		}
+		if (!Array.isArray(parsed)) return null;
 
 		const entries = parsed.filter((entry: unknown): entry is NativeMacWindowSource => {
 			if (!entry || typeof entry !== "object") {
@@ -149,25 +137,16 @@ export function getWindowBoundsFromNativeSource(
 	return { x, y, width, height };
 }
 
-export async function resolveMacWindowBounds(
-	source: SelectedSource,
-	options?: { requireFresh?: boolean },
-): Promise<WindowBounds | null> {
-	const windowId = parseWindowId(source.id);
-	if (!windowId) {
-		return null;
-	}
+function findMacWindowBounds(windowId: number, entries: NativeMacWindowSource[]) {
+	return getWindowBoundsFromNativeSource(
+		entries.find((entry) => parseWindowId(entry.id) === windowId),
+	);
+}
 
-	try {
-		const nativeSources = await getNativeMacWindowSources({
-			maxAgeMs: 250,
-			requireFresh: options?.requireFresh,
-		});
-		const matchedSource = nativeSources.find((entry) => parseWindowId(entry.id) === windowId);
-		return getWindowBoundsFromNativeSource(matchedSource);
-	} catch {
-		return null;
-	}
+export async function resolveMacWindowBounds(source: SelectedSource): Promise<WindowBounds | null> {
+	const windowId = parseWindowId(source.id);
+	if (!windowId) return null;
+	return findMacWindowBounds(windowId, await getNativeMacWindowSources({ maxAgeMs: 250 }));
 }
 
 export function parseXwininfoBounds(stdout: string): WindowBounds | null {
@@ -253,13 +232,16 @@ async function refreshSelectedWindowBounds(
 
 	let bounds: TrackedWindowBounds | null = null;
 
-	if (process.platform === "darwin") {
-		bounds = await resolveMacWindowBounds(source, { requireFresh: Boolean(onBoundsReady) });
+	const windowId = parseWindowId(source.id);
+	let cursorOnly = !windowId;
+	if (process.platform === "darwin" && windowId) {
+		// A failed helper can still supply the cursor with its last known frame.
+		// A successful list missing this ID means the window actually disappeared.
+		const live = await requestMacWindowSources();
+		cursorOnly = live === null;
+		bounds = findMacWindowBounds(windowId, live ?? cachedNativeMacWindowSources ?? []);
 	} else if (process.platform === "win32") {
-		// The legacy title fallback cannot verify that a drawing belongs to this window.
-		if (!onBoundsReady || parseWindowId(source.id)) {
-			bounds = await resolveWindowsWindowBounds(source);
-		}
+		bounds = await resolveWindowsWindowBounds(source);
 	} else if (process.platform === "linux") {
 		bounds = await resolveLinuxWindowBounds(source);
 	}
@@ -274,8 +256,8 @@ async function refreshSelectedWindowBounds(
 					![bounds.physicalOrigin.x, bounds.physicalOrigin.y].every(Number.isFinite)))
 		)
 			bounds = null;
-		setSelectedWindowBounds(bounds);
-		if (bounds) onBoundsReady?.();
+		setSelectedWindowBounds(bounds && cursorOnly ? { ...bounds, cursorOnly: true } : bounds);
+		if (bounds && !cursorOnly) onBoundsReady?.();
 	}
 }
 

@@ -360,12 +360,12 @@ export function projectScreenPoint(screenPoint?: { x: number; y: number }) {
 	const screen = getScreen();
 	const screenCursor = screenPoint ?? getCursorScreenPoint();
 	const isWindowSource = selectedSource?.id?.startsWith("window:") === true;
+	const tracked = screenPoint && selectedWindowBounds?.cursorOnly ? null : selectedWindowBounds;
 	if (isWindowSource && process.platform === "win32" && windowsNativeCaptureActive) {
 		const captureSize = windowsWindowCaptureSize;
 		const hasCaptureSize = captureSize && captureSize.sourceId === selectedSource?.id;
 		const physicalOrigin =
-			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ??
-			selectedWindowBounds?.physicalOrigin;
+			(hasCaptureSize ? captureSize.physicalOrigin : undefined) ?? tracked?.physicalOrigin;
 		if (physicalOrigin && hasCaptureSize) {
 			const pixel = screen.dipToScreenPoint(screenCursor);
 			return {
@@ -373,15 +373,15 @@ export function projectScreenPoint(screenPoint?: { x: number; y: number }) {
 				cy: (pixel.y - physicalOrigin.y) / captureSize.height,
 			};
 		}
-		if (!selectedWindowBounds) return null;
+		if (!tracked) return null;
 	}
 
 	// A drawing point is cached once projected. Wait for window geometry instead
 	// of baking the display fallback used by live cursor sampling into its path.
-	if (screenPoint && isWindowSource && !selectedWindowBounds) return null;
+	if (screenPoint && isWindowSource && !tracked) return null;
 
 	// Areas are fixed rectangles, so they normalize like a window that never moves.
-	const windowBounds = isWindowSource ? selectedWindowBounds : getSourceArea(selectedSource);
+	const windowBounds = isWindowSource ? tracked : getSourceArea(selectedSource);
 	if (windowBounds) {
 		const primarySf =
 			process.platform !== "darwin" ? screen.getPrimaryDisplay().scaleFactor || 1 : 1;
