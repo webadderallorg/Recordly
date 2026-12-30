@@ -130,6 +130,7 @@ describe("frame settings controller", () => {
 			),
 		);
 		controller.handleRemoveBackgroundToggle(true);
+		onFrameStyleChange.mockClear();
 		controller.resetFrameSection();
 		expect(onBackgroundBlurChange).toHaveBeenCalledWith(
 			DEFAULT_EDITOR_PREFERENCES.backgroundBlur,
