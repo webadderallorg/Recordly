@@ -6,15 +6,27 @@
 #include <stdio.h>
 
 // X11 keycodes 9..104 correspond to libuiohook base scan codes 1..96.
-// Report only unmodified Latin letter positions in the effective XKB group.
+static Bool read_letters(Display *display, int group, char letters[97]) {
+    Bool found = False;
+    for (int i = 0; i < 96; ++i) {
+        KeySym symbol = XkbKeycodeToKeysym(display, (KeyCode)(i + 9), group, 0);
+        if (symbol >= XK_A && symbol <= XK_Z) symbol += XK_a - XK_A;
+        letters[i] = symbol >= XK_a && symbol <= XK_z ? (char)symbol : '-';
+        if (letters[i] != '-') found = True;
+    }
+    return found;
+}
+
 static int publish_layout(Display *display) {
     XkbStateRec state;
     if (XkbGetState(display, XkbUseCoreKbd, &state) != Success) return 1;
     char letters[97] = {0};
-    for (int i = 0; i < 96; ++i) {
-        KeySym symbol = XkbKeycodeToKeysym(display, (KeyCode)(i + 9), state.group, 0);
-        if (symbol >= XK_A && symbol <= XK_Z) symbol += XK_a - XK_A;
-        letters[i] = symbol >= XK_a && symbol <= XK_z ? (char)symbol : '-';
+    // Prefer the active layout. For non-Latin groups, use the first configured
+    // Latin group, or send all dashes so the listener can use physical keys.
+    if (!read_letters(display, state.group, letters)) {
+        for (int group = 0; group < XkbNumKbdGroups; ++group) {
+            if (group != state.group && read_letters(display, group, letters)) break;
+        }
     }
     return puts(letters) == EOF || fflush(stdout) == EOF;
 }

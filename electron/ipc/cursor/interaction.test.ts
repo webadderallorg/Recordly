@@ -309,3 +309,20 @@ it("follows active X11 layouts during capture without remapping standalone keys"
 		setIsCursorCaptureActive(false);
 	}
 });
+
+it("keeps Ctrl commands and shifted commands when XKB has no Latin layout", () => {
+	vi.mocked(captureShortcut).mockClear();
+	const { keydown, applyX11Layout } = createCommandListener({ C: 46, Z: 44 }, true);
+	applyX11Layout("-".repeat(96));
+	setIsCursorCaptureActive(true);
+	try {
+		keydown({ keycode: 46, ctrlKey: true });
+		keydown({ keycode: 44, ctrlKey: true, shiftKey: true });
+		expect(vi.mocked(captureShortcut).mock.calls).toEqual([
+			["copy", "Ctrl"],
+			["redo", "Ctrl"],
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+	}
+});

@@ -356,7 +356,7 @@ export function createCommandListener(keys: Record<string, number>, watchLayout 
 		for (let i = 0; i < layout.length; i++) {
 			if (layout[i] !== "-") letters[layout[i].toUpperCase()] = i + 1;
 		}
-		mapCommands(letters);
+		mapCommands(Object.keys(letters).length ? letters : keys);
 	}
 	let capsQuery = 0;
 	let lastCapsState: boolean | undefined;
