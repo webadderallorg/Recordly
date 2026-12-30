@@ -50,7 +50,6 @@ describe("device recording UI", () => {
 				}}
 				previewUrl="blob:test"
 				onSelectDevice={() => undefined}
-				onOptionsChange={() => undefined}
 				onRetry={() => undefined}
 				onRelease={() => undefined}
 			/>,
@@ -58,7 +57,11 @@ describe("device recording UI", () => {
 		expect(html).toContain("Phone (1)");
 		expect(html).toContain("Phone (2)");
 		expect(html).toContain("object-contain");
-		expect(html).toContain("ios.availability.unknown");
+		expect(html).not.toContain("ios.availability.unknown");
+		expect(html).not.toContain("ios.deviceAudio");
+		expect(html).not.toContain("ios.orientation");
+		expect(html).not.toContain("ios.connectionHelp");
+		expect(html).not.toContain("<select");
 		expect(html).not.toContain("Phone locked");
 	});
 });
@@ -83,7 +86,6 @@ it("renders native warnings in the HUD and picker without an active-audio claim"
 			snapshot={snapshot}
 			previewUrl={null}
 			onSelectDevice={() => undefined}
-			onOptionsChange={() => undefined}
 			onRetry={() => undefined}
 			onRelease={() => undefined}
 		/>,

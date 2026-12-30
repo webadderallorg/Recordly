@@ -1,179 +1,134 @@
-import { ArrowClockwiseIcon, DeviceMobileIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CheckIcon, DeviceMobileIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { DesktopIcon } from "@/components/ui/icons";
 import { useScopedT } from "@/contexts/I18nContext";
 import { getIOSCapturePresentation } from "@/lib/iosCapturePresentation";
-import { cn } from "@/lib/utils";
-import type { IOSCaptureSnapshot, IOSDeviceSource, IOSRecordingOptions } from "@/shared/iosCapture";
-import { MarqueeText } from "../MarqueeText";
+import type { IOSCaptureSnapshot, IOSDeviceSource } from "@/shared/iosCapture";
 
 export function IOSDevicePanel({
 	snapshot,
 	previewUrl,
-	refreshing = false,
+	refreshing,
+	actionFailed,
 	onSelectDevice,
-	onOptionsChange,
 	onRetry,
 	onRelease,
 }: {
 	snapshot: IOSCaptureSnapshot;
 	previewUrl: string | null;
 	refreshing?: boolean;
+	actionFailed?: boolean;
 	onSelectDevice: (source: IOSDeviceSource) => void;
-	onOptionsChange: (options: IOSRecordingOptions) => void;
 	onRetry: () => void;
 	onRelease: () => void;
 }) {
 	const t = useScopedT("launch");
-	const presentation = getIOSCapturePresentation(snapshot);
-	const options = snapshot.options ?? { deviceAudio: true, microphoneToken: null };
-	const unavailable = snapshot.source?.deviceAudio === "unavailable";
+	const { busy, canRelease, errorKey, statusKey, warningKeys } =
+		getIOSCapturePresentation(snapshot);
+	const failed = errorKey || actionFailed || snapshot.phase === "failed";
+	const devices =
+		snapshot.source && !snapshot.devices.some((device) => device.id === snapshot.source?.id)
+			? [snapshot.source, ...snapshot.devices]
+			: snapshot.devices;
 	return (
-		<section
-			className="p-3 space-y-3 text-sm source-selector-text"
-			aria-label={t("ios.category")}
-		>
-			{presentation.statusKey === "ios.status.connected" ? (
-				<h3 className="px-2 text-[10px] font-semibold uppercase tracking-[0.08em] source-selector-label">
-					{t(presentation.statusKey)}
-				</h3>
-			) : (
-				<p role="status" aria-live="polite">
-					{t(presentation.statusKey)}
+		<section aria-label={t("ios.category")} className="flex min-w-0 flex-col gap-0.5">
+			{devices.map((device, index) => {
+				const selected = device.id === snapshot.source?.id;
+				const duplicate = devices.some(
+					(other) => other.id !== device.id && other.displayName === device.displayName,
+				);
+				const name = duplicate
+					? `${device.displayName} (${index + 1})`
+					: device.displayName;
+				const row = (
+					<>
+						<span className="flex w-6 shrink-0 justify-center">
+							{selected && previewUrl ? (
+								<img
+									src={previewUrl}
+									alt={t("ios.previewAlt")}
+									className="max-h-10 max-w-6 rounded-[4px] object-contain"
+								/>
+							) : (
+								<DeviceMobileIcon size={18} />
+							)}
+						</span>
+						<span className="min-w-0 flex-1 truncate text-left">{name}</span>
+						{selected && !failed && !busy && (
+							<CheckIcon
+								aria-hidden="true"
+								className="shrink-0 text-accent"
+								size={17}
+								weight="bold"
+							/>
+						)}
+					</>
+				);
+				return selected && !failed ? (
+					<div
+						key={device.id}
+						aria-current="true"
+						className="flex min-h-12 items-center gap-2 px-3 text-sm font-medium"
+					>
+						{row}
+					</div>
+				) : (
+					<Button
+						key={device.id}
+						variant="ghost"
+						className="w-full justify-start gap-2 px-3"
+						disabled={busy || refreshing}
+						onClick={() => onSelectDevice(device)}
+					>
+						{row}
+					</Button>
+				);
+			})}
+			{busy && (
+				<span className="sr-only" role="status">
+					{t(statusKey)}
+				</span>
+			)}
+			{failed && (
+				<p role="alert" className="px-3 py-1 text-xs whitespace-normal">
+					{t(errorKey ?? "ios.actionFailed")}
 				</p>
 			)}
-			{presentation.errorKey && <p role="alert">{t(presentation.errorKey)}</p>}
-			{presentation.warningKeys.length > 0 && (
-				<div role="status" aria-live="polite">
-					{presentation.warningKeys.map((key) => (
+			{warningKeys.length > 0 && (
+				<div
+					role="status"
+					aria-live="polite"
+					className="px-3 py-1 text-xs whitespace-normal"
+				>
+					{warningKeys.map((key) => (
 						<p key={key}>{t(key)}</p>
 					))}
 				</div>
 			)}
-			{snapshot.devices.length === 0 && !refreshing && <p>{t("ios.empty")}</p>}
-			<div className="-mx-1 space-y-0.5">
-				{snapshot.devices.map((device, index) => {
-					const selected = snapshot.source?.id === device.id;
-					const displayName = `${device.displayName}${
-						snapshot.devices.filter((item) => item.displayName === device.displayName)
-							.length > 1
-							? ` (${index + 1})`
-							: ""
-					}`;
-					return (
-						<button
-							key={device.id}
-							type="button"
-							className={cn(
-								"source-selector-item group min-h-[46px] w-full rounded-[11px] px-3 py-2.5 text-left font-medium flex items-center justify-start gap-3 disabled:pointer-events-none disabled:opacity-50",
-								selected && "source-selector-item-selected",
-							)}
-							aria-label={displayName}
-							aria-pressed={selected}
-							disabled={presentation.busy}
-							onClick={() => onSelectDevice(device)}
-						>
-							<div className="source-selector-thumb-fallback w-12 h-8 rounded-[8px] flex shrink-0 items-center justify-center">
-								<DeviceMobileIcon
-									className="w-5 h-5 source-selector-muted"
-									aria-hidden="true"
-								/>
-							</div>
-							<div className="flex-1 min-w-0 flex flex-col items-start text-left">
-								<div className="text-sm font-medium source-selector-text w-full">
-									<MarqueeText text={displayName} />
-								</div>
-								<div className="text-xs source-selector-subtle truncate w-full text-left">
-									{t("ios.category")}
-								</div>
-							</div>
-						</button>
-					);
-				})}
-			</div>
-			{snapshot.source && (
-				<>
-					{previewUrl && (
-						<img
-							src={previewUrl}
-							alt={t("ios.previewAlt")}
-							className="max-h-52 w-full object-contain rounded-lg bg-black"
-						/>
-					)}
-					<p className="text-xs source-selector-muted">{t("ios.previewQuality")}</p>
-					{snapshot.format && (
-						<p>
-							{snapshot.format.displayWidth} × {snapshot.format.displayHeight}
-							{snapshot.format.observedFrameRate !== null
-								? ` · ${t("ios.observedRate", undefined, { rate: snapshot.format.observedFrameRate.toFixed(1) })}`
-								: ""}
-						</p>
-					)}
-					{snapshot.mode && <p className="text-xs">{t(`ios.mode.${snapshot.mode}`)}</p>}
-					<p className="text-xs">{t("ios.orientation")}</p>
-					<label className="flex items-center gap-2">
-						<input
-							type="checkbox"
-							checked={options.deviceAudio && !unavailable}
-							disabled={presentation.busy || unavailable}
-							onChange={(event) =>
-								onOptionsChange({ ...options, deviceAudio: event.target.checked })
-							}
-						/>
-						{t("ios.deviceAudio")} ·{" "}
-						{t(`ios.availability.${snapshot.source.deviceAudio}`)}
-					</label>
-					<label className="block">
-						{t("ios.narration")}
-						<select
-							className="mt-1 w-full rounded border border-[var(--launch-border)] bg-[var(--launch-surface)] p-2"
-							value={options.microphoneToken ?? ""}
-							disabled={presentation.busy}
-							onChange={(event) =>
-								onOptionsChange({
-									...options,
-									microphoneToken: event.target.value || null,
-								})
-							}
-						>
-							<option value="">{t("ios.narrationOff")}</option>
-							{snapshot.microphones.map((mic) => (
-								<option key={mic.token} value={mic.token}>
-									{mic.label}
-								</option>
-							))}
-						</select>
-					</label>
-					<p className="text-xs source-selector-muted">{t("ios.unsupportedControls")}</p>
-				</>
-			)}
-			<details>
-				<summary className="cursor-pointer focus-visible:outline">
-					{t("ios.connectionHelp")}
-				</summary>
-				<p className="mt-2">{t("ios.help")}</p>
-			</details>
-			<div className="flex flex-wrap gap-2">
+			{(failed || !devices.length) && (
 				<Button
-					variant="outline"
+					variant="ghost"
+					className="w-full justify-start gap-3"
 					onClick={onRetry}
-					disabled={presentation.busy || refreshing}
+					disabled={busy || refreshing}
 					aria-busy={refreshing}
 				>
-					<ArrowClockwiseIcon
-						className={cn(
-							"size-4",
-							refreshing && "animate-spin motion-reduce:animate-none",
-						)}
-						aria-hidden="true"
-					/>
+					<ArrowClockwiseIcon size={16} />
 					{t("ios.refresh")}
 				</Button>
-				{presentation.canRelease && (
-					<Button variant="ghost" onClick={onRelease}>
-						{t("ios.release")}
-					</Button>
-				)}
-			</div>
+			)}
+			{canRelease && (
+				<Button
+					variant="ghost"
+					className="w-full justify-start gap-2 px-3"
+					onClick={onRelease}
+				>
+					<span className="flex w-6 shrink-0 justify-center">
+						<DesktopIcon size={18} />
+					</span>
+					{t("ios.desktop")}
+				</Button>
+			)}
 		</section>
 	);
 }

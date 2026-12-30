@@ -73,6 +73,7 @@ function renderPrompt(names = ["Phone", "Tablet"], discoveryError = false) {
 				discoveryError={discoveryError}
 				setDiscoveryError={vi.fn()}
 				onDismiss={vi.fn()}
+				onPickDesktop={vi.fn()}
 			/>
 		</LaunchPopoverCoordinatorProvider>,
 	);

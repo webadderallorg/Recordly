@@ -1,3 +1,4 @@
+import { IOSAudioPopover } from "./IOSAudioPopover";
 import { useCallback, useState, useRef, useEffect } from "react";
 import { DeviceMobileIcon, XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ export function IOSDevicePopover({
 	discoveryError,
 	setDiscoveryError,
 	onDismiss,
+	onPickDesktop,
 }: {
 	ios: ReturnType<typeof useIOSDeviceRecorder>;
 	disabled: boolean;
@@ -23,6 +25,7 @@ export function IOSDevicePopover({
 	discoveryError: boolean;
 	setDiscoveryError: (failed: boolean) => void;
 	onDismiss: () => void;
+	onPickDesktop: () => void;
 }) {
 	const t = useScopedT("launch");
 	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
@@ -223,58 +226,77 @@ export function IOSDevicePopover({
 		);
 	}
 	return (
-		<HudPopover
-			open={deviceVisible}
-			label={t("ios.category")}
-			tooltip={deviceName}
-			description={deviceName}
-			sideOffset={16}
-			onOpenChange={(open) => (open ? requestOpen("ios") : requestClose("ios"))}
-			trigger={
-				<Button
-					variant="ghost"
-					size="lg"
-					className={`${styles.sourceControl} group [--source-control-width:160px]`}
-					disabled={disabled}
-					aria-label={t("ios.category")}
-				>
-					<DeviceMobileIcon className="size-5 shrink-0" />
-					<div className="min-w-0 overflow-hidden">
-						<MarqueeText text={deviceName} />
-					</div>
-				</Button>
-			}
-		>
-			<div className="w-full">
-				<IOSDevicePanel
-					snapshot={ios.snapshot}
-					previewUrl={previewUrl}
-					refreshing={refreshingDevices || ios.snapshot.phase === "discovering"}
-					onSelectDevice={selectDevice}
-					onOptionsChange={(options) => {
-						if (disabled || pendingPreparation.current) return;
-						setDeviceOptions(options);
-						try {
-							localStorage.setItem(
-								"recordly.iosCapture.deviceAudio",
-								String(options.deviceAudio),
-							);
-						} catch {
-							/* Keep session preference if storage is unavailable. */
-						}
-						if (ios.snapshot.source)
-							void prepareDevice(
-								ios.snapshot.devices.find(
-									(device) => device.id === ios.snapshot.source?.id,
-								) ?? ios.snapshot.source,
-								options,
-							);
-					}}
-					onRetry={() => void refreshDevices()}
-					onRelease={() => void ios.release().catch(() => setDeviceError(true))}
-				/>
-				{(discoveryError || deviceError) && <p role="alert">{t("ios.actionFailed")}</p>}
-			</div>
-		</HudPopover>
+		<>
+			<HudPopover
+				open={deviceVisible}
+				label={t("ios.category")}
+				tooltip={deviceName}
+				description={deviceName}
+				sideOffset={16}
+				onOpenChange={(open) => (open ? requestOpen("ios") : requestClose("ios"))}
+				trigger={
+					<Button
+						variant="ghost"
+						size="lg"
+						className={`${styles.sourceControl} group [--source-control-width:160px]`}
+						disabled={disabled}
+						aria-label={t("ios.category")}
+					>
+						<DeviceMobileIcon className="size-5 shrink-0" />
+						<div className="min-w-0 overflow-hidden">
+							<MarqueeText text={deviceName} />
+						</div>
+					</Button>
+				}
+			>
+				<div className="w-full">
+					<IOSDevicePanel
+						snapshot={ios.snapshot}
+						previewUrl={previewUrl}
+						refreshing={refreshingDevices || ios.snapshot.phase === "discovering"}
+						onSelectDevice={(device) => {
+							requestClose("ios");
+							selectDevice(device);
+						}}
+						actionFailed={discoveryError || deviceError}
+						onRetry={() => void refreshDevices()}
+						onRelease={() => {
+							requestClose("ios");
+							void ios
+								.release()
+								.then(onPickDesktop)
+								.catch(() => {
+									setDeviceError(true);
+									if (ios.getSnapshot().source) requestOpen("ios");
+								});
+						}}
+					/>
+				</div>
+			</HudPopover>
+			<span aria-hidden="true" className={styles.sourceDivider} />
+			<IOSAudioPopover
+				snapshot={ios.snapshot}
+				disabled={disabled || ios.snapshot.phase !== "ready"}
+				onChange={(options) => {
+					if (disabled || pendingPreparation.current) return;
+					setDeviceOptions(options);
+					try {
+						localStorage.setItem(
+							"recordly.iosCapture.deviceAudio",
+							String(options.deviceAudio),
+						);
+					} catch {
+						/* Keep session preference if storage is unavailable. */
+					}
+					if (ios.snapshot.source)
+						void prepareDevice(
+							ios.snapshot.devices.find(
+								(device) => device.id === ios.snapshot.source?.id,
+							) ?? ios.snapshot.source,
+							options,
+						);
+				}}
+			/>
+		</>
 	);
 }

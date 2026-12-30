@@ -560,6 +560,7 @@ function LaunchWindowContent() {
 					discoveryError={discoveryError && (mobile || showDevicePrompt)}
 					setDiscoveryError={setDiscoveryError}
 					onDismiss={dismissDevicePrompt}
+					onPickDesktop={() => void handlePickOnScreen()}
 				/>
 			)}
 			{!mobile && (
