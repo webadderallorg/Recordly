@@ -14,7 +14,7 @@ class Textarea extends Element {}
 class Select extends Element {}
 afterEach(() => vi.unstubAllGlobals());
 
-function setup(binding = DEFAULT_SHORTCUTS.playPause) {
+function setup(binding = DEFAULT_SHORTCUTS.playPause, capture: object | null = null) {
 	vi.stubGlobal("HTMLInputElement", Input);
 	vi.stubGlobal("HTMLTextAreaElement", Textarea);
 	vi.stubGlobal("HTMLSelectElement", Select);
@@ -24,6 +24,7 @@ function setup(binding = DEFAULT_SHORTCUTS.playPause) {
 			handlers.set(name, handler),
 		removeEventListener: vi.fn(),
 	});
+	vi.stubGlobal("document", { querySelector: () => capture });
 	const playback = {
 		video: {},
 		isPlaying: false,
@@ -34,14 +35,16 @@ function setup(binding = DEFAULT_SHORTCUTS.playPause) {
 	const startPlayback = vi.fn(() => {
 		playback.isPlaying = true;
 	});
+	const handleUndo = vi.fn();
+	const handleRedo = vi.fn();
 	useEditorGlobalInteractions({
 		timeline: {},
 		videoPlaybackRef: { current: playback },
 		shortcuts: { ...DEFAULT_SHORTCUTS, playPause: binding },
 		isMac: true,
 		startPlayback,
-		handleUndo: vi.fn(),
-		handleRedo: vi.fn(),
+		handleUndo,
+		handleRedo,
 	} as unknown as Parameters<typeof useEditorGlobalInteractions>[0]);
 	const send = (type = "keydown", options: Record<string, unknown> = {}) => {
 		const event = {
@@ -60,7 +63,7 @@ function setup(binding = DEFAULT_SHORTCUTS.playPause) {
 		handlers.get(type)!(event as unknown as KeyboardEvent);
 		return event;
 	};
-	return { send, playback, startPlayback };
+	return { send, playback, startPlayback, handleUndo, handleRedo };
 }
 
 describe("editor playback shortcut", () => {
@@ -117,4 +120,14 @@ describe("editor playback shortcut", () => {
 		send("keydown", { key: "k", code: "KeyK", metaKey: true });
 		expect(playback.pause).toHaveBeenCalledOnce();
 	});
+});
+
+it("leaves undo, redo and playback alone while a shortcut is being recorded", () => {
+	const { send, handleUndo, handleRedo, startPlayback } = setup(DEFAULT_SHORTCUTS.playPause, {});
+	send("keydown", { key: "z", code: "KeyZ", metaKey: true });
+	send("keydown", { key: "z", code: "KeyZ", metaKey: true, shiftKey: true });
+	send();
+	expect(handleUndo).not.toHaveBeenCalled();
+	expect(handleRedo).not.toHaveBeenCalled();
+	expect(startPlayback).not.toHaveBeenCalled();
 });

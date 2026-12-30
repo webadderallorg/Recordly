@@ -7,6 +7,8 @@
 		"addKeyframe": "キーフレームを追加",
 		"deleteSelected": "選択項目を削除",
 		"duplicateSelected": "選択項目を複製",
+		"undo": "元に戻す",
+		"redo": "やり直す",
 		"copySelected": "選択項目をコピー",
 		"paste": "貼り付け",
 		"playPause": "再生 / 一時停止",

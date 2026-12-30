@@ -59,6 +59,8 @@ export const FIXED_SHORTCUTS: FixedShortcut[] = [
 		display: "Del / ⌫",
 		bindings: [{ key: "delete" }, { key: "backspace" }],
 	},
+	{ label: "Undo", bindings: [UNDO_SHORTCUT] },
+	{ label: "Redo", bindings: [REDO_SHORTCUT, WINDOWS_LINUX_REDO_SHORTCUT] },
 	{ label: "Copy Selected", bindings: [COPY_SELECTED_SHORTCUT] },
 	{ label: "Paste", bindings: [PASTE_SHORTCUT] },
 	{ label: "Clear All Zooms", bindings: [CLEAR_ALL_ZOOMS_SHORTCUT] },
@@ -80,13 +82,18 @@ export function bindingsEqual(a: ShortcutBinding, b: ShortcutBinding): boolean {
 	);
 }
 
+export function fixedBindings({ bindings }: FixedShortcut, isMac: boolean): ShortcutBinding[] {
+	return isMac ? bindings.filter((b) => b !== WINDOWS_LINUX_REDO_SHORTCUT) : bindings;
+}
+
 export function findConflict(
 	binding: ShortcutBinding,
 	forAction: ShortcutAction,
 	config: ShortcutsConfig,
+	isMac = false,
 ): ShortcutConflict | null {
 	for (const fixed of FIXED_SHORTCUTS) {
-		if (fixed.bindings.some((b) => bindingsEqual(b, binding))) {
+		if (fixedBindings(fixed, isMac).some((b) => bindingsEqual(b, binding))) {
 			return { type: "fixed", label: fixed.label };
 		}
 	}

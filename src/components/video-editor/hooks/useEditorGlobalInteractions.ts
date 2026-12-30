@@ -52,6 +52,7 @@ export function useEditorGlobalInteractions({
 				return;
 			}
 			if (event.defaultPrevented || event.isComposing) return;
+			if (document.querySelector("[data-shortcut-capture]")) return;
 			const target = event.target as HTMLElement | null;
 			if (target?.closest?.("[data-recording-library], [data-inline-crop]")) return;
 			const editable =

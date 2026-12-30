@@ -7,6 +7,8 @@
 		"addKeyframe": "Add Keyframe",
 		"deleteSelected": "Delete Selected",
 		"duplicateSelected": "Duplicate Selected",
+		"undo": "Undo",
+		"redo": "Redo",
 		"copySelected": "Copy Selected",
 		"paste": "Paste",
 		"playPause": "Play / Pause",

@@ -7,6 +7,8 @@
 		"addKeyframe": "키프레임 추가",
 		"deleteSelected": "선택 항목 삭제",
 		"duplicateSelected": "선택 항목 복제",
+		"undo": "실행 취소",
+		"redo": "다시 실행",
 		"copySelected": "선택 항목 복사",
 		"paste": "붙여넣기",
 		"playPause": "재생 / 일시 정지",

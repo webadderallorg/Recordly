@@ -7,6 +7,8 @@
 		"addKeyframe": "Anahtar Kare Ekle",
 		"deleteSelected": "Seçilenleri Sil",
 		"duplicateSelected": "Seçileni çoğalt",
+		"undo": "Geri Al",
+		"redo": "Yinele",
 		"copySelected": "Seçileni kopyala",
 		"paste": "Yapıştır",
 		"playPause": "Oynat / Duraklat",

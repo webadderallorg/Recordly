@@ -9,6 +9,7 @@ import {
 	DEFAULT_SHORTCUTS,
 	FIXED_SHORTCUTS,
 	findConflict,
+	fixedBindings,
 	formatBinding,
 	SHORTCUT_ACTIONS,
 	SHORTCUT_LABELS,
@@ -48,6 +49,8 @@ export function ShortcutsConfigDialog({
 				"Cycle Annotations Forward": "cycleForward",
 				"Cycle Annotations Backward": "cycleBackward",
 				"Delete Selected (alt)": "deleteSelectedAlt",
+				Undo: "undo",
+				Redo: "redo",
 				"Copy Selected": "copySelected",
 				Paste: "paste",
 				"Pan Timeline": "panTimeline",
@@ -104,7 +107,7 @@ export function ShortcutsConfigDialog({
 				...(e.altKey ? { alt: true } : {}),
 			};
 
-			const found = findConflict(binding, captureFor, draft);
+			const found = findConflict(binding, captureFor, draft, isMac);
 			setCaptureFor(null);
 
 			if (found?.type === "fixed") {
@@ -124,7 +127,7 @@ export function ShortcutsConfigDialog({
 
 		window.addEventListener("keydown", handleCapture, { capture: true });
 		return () => window.removeEventListener("keydown", handleCapture, { capture: true });
-	}, [captureFor, draft, t, fixedLabel, editorActive]);
+	}, [captureFor, draft, t, fixedLabel, editorActive, isMac]);
 
 	const handleSwap = useCallback(() => {
 		if (!conflict || conflict.conflictWith.type !== "configurable") return;
@@ -185,6 +188,8 @@ export function ShortcutsConfigDialog({
 
 	const editor = (
 		<div
+			// Tells the editor's global shortcuts to stand down while a key is being recorded.
+			data-shortcut-capture={captureFor ? "" : undefined}
 			className={`flex min-h-0 min-w-0 flex-col${inline ? " settings-shortcuts-editor" : ""}`}
 		>
 			<Description className="mt-2 text-xs">{t("shortcutsConfig.instructions")}</Description>
@@ -301,18 +306,18 @@ export function ShortcutsConfigDialog({
 						{t("shortcutsConfig.fixed")}
 					</p>
 					<div className={inline ? "settings-group settings-shortcuts-group" : undefined}>
-						{FIXED_SHORTCUTS.map(({ label, display, bindings }) => (
+						{FIXED_SHORTCUTS.map((fixed) => (
 							<div
-								key={label}
+								key={fixed.label}
 								className="settings-shortcut-row flex flex-wrap items-center justify-between gap-4 border-b border-separator py-3 last:border-0"
 							>
 								<span className="text-[13px] text-foreground">
-									{fixedLabel(label)}
+									{fixedLabel(fixed.label)}
 								</span>
 								<Kbd className="min-w-[90px] justify-center">
 									{bindingLabel(
-										display ??
-											bindings
+										fixed.display ??
+											fixedBindings(fixed, isMac)
 												.map((binding) => formatBinding(binding, isMac))
 												.join(" / "),
 									)}
