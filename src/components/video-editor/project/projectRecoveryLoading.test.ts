@@ -464,8 +464,7 @@ it("restores iOS defaults after clearing the previous source on a raw media impo
 	await actions.handleImportMediaOrProject();
 	expect(reset).toHaveBeenCalledOnce();
 	expect(project.setCaptureMetadata).toHaveBeenLastCalledWith(iosCaptureMetadata);
-	expect(appearance.setBorderRadius).toHaveBeenCalledWith(0);
-	expect(appearance.setShowCursor).toHaveBeenCalledWith(false);
+	expect(appearance.setDeviceDefaults).toHaveBeenCalledWith(true);
 	expect(applySessionPresentation).toHaveBeenCalledWith(
 		expect.objectContaining({ captureMetadata: iosCaptureMetadata }),
 	);

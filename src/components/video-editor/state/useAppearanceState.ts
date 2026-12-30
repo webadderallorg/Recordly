@@ -33,6 +33,38 @@ import {
 	DEFAULT_ZOOM_OUT_EASING,
 } from "../types";
 
+// An explicit edit or a loaded project replaces only that control's automatic
+// override, even when the new value happens to equal the device default.
+function useDeviceDefault<T extends boolean | number>(initial: T, deviceDefault: T) {
+	const [state, setState] = useState({ value: initial, automatic: false });
+	const setValue = useCallback<Dispatch<SetStateAction<T>>>(
+		(next) => {
+			setState((previous) => {
+				const current = previous.automatic ? deviceDefault : previous.value;
+				const value = typeof next === "function" ? next(current) : next;
+				if (!previous.automatic && Object.is(value, current)) return previous;
+				return { value, automatic: false };
+			});
+		},
+		[deviceDefault],
+	);
+	const setAutomatic = useCallback(
+		(enabled: boolean) => {
+			setState((previous) => {
+				const automatic = enabled && previous.value !== deviceDefault;
+				return previous.automatic === automatic ? previous : { ...previous, automatic };
+			});
+		},
+		[deviceDefault],
+	);
+	return {
+		value: state.automatic ? deviceDefault : state.value,
+		automatic: state.automatic,
+		setValue,
+		setAutomatic,
+	};
+}
+
 export function useAppearanceState(preferences: EditorPreferences) {
 	const [autoApplyFreshRecordingAutoZooms, setAutoApplyFreshRecordingAutoZooms] = useState(
 		preferences.autoApplyFreshRecordingAutoZooms,
@@ -95,7 +127,7 @@ export function useAppearanceState(preferences: EditorPreferences) {
 	const [connectedZoomEasing, setConnectedZoomEasing] = useState<ZoomTransitionEasing>(
 		preferences.connectedZoomEasing ?? DEFAULT_CONNECTED_ZOOM_EASING,
 	);
-	const [showCursor, setShowCursor] = useState(preferences.showCursor);
+	const cursor = useDeviceDefault<boolean>(preferences.showCursor, false);
 	const [loopCursor, setLoopCursor] = useState(preferences.loopCursor);
 	const [alwaysUsePointerCursor, setAlwaysUsePointerCursor] = useState(
 		preferences.alwaysUsePointerCursor,
@@ -152,7 +184,7 @@ export function useAppearanceState(preferences: EditorPreferences) {
 	const [cursorZoomScaling, setCursorZoomScaling] = useState(preferences.cursorZoomScaling);
 	const [cursorIdleHide, setCursorIdleHide] = useState(preferences.cursorIdleHide);
 	const [deviceFrame, setDeviceFrame] = useState<DeviceFrame>(preferences.deviceFrame);
-	const [borderRadius, setBorderRadius] = useState(preferences.borderRadius);
+	const radius = useDeviceDefault<number>(preferences.borderRadius, 0);
 	const [padding, setPadding] = useState(preferences.screenPadding);
 	const [cropRegion, setCropRegion] = useState<CropRegion>(DEFAULT_CROP_REGION);
 	const [webcam, setWebcam] = useState<WebcamOverlaySettings>(
@@ -193,8 +225,8 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		setZoomOutEasing,
 		connectedZoomEasing,
 		setConnectedZoomEasing,
-		showCursor,
-		setShowCursor,
+		showCursor: cursor.value,
+		setShowCursor: cursor.setValue,
 		loopCursor,
 		setLoopCursor,
 		alwaysUsePointerCursor,
@@ -247,8 +279,13 @@ export function useAppearanceState(preferences: EditorPreferences) {
 		setCursorIdleHide,
 		deviceFrame,
 		setDeviceFrame,
-		borderRadius,
-		setBorderRadius,
+		borderRadius: radius.value,
+		setBorderRadius: radius.setValue,
+		deviceDefaultsActive: cursor.automatic || radius.automatic,
+		setDeviceDefaults(enabled: boolean) {
+			cursor.setAutomatic(enabled);
+			radius.setAutomatic(enabled);
+		},
 		padding,
 		setPadding,
 		cropRegion,

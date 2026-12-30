@@ -40,7 +40,7 @@ function setup(saved = false, importedMediaPath?: string) {
 		autoApplyFreshRecordingAutoZooms: true,
 		webcam: { sourcePath: null },
 		setPadding: vi.fn(),
-		setShowCursor: vi.fn(),
+		setDeviceDefaults: vi.fn(),
 		setBorderRadius: vi.fn(),
 		setCropRegion: vi.fn(),
 		setWebcam: vi.fn(),
@@ -79,8 +79,7 @@ function setup(saved = false, importedMediaPath?: string) {
 it("applies fresh mobile defaults once and carries provenance for saving", async () => {
 	const s = setup();
 	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
-	expect(s.appearance.setShowCursor).toHaveBeenCalledWith(false);
-	expect(s.appearance.setBorderRadius).toHaveBeenCalledWith(0);
+	expect(s.appearance.setDeviceDefaults).toHaveBeenCalledWith(true);
 	expect(s.appearance.setCropRegion).toHaveBeenCalledWith({ x: 0, y: 0, width: 1, height: 1 });
 	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(metadata);
 	expect(s.pending.current).toBeNull();
@@ -94,7 +93,7 @@ it("loads saved editor settings before considering fresh-session defaults", asyn
 	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
 	expect(s.applyLoadedProject).toHaveBeenCalled();
 	expect(s.api.getCurrentRecordingSession).not.toHaveBeenCalled();
-	expect(s.appearance.setShowCursor).not.toHaveBeenCalled();
+	expect(s.appearance.setDeviceDefaults).not.toHaveBeenCalled();
 	expect(s.appearance.setCropRegion).not.toHaveBeenCalled();
 });
 it("imports the selected raw iOS take with its device defaults", async () => {
@@ -104,12 +103,12 @@ it("imports the selected raw iOS take with its device defaults", async () => {
 	expect(s.presentation).toHaveBeenCalledWith(
 		expect.objectContaining({ captureMetadata: metadata }),
 	);
-	expect(s.appearance.setShowCursor).toHaveBeenCalledWith(false);
+	expect(s.appearance.setDeviceDefaults).toHaveBeenCalledWith(true);
 	expect(s.restoringPreferencesRef.current).toBe(true);
 });
 it("ignores an active recording unrelated to the requested raw video", async () => {
 	const s = setup(false, "/other.mov");
 	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
 	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(undefined);
-	expect(s.appearance.setShowCursor).not.toHaveBeenCalled();
+	expect(s.appearance.setDeviceDefaults).not.toHaveBeenCalled();
 });
