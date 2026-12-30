@@ -135,21 +135,68 @@ describe("ScreenCaptureKitRecorder window capture", () => {
 		);
 	});
 
+	it("holds video through failed display migrations and rejects late frames", () => {
+		const migration = recorderSource.slice(recorderSource.indexOf("let cropMoved ="));
+		expect(migration).toMatch(
+			/cropUpdatePending = true.*updateContentFilter.*updateConfiguration.*guard self.stream === activeStream.*cropAppliedAt = CMClockGetTime.*cropUpdatePending = false.*catch/s,
+		);
+		expect(migration).toContain("self.cropUpdatePending || self.windowCropDisplayId");
+		expect(recorderSource).toMatch(
+			/stream === self.stream.*guard !cropUpdatePending.*CMTimeCompare\(sampleBuffer.presentationTimeStamp, cropAppliedAt\) < 0.*handleSampleBuffer/s,
+		);
+	});
+
 	it("re-applies the crop to a stream that recovery replaced", () => {
 		expect(recorderSource).toContain(
 			"startWindowValidationIfNeeded(applied: (streamConfig.sourceRect, stream))",
 		);
 		expect(recorderSource).toContain(
-			"guard let activeStream = self.stream, cropMoved || activeStream !== lastStream else { return nil }",
+			"guard needsFilter || cropMoved || activeStream !== lastStream else { return nil }",
 		);
 		expect(recorderSource).toContain("appliedStream = activeStream");
+	});
+	it("stops only when the window closes, not when it is minimized or on another Space", () => {
+		const validation = recorderSource.slice(
+			recorderSource.indexOf("private func startWindowValidationIfNeeded"),
+		);
+		expect(validation).toContain(
+			"SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)",
+		);
+		expect(validation).not.toContain("onScreenWindowsOnly: true");
+		expect(validation).toMatch(
+			/guard window.isOnScreen else .*markTrackedWindowHidden.*continue/s,
+		);
+	});
+
+	it("uses the same crop for a static restore and rejects an obsolete result", () => {
+		const refresh = recorderSource.slice(
+			recorderSource.indexOf("private func refreshRestoredWindow"),
+			recorderSource.indexOf("private func startWindowValidationIfNeeded"),
+		);
+		expect(refresh).toContain("snapshot.sourceRect = config.sourceRect");
+		expect(refresh).toMatch(
+			/SCScreenshotManager.captureSampleBuffer.*stream === stream.*captureFilter === filter.*trackedWindowReturnTime == returnedAt.*sourceRect == snapshot.sourceRect.*windowLeftScreen.*isWindowOnScreen.*enqueueWindowFrame/s,
+		);
+		expect(recorderSource).toContain("await self.refreshRestoredWindow(trackedWindowId)");
+	});
+
+	it("watches for hides during still periods and through the final drain", () => {
+		expect(recorderSource).toContain(
+			"DispatchSource.makeTimerSource(queue: windowVisibilityQueue)",
+		);
+		expect(recorderSource).toContain("[.optionIncludingWindow], windowId");
+		expect(recorderSource).toMatch(/try await self.finishCapture.*visibilityTimer\?\.cancel/s);
+		const finish = recorderSource.slice(recorderSource.indexOf("private func finishCapture"));
+		expect(finish).toMatch(
+			/while .*latest.received.*observeWindowVisibility.*for frame in pendingWindowFrames.*if let originalBuffer = lastSampleBuffer/s,
+		);
 	});
 });
 
 describe("ScreenCaptureKitRecorder first frame timing", () => {
 	const callback = recorderSource.slice(
 		recorderSource.indexOf("func stream(_ stream:"),
-		recorderSource.indexOf("func stream(_ stream:") + 5000,
+		recorderSource.indexOf("private func retimeDisplayFrame("),
 	);
 	it("validates a complete frame and writer readiness before setting time zero", () => {
 		const clock = callback.indexOf("adjustedPresentationTime(for:");
