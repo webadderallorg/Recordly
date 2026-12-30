@@ -44,6 +44,7 @@ export interface IOSControllerDependencies {
 		result: NativeCaptureResult,
 		signal?: AbortSignal,
 	) => Promise<CommittedIOSRecording>;
+	releaseUnused: (storage: IOSSessionStorage) => Promise<void>;
 	discard: (storage: IOSSessionStorage) => Promise<void>;
 	onCommitted: (recording: CommittedIOSRecording) => void | Promise<void>;
 	journal?: (storage: IOSSessionStorage, patch: Partial<IOSCaptureJournal>) => Promise<void>;
@@ -166,7 +167,16 @@ export class IOSCaptureController {
 			void this.closeHelper();
 		}, 10_000);
 	}
+	// A preparation never owns media. Detach its storage before awaiting teardown so
+	// delayed cleanup cannot affect a replacement session or a take that has started.
+	private detachPreparation() {
+		if (this.state.phase !== "preparing" && this.state.phase !== "ready") return;
+		const storage = this.storage;
+		this.storage = undefined;
+		return storage;
+	}
 	private fail(error: Error) {
+		const unused = this.detachPreparation();
 		this.finalizationAbort = undefined;
 		this.preparationRevision++;
 		this.clearTimer();
@@ -183,7 +193,10 @@ export class IOSCaptureController {
 			phase: this.state.acceptedVideoSamples ? "recoveryAvailable" : "failed",
 			error: { code, recoverable: !!this.storage },
 		});
-		void this.closeHelper().finally(() => this.releaseLease());
+		void this.closeHelper().finally(() => {
+			this.releaseLease();
+			if (unused) return this.deps.releaseUnused(unused);
+		});
 		if (this.storage)
 			void this.deps.journal?.(this.storage, { state: "interrupted" }).catch(() => {
 				/* Failure is retained by the authoritative controller. */
@@ -311,6 +324,7 @@ export class IOSCaptureController {
 			!this.state.microphones.some((mic) => mic.token === input.options.microphoneToken)
 		)
 			throw new Error("DEVICE_NOT_FOUND");
+		const unused = this.detachPreparation();
 		const previousSessionId = this.state.phase === "ready" ? this.state.sessionId : null;
 		if (!previousSessionId) this.lease = acquireRecordingLease("ios-device");
 		const revision = ++this.preparationRevision;
@@ -346,14 +360,21 @@ export class IOSCaptureController {
 		try {
 			if (previousSessionId) {
 				// Retain the helper and lease across input release so inventory tokens stay valid.
-				await this.helper?.request({ command: "release", sessionId: previousSessionId });
+				try {
+					await this.helper?.request({
+						command: "release",
+						sessionId: previousSessionId,
+					});
+				} finally {
+					if (unused) await this.deps.releaseUnused(unused);
+				}
 				assertPreparing();
 			}
 			await this.deps.permissions(input.options);
 			assertPreparing();
 			const storage = await this.deps.allocate(sessionId);
 			if (revision !== this.preparationRevision) {
-				await this.deps.discard(storage);
+				await this.deps.releaseUnused(storage);
 				throw new Error("INVALID_REQUEST");
 			}
 			assertPreparing();
@@ -456,11 +477,9 @@ export class IOSCaptureController {
 			}
 			return;
 		}
-		const storage = this.storage;
 		await this.release(sessionId);
-		if (discardAcceptedMedia && storage) await this.deps.discard(storage);
 		// Release allows discovery and a new preparation while cleanup is pending.
-		if (this.state.phase === "idle" && this.storage === storage)
+		if (this.state.phase === "idle" && !this.state.sessionId)
 			this.update({ phase: "cancelled" });
 	}
 	async release(sessionId: string): Promise<void> {
@@ -471,6 +490,7 @@ export class IOSCaptureController {
 		)
 			throw new Error("RECORDING_BUSY");
 		this.releasing = true;
+		const unused = this.detachPreparation();
 		this.startWait?.reject(new Error("INVALID_REQUEST"));
 		this.startWait = undefined;
 		this.preparationRevision++;
@@ -495,6 +515,7 @@ export class IOSCaptureController {
 					devices: [],
 					microphones: [],
 				});
+				if (unused) await this.deps.releaseUnused(unused);
 			}
 		}
 	}
@@ -659,6 +680,7 @@ export class IOSCaptureController {
 		})();
 	}
 	async shutdown(): Promise<void> {
+		const unused = this.detachPreparation();
 		this.preparationRevision++;
 		this.prepareWait?.reject(new Error("INVALID_REQUEST"));
 		this.prepareWait = undefined;
@@ -685,5 +707,6 @@ export class IOSCaptureController {
 		this.clearTimer();
 		await this.closeHelper();
 		this.releaseLease();
+		if (unused) await this.deps.releaseUnused(unused);
 	}
 }

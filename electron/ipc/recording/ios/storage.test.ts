@@ -6,6 +6,7 @@ import {
 	allocateIOSSessionStorage,
 	checkIOSStorageCapacity,
 	readIOSJournal,
+	releaseUnusedIOSStorage,
 	resolveIOSArtifact,
 	updateIOSJournal,
 } from "./storage";
@@ -27,6 +28,25 @@ describe("iOS storage", () => {
 		expect((await readIOSJournal(s)).state).toBe("allocated");
 		await expect(allocateIOSSessionStorage(p, id)).rejects.toThrow();
 		await expect(allocateIOSSessionStorage(p, "../escape")).rejects.toThrow();
+	});
+	it("waits for pending format writes before removing an unused preparation", async () => {
+		const s = await allocateIOSSessionStorage(await root(), id);
+		await Promise.all([
+			updateIOSJournal(s, { mode: "passthrough" }),
+			releaseUnusedIOSStorage(s),
+		]);
+		await expect(fs.stat(s.directory)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+	it("preserves a started journal and unknown files during preparation cleanup", async () => {
+		const s = await allocateIOSSessionStorage(await root(), id);
+		const extra = path.join(s.directory, "unexpected");
+		await fs.writeFile(extra, "retain");
+		await releaseUnusedIOSStorage(s);
+		expect(await fs.readFile(extra, "utf8")).toBe("retain");
+		await fs.unlink(extra);
+		await updateIOSJournal(s, { state: "starting" });
+		await releaseUnusedIOSStorage(s);
+		expect((await readIOSJournal(s)).state).toBe("starting");
 	});
 	it("rejects symlink roots and artifacts", async () => {
 		const p = await root();

@@ -191,6 +191,24 @@ export async function readIOSJournal(storage: IOSSessionStorage): Promise<IOSCap
 	return journal;
 }
 const journalWrites = new Map<string, Promise<void>>();
+// A prepared device may still have a format journal write in flight. Only
+// remove our journal and an empty directory, never a take or unknown files.
+export async function releaseUnusedIOSStorage(storage: IOSSessionStorage): Promise<void> {
+	try {
+		await journalWrites.get(storage.directory);
+		const journal = await readIOSJournal(storage);
+		if (journal.state !== "allocated" || journal.nativeResult || journal.committedFile) return;
+		const entries = await fs.readdir(storage.directory);
+		if (entries.length !== 1 || entries[0] !== "capture-journal.json") return;
+		await fs.unlink(storage.journalPath);
+		await fs.rmdir(storage.directory);
+	} catch (error) {
+		// A cleanup failure must not block switching devices or fail a replacement take.
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code !== "ENOENT") console.warn("Unable to release unused iOS storage", code);
+	}
+}
+
 export async function updateIOSJournal(
 	storage: IOSSessionStorage,
 	patch: Partial<Omit<IOSCaptureJournal, "version" | "sessionId" | "createdAt">>,
