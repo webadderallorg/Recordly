@@ -21,7 +21,7 @@ describe("resolveAudioOutputDeviceSelection", () => {
 		).toEqual({ deviceId: "headphones-1", label: "耳机 (USB Audio)" });
 	});
 
-	it("falls back to the matching label when a browser device id changed", () => {
+	it("requires re-selection when the saved endpoint ID changes", () => {
 		const currentDevices = [
 			{ deviceId: "new-headphones-id", label: "耳机 (USB Audio)", groupId: "group-2" },
 			devices[0],
@@ -29,7 +29,7 @@ describe("resolveAudioOutputDeviceSelection", () => {
 
 		expect(
 			resolveAudioOutputDeviceSelection(currentDevices, "headphones-1", "耳机 (USB Audio)"),
-		).toEqual({ deviceId: "new-headphones-id", label: "耳机 (USB Audio)" });
+		).toEqual({ deviceId: "headphones-1", label: "耳机 (USB Audio)" });
 	});
 
 	it("preserves a missing preference without marking another output selected", () => {
@@ -180,13 +180,13 @@ describe("recordable Windows outputs", () => {
 		expect(getRecordableAudioOutputs([], browser)).toEqual([]);
 	});
 
-	it("preserves the native fallback name separately from the USB display label", () => {
+	it("preserves the native name separately from the USB display label", () => {
 		const outputs = getRecordableAudioOutputs([{ deviceId: "new", label: "Headset" }], browser);
 		expect(outputs[1]).toMatchObject({
 			nativeLabel: "Headset",
 			label: "Headset (0bda:4014)",
 		});
-		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe("new");
+		expect(resolveAudioOutputDeviceSelection(outputs, "old", "Headset").deviceId).toBe("old");
 	});
 
 	it("does not guess between ambiguous friendly names", () => {
@@ -201,17 +201,15 @@ describe("recordable Windows outputs", () => {
 	});
 });
 
-it("prefers exact output names, then only an unambiguous normalized name", () => {
-	const outputs = getRecordableAudioOutputs(
-		[
-			{ deviceId: "one", label: "A B" },
-			{ deviceId: "two", label: "A-B" },
-			{ deviceId: "three", label: "耳机 USB" },
-		],
-		[],
+it("never selects the other same-name output when the chosen one disconnects", () => {
+	const left = { deviceId: "left", label: "USB Speaker", groupId: "" };
+	const right = { ...left, deviceId: "right" };
+	for (const active of [[left, right], [right], [right, left]]) {
+		expect(resolveAudioOutputDeviceSelection(active, left.deviceId, left.label).deviceId).toBe(
+			left.deviceId,
+		);
+	}
+	expect(resolveAudioOutputDeviceSelection([right], right.deviceId, right.label).deviceId).toBe(
+		right.deviceId,
 	);
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A-B").deviceId).toBe("two");
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "A_B").deviceId).toBe("old");
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "耳机-usb").deviceId).toBe("three");
-	expect(resolveAudioOutputDeviceSelection(outputs, "old", "音箱-usb").deviceId).toBe("old");
 });

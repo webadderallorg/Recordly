@@ -48,7 +48,6 @@ private:
     void writeSilenceFrames(uint64_t frameCount, WORD channels);
     uint32_t boundaryFadeInFrameCount() const;
 	IMMDevice* findCaptureDeviceByName(const std::wstring& name);
-	IMMDevice* findRenderDeviceByName(const std::wstring& name);
 
     std::string outputPath_;
     std::thread thread_;

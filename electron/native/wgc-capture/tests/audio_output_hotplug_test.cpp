@@ -41,8 +41,23 @@ int main() {
     failOpen = false;
     refresh({L"usb"});
     if (streamFor(L"usb") != 4) return 6;
-    if (!useDefaultAudioOutput("", "") || !useDefaultAudioOutput("default", "Speakers")) return 7;
-    if (useDefaultAudioOutput("usb", "") || useDefaultAudioOutput("", "Headset") ||
-        useDefaultAudioOutput("usb", "Headset")) return 8;
+    // Two identical speakers share a label. After unplugging the chosen one,
+    // the remaining speaker is also the default and must never be opened.
+    std::set<std::string> active{"left", "right"};
+    std::vector<std::string> attempts;
+    auto open = [&](const std::string& id, const std::string& name) {
+        return openAudioOutput(id, name,
+            [&]() { attempts.push_back("default"); return true; },
+            [&](const std::string& endpoint) {
+                attempts.push_back(endpoint);
+                return active.count(endpoint) > 0;
+            });
+    };
+    if (!open("left", "USB Speaker")) return 7;
+    active.erase("left");
+    if (open("left", "USB Speaker") || open("", "USB Speaker")) return 8;
+    if (attempts != std::vector<std::string>{"left", "left"}) return 9;
+    if (!open("", "") || !open("default", "Speakers") || !open("right", "USB Speaker")) return 10;
+    if (attempts != std::vector<std::string>{"left", "left", "default", "default", "right"}) return 11;
     return 0;
 }

@@ -52,15 +52,12 @@ int16_t pcm24ToInt16(const BYTE* sample) {
     return static_cast<int16_t>(value >> 8);
 }
 
-std::wstring normalizeDeviceName(const std::wstring& value, bool preserveUnicode = false) {
+std::wstring normalizeDeviceName(const std::wstring& value) {
     std::wstring result;
     result.reserve(value.size());
     bool lastWasSpace = true;
     for (const wchar_t character : value) {
-        if (preserveUnicode && character > 127) {
-            result.push_back(character);
-            lastWasSpace = false;
-        } else if (std::iswalnum(character)) {
+        if (std::iswalnum(character)) {
             result.push_back(static_cast<wchar_t>(std::towlower(character)));
             lastWasSpace = false;
         } else if (!lastWasSpace) {
@@ -159,47 +156,6 @@ IMMDevice* WasapiCapture::findCaptureDeviceByName(const std::wstring& targetName
     return matchingDevice;
 }
 
-IMMDevice* WasapiCapture::findRenderDeviceByName(const std::wstring& targetName) {
-    IMMDeviceCollection* collection = nullptr;
-    HRESULT hr = enumerator_->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection);
-    if (FAILED(hr)) return nullptr;
-
-    UINT count = 0;
-    collection->GetCount(&count);
-
-    // Match the renderer: a unique exact label wins over punctuation/case variants.
-    const std::wstring normalized = normalizeDeviceName(targetName, true);
-    IMMDevice* matchingDevice = nullptr;
-    bool exact = false;
-    bool ambiguous = false;
-    for (UINT i = 0; i < count; i++) {
-        IMMDevice* dev = nullptr;
-        if (FAILED(collection->Item(i, &dev)) || !dev) continue;
-
-        const std::wstring name = getDeviceFriendlyName(dev);
-        const bool matchesExactly = name == targetName;
-        if (!matchesExactly && (exact || normalized.empty() || normalizeDeviceName(name, true) != normalized)) {
-            dev->Release();
-            continue;
-        }
-        if (matchingDevice && exact == matchesExactly) {
-            ambiguous = true;
-            dev->Release();
-            continue;
-        }
-        if (matchingDevice) matchingDevice->Release();
-        matchingDevice = dev;
-        exact = matchesExactly;
-        ambiguous = false;
-    }
-    collection->Release();
-    if (ambiguous) {
-        matchingDevice->Release();
-        return nullptr;
-    }
-    return matchingDevice;
-}
-
 bool WasapiCapture::initializeLoopback(
     const std::string& outputPath,
     const std::string& deviceId,
@@ -212,29 +168,17 @@ bool WasapiCapture::initializeLoopback(
         IID_IMMDeviceEnumerator_, reinterpret_cast<void**>(&enumerator_));
     if (FAILED(hr)) return false;
 
-    if (useDefaultAudioOutput(deviceId, deviceName)) {
-        hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
-        return SUCCEEDED(hr) && device_ && initializeCommon();
-    }
-
-    if (!deviceId.empty()) {
-        const std::wstring requestedId = utf8ToWide(deviceId);
-        hr = enumerator_->GetDevice(requestedId.c_str(), &device_);
-        if (SUCCEEDED(hr) && device_) {
-            if (initializeCommon()) return true;
-            // Inactive IDs can still resolve. Try a unique active replacement by name.
-            releaseEndpoint();
-        }
-    }
-    if (!deviceName.empty()) {
-        device_ = findRenderDeviceByName(utf8ToWide(deviceName));
-        if (device_) {
-            if (initializeCommon()) return true;
-            releaseEndpoint();
-        }
-    }
-    // main.cpp reports SYSTEM_AUDIO_CAPTURE_UNAVAILABLE to the recorder.
-    return false;
+    return openAudioOutput(deviceId, deviceName,
+        [this]() {
+            return SUCCEEDED(enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_)) &&
+                device_ && initializeCommon();
+        },
+        [this](const std::string& id) {
+            const auto requestedId = utf8ToWide(id);
+            return !requestedId.empty() &&
+                SUCCEEDED(enumerator_->GetDevice(requestedId.c_str(), &device_)) &&
+                device_ && initializeCommon();
+        });
 }
 
 bool WasapiCapture::initializeMic(
