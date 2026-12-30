@@ -39,6 +39,7 @@ export type usePlaybackTransportInput = Pick<
 	| "layoutVideoContentRef"
 	| "clipRegionsRef"
 	| "setHoverTime"
+	| "setEndpointFrame"
 	| "timelineTimeRef"
 	| "currentTimeRef"
 	| "onTimeUpdate"
@@ -83,6 +84,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		layoutVideoContentRef,
 		clipRegionsRef,
 		setHoverTime,
+		setEndpointFrame,
 		timelineTimeRef,
 		currentTimeRef,
 		onTimeUpdate,
@@ -138,6 +140,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 			const transport = createClipPlayback({
 				video,
 				getClips: () => clipRegionsRef.current,
+				onEndpointFrameChange: setEndpointFrame,
 				onSourceSeek: (reason) => {
 					preserveCameraAcrossCut = reason === "cut";
 					// currentTime starts seeking synchronously, before the DOM event.
@@ -459,6 +462,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		layoutVideoContentRef,
 		clipRegionsRef,
 		setHoverTime,
+		setEndpointFrame,
 		timelineTimeRef,
 		currentTimeRef,
 		isPlayingRef,
