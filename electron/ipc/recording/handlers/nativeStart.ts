@@ -33,8 +33,14 @@ export function registerNativeStart(context: RecordingHandlerContext) {
 			options?: NativeMacRecordingOptions,
 		) => {
 			beginHudCaptureProtection();
+			const ownerSession = ownerRecovery.sessionToken;
+			const onSystemAudioChanged = (active: boolean) => {
+				if (ownerRecovery.sessionToken === ownerSession && !event.sender.isDestroyed()) {
+					event.sender.send("recording-system-audio-changed", active);
+				}
+			};
 			if (process.platform === "win32") {
-				return await startWindowsCapture(context, source, options);
+				return await startWindowsCapture(context, source, options, onSystemAudioChanged);
 			}
 			const visibleWindowBounds = source.id?.startsWith("window:")
 				? await bringSelectedWindowForward(source)
@@ -47,10 +53,10 @@ export function registerNativeStart(context: RecordingHandlerContext) {
 						message: "Invalid capturesSystemAudio option for Linux portal capture",
 					};
 				}
-				const ownerSession = ownerRecovery.sessionToken;
 				try {
 					await startLinuxPortalCapture({
 						systemAudio: capturesSystemAudio === true,
+						onSystemAudioFailed: () => onSystemAudioChanged(false),
 						...(options?.startLinuxCapturePaused === true ? { startPaused: true } : {}),
 						trackProcess: (child) => recordingProcessGuard.track(child),
 						onUnexpectedExit: () => {

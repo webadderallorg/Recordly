@@ -686,6 +686,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			capturesSystemAudio?: boolean;
 			capturesMicrophone?: boolean;
 			microphoneDeviceId?: string;
+			systemAudioDeviceId?: string;
+			systemAudioDeviceName?: string;
 			microphoneLabel?: string;
 			startLinuxCapturePaused?: boolean;
 		},
@@ -813,6 +815,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		) => callback(payload);
 		ipcRenderer.on("recording-state-changed", listener);
 		return () => ipcRenderer.removeListener("recording-state-changed", listener);
+	},
+	onRecordingSystemAudioChanged: (callback: (active: boolean) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, active: boolean) => callback(active);
+		ipcRenderer.on("recording-system-audio-changed", listener);
+		return () => ipcRenderer.removeListener("recording-system-audio-changed", listener);
 	},
 	onRecordingInterrupted: (callback: (state: { reason: string; message: string }) => void) => {
 		const listener = (
@@ -1473,10 +1480,25 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getAppVersion: () => ipcRenderer.invoke("app:getVersion"),
 	getAnnouncements: () => ipcRenderer.invoke("announcements:get"),
 	getRecordingPreferences: () => ipcRenderer.invoke("get-recording-preferences"),
+	getNativeAudioOutputDevices: () => ipcRenderer.invoke("get-native-audio-output-devices"),
+	startAudioOutputLevelMonitor: () => ipcRenderer.invoke("start-audio-output-level-monitor"),
+	stopAudioOutputLevelMonitor: () => ipcRenderer.invoke("stop-audio-output-level-monitor"),
+	onAudioOutputLevel: (
+		callback: (event: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[]) => void,
+	) => {
+		const listener = (
+			_event: Electron.IpcRendererEvent,
+			payload: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[],
+		) => callback(payload);
+		ipcRenderer.on("audio-output-level", listener);
+		return () => ipcRenderer.removeListener("audio-output-level", listener);
+	},
 	getRecordingAudioLabConfig: () => ipcRenderer.invoke("get-recording-audio-lab-config"),
 	setRecordingPreferences: (prefs: {
 		microphoneEnabled?: boolean;
 		microphoneDeviceId?: string;
+		systemAudioDeviceId?: string;
+		systemAudioDeviceName?: string;
 		systemAudioEnabled?: boolean;
 		webcamEnabled?: boolean;
 		webcamDeviceId?: string;

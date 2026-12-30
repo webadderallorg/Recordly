@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
 	beginHudCaptureProtection: vi.fn(),
 	bringSelectedWindowForward: vi.fn(async () => null),
 	isLinuxPortalCaptureEnabled: vi.fn(() => true),
-	startLinuxPortalCapture: vi.fn(async () => "/tmp/recording.webm"),
+	startLinuxPortalCapture: vi.fn(
+		async (_options: { onSystemAudioFailed: () => void }) => "/tmp/recording.webm",
+	),
 	startMacCapture: vi.fn(async () => ({ success: true })),
 	startWindowsCapture: vi.fn(async () => ({ success: true })),
 }));
@@ -90,6 +92,7 @@ describe("registerNativeStart", () => {
 			expect.anything(),
 			selectedWindow,
 			undefined,
+			expect.any(Function),
 		);
 		expect(mocks.bringSelectedWindowForward).not.toHaveBeenCalled();
 	});
@@ -118,6 +121,20 @@ describe("registerNativeStart", () => {
 			success: false,
 			captureCancelled: true,
 		});
+	});
+
+	it("only forwards audio loss to the current live recording owner", async () => {
+		const sender = { isDestroyed: vi.fn(() => false), send: vi.fn() };
+		await getStartHandler()({ sender }, source, { capturesSystemAudio: true });
+		const [options] = mocks.startLinuxPortalCapture.mock.calls[0];
+		options.onSystemAudioFailed();
+		expect(sender.send).toHaveBeenCalledExactlyOnceWith(
+			"recording-system-audio-changed",
+			false,
+		);
+		sender.isDestroyed.mockReturnValue(true);
+		options.onSystemAudioFailed();
+		expect(sender.send).toHaveBeenCalledOnce();
 	});
 
 	it("passes boolean capturesSystemAudio cleanly on Linux portal start", async () => {

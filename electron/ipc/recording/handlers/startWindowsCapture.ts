@@ -20,6 +20,7 @@ import {
 	setWindowsWindowCaptureSize,
 	windowsCaptureOutputBuffer,
 	windowsCaptureProcess,
+	windowsCaptureStopRequested,
 	windowsCaptureTargetPath,
 	windowsMicAudioPath,
 	windowsSystemAudioPath,
@@ -58,6 +59,7 @@ export async function startWindowsCapture(
 	>,
 	source: SelectedSource,
 	options?: NativeMacRecordingOptions,
+	onSystemAudioChanged?: (active: boolean) => void,
 ) {
 	const { recordingProcessGuard, windowsFinalizer, windowsInterruptedRecovery, ownerRecovery } =
 		context;
@@ -176,6 +178,10 @@ export async function startWindowsCapture(
 				`recordly-native-${timestamp}.system.wav`,
 			);
 			config.captureSystemAudio = true;
+			if (options.systemAudioDeviceId)
+				config.systemAudioDeviceId = options.systemAudioDeviceId;
+			if (options.systemAudioDeviceName)
+				config.systemAudioDeviceName = options.systemAudioDeviceName;
 			config.audioOutputPath = tempSystemAudioPath;
 			setWindowsSystemAudioPath(systemAudioPath);
 		} else {
@@ -242,10 +248,22 @@ export async function startWindowsCapture(
 			if (ownerRecovery.sessionToken === ownerSession) ownerRecovery.captureExited();
 		});
 
+		let audioActive = true;
 		// Keep complete lines from each pipe so interleaved chunks cannot hide a helper marker.
 		for (const input of [wcProc.stdout, wcProc.stderr]) {
 			const lines = createInterface({ input, crlfDelay: Infinity });
 			lines.on("line", (line) => {
+				const recovered = line === "SYSTEM_AUDIO_CAPTURE_RECOVERED";
+				if (
+					(recovered || line === "SYSTEM_AUDIO_CAPTURE_FAILED") &&
+					options?.capturesSystemAudio &&
+					audioActive !== recovered &&
+					!windowsCaptureStopRequested &&
+					windowsCaptureProcess === wcProc
+				) {
+					audioActive = recovered;
+					onSystemAudioChanged?.(audioActive);
+				}
 				if (line === "ENCODER_WRITE_FAILED") useSoftwareEncoder = true;
 				captureOutput += `${line}\n`;
 				if (captureOutput.length > MAX_CAPTURE_OUTPUT_LENGTH) {

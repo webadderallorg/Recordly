@@ -56,10 +56,10 @@ function preparePortal(context: ReturnType<typeof createContext>, startWasCancel
 	);
 	return { pending, video, track, runPortalCountdown };
 }
-function createContext() {
+function createContext(audioTracks: MediaStreamTrack[] = []) {
 	return {
 		getMimeTypes: () => ["video/webm"],
-		stream: { current: { getAudioTracks: () => [] } },
+		stream: { current: { getAudioTracks: () => audioTracks } },
 		recordingSessionTimestamp: { current: 1 },
 		screenWriter: { current: null },
 		mediaRecorder: { current: null as unknown as TestMediaRecorder },
@@ -83,9 +83,9 @@ function createContext() {
 }
 async function start(context = createContext()) {
 	await startBrowserRecorder(context as unknown as Parameters<typeof startBrowserRecorder>[0], {
-		videoTrack: {
+		videoTrack: Object.assign(new EventTarget(), {
 			getSettings: () => ({ width: 1920, height: 1080, frameRate: 60 }),
-		} as MediaStreamTrack,
+		}) as unknown as MediaStreamTrack,
 		systemAudioIncluded: false,
 		startWasCancelled: () => false,
 	});
@@ -113,6 +113,12 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 describe("browser recording editor boundary", () => {
+	it("keeps the system audio indicator off for microphone-only browser capture", async () => {
+		const context = createContext([{} as MediaStreamTrack]);
+		await start(context);
+		expect(context.setRecording).toHaveBeenCalledWith(true, false);
+	});
+
 	it("reports a failed file open instead of missing frames", async () => {
 		writer.failureMessage = "No space left on disk";
 		writer.prepare.mockResolvedValueOnce(undefined);

@@ -1,16 +1,89 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { DEFAULT_BROWSER_MICROPHONE_PROFILE } from "./recordingMicrophoneFallback";
+import { useRecorderState } from "./useRecorderState";
 import { useRecorderSubscriptions } from "./useRecorderSubscriptions";
 
 const effects = vi.hoisted(() => [] as Array<() => void | (() => void)>);
-vi.mock("react", () => ({
+const slots: unknown[] = [];
+let cursor = 0;
+vi.mock("react", async (original) => ({
+	...(await original<typeof import("react")>()),
+	useCallback: (callback: unknown) => callback,
+	useRef: (current: unknown) => {
+		const index = cursor++;
+		slots[index] ??= { current };
+		return slots[index];
+	},
+	useState: (initial: unknown) => {
+		const index = cursor++;
+		if (index >= slots.length)
+			slots[index] = typeof initial === "function" ? initial() : initial;
+		return [
+			slots[index],
+			(value: unknown) => {
+				slots[index] = value;
+			},
+		];
+	},
 	useEffect: (effect: () => void | (() => void)) => effects.push(effect),
 }));
 vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
 afterEach(() => {
+	slots.length = 0;
 	effects.splice(0);
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
+it("preserves track state across broadcasts and clears only audio on native device loss", () => {
+	let broadcast!: (state: { recording: boolean }) => void;
+	let changed!: (active: boolean) => void;
+	const unsubscribe = vi.fn();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			onRecordingStateChanged: (listener: typeof broadcast) => {
+				broadcast = listener;
+				return vi.fn();
+			},
+			onRecordingSystemAudioChanged: (listener: typeof changed) => {
+				changed = listener;
+				return unsubscribe;
+			},
+		},
+	});
+	function renderState() {
+		cursor = 0;
+		return useRecorderState({
+			browserMicrophoneProfile: { current: DEFAULT_BROWSER_MICROPHONE_PROFILE },
+			requestedBrowserMicrophoneProfile: { current: null },
+		});
+	}
+	const state = renderState();
+	useRecorderSubscriptions({
+		...state,
+		stopWebcamRecorder: vi.fn().mockResolvedValue(null),
+		cleanupCapturedMedia: vi.fn(),
+	} as unknown as Parameters<typeof useRecorderSubscriptions>[0]);
+	const dispose = effects.shift()?.();
+	state.nativeScreenRecording.current = true;
+	state.setRecording(true, true);
+	broadcast({ recording: true });
+	expect(renderState().recordingSystemAudio).toBe(true);
+	changed(false);
+	broadcast({ recording: true });
+	expect(renderState()).toMatchObject({ recording: true, recordingSystemAudio: false });
+	changed(true);
+	expect(renderState().recordingSystemAudio).toBe(true);
+	expect(state.nativeSystemAudioFailed.current).toBe(false);
+	state.nativeScreenRecording.current = false;
+	state.setRecording(true, true);
+	changed(false);
+	expect(renderState().recordingSystemAudio).toBe(true);
+	broadcast({ recording: false });
+	expect(renderState()).toMatchObject({ recording: false, recordingSystemAudio: false });
+	dispose?.();
+	expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
 it.each([
 	[false, true],
 	[true, true],

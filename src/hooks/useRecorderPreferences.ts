@@ -21,6 +21,8 @@ export function useRecorderPreferences() {
 
 	const [microphoneDeviceId, setMicrophoneDeviceId] = useState<string | undefined>(undefined);
 
+	const [systemAudioDeviceId, setSystemAudioDeviceId] = useState<string>();
+	const [systemAudioDeviceName, setSystemAudioDeviceName] = useState<string>();
 	const [systemAudioEnabled, setSystemAudioEnabled] = useState(false);
 
 	const [webcamEnabled, setWebcamEnabled] = useState(false);
@@ -41,6 +43,7 @@ export function useRecorderPreferences() {
 	const edited = useRef({
 		microphoneEnabled: false,
 		microphoneDeviceId: false,
+		systemAudioDevice: false,
 		systemAudioEnabled: false,
 		webcamEnabled: false,
 		webcamDeviceId: false,
@@ -127,6 +130,10 @@ export function useRecorderPreferences() {
 				if (!edited.current.microphoneDeviceId && result.microphoneDeviceId) {
 					setMicrophoneDeviceId(result.microphoneDeviceId);
 				}
+				if (!edited.current.systemAudioDevice) {
+					setSystemAudioDeviceId(result.systemAudioDeviceId);
+					setSystemAudioDeviceName(result.systemAudioDeviceName);
+				}
 				if (!edited.current.systemAudioEnabled)
 					setSystemAudioEnabled(result.systemAudioEnabled);
 				if (!edited.current.webcamEnabled) setWebcamEnabled(result.webcamEnabled);
@@ -162,6 +169,21 @@ export function useRecorderPreferences() {
 		void window.electronAPI.setRecordingPreferences({ systemAudioEnabled: enabled });
 	}, []);
 
+	const persistSystemAudioDevice = useCallback(
+		(deviceId: string | undefined, deviceName?: string) => {
+			edited.current.systemAudioDevice = true;
+			const normalizedDeviceId = deviceId && deviceId !== "default" ? deviceId : undefined;
+			const normalizedDeviceName = normalizedDeviceId ? deviceName : undefined;
+			setSystemAudioDeviceId(normalizedDeviceId);
+			setSystemAudioDeviceName(normalizedDeviceName);
+			void window.electronAPI.setRecordingPreferences({
+				systemAudioDeviceId: normalizedDeviceId,
+				systemAudioDeviceName: normalizedDeviceName,
+			});
+		},
+		[],
+	);
+
 	const persistWebcamEnabled = useCallback((enabled: boolean) => {
 		edited.current.webcamEnabled = true;
 		setWebcamEnabled(enabled);
@@ -178,6 +200,9 @@ export function useRecorderPreferences() {
 		microphoneEnabled,
 		setMicrophoneEnabled,
 		microphoneDeviceId,
+		systemAudioDeviceId,
+		systemAudioDeviceName,
+		persistSystemAudioDevice,
 		systemAudioEnabled,
 		webcamEnabled,
 		webcamDeviceId,

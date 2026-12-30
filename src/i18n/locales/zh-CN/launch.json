@@ -66,7 +66,12 @@
 			"upToDateTitle": "Recordly {{version}} 已是最新版本。",
 			"availableTitle": "Recordly {{version}} 可更新。",
 			"availableGenericTitle": "有可用更新。"
-		}
+		},
+		"systemAudioToggleDisabledTip": "录制期间无法切换系统音频",
+		"selectAudioOutputToEnable": "选择要启用的系统音频输出设备",
+		"defaultAudioOutput": "默认输出",
+		"defaultAudioOutputNamed": "默认（{{name}}）",
+		"noAudioOutputsFound": "未找到系统音频输出设备"
 	},
 	"sourceSelector": {
 		"loadingSources": "正在加载源...",

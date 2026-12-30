@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(wgc-capture
   src/main.cpp
+  src/audio_level_monitor.cpp
   src/wgc_session.cpp
   src/mf_encoder.cpp
   src/monitor_utils.cpp
@@ -40,4 +41,6 @@ if(BUILD_TESTING)
   add_test(NAME wgc-sample-write COMMAND wgc-sample-write-test)
   add_executable(wgc-window-region-test tests/window_region_test.cpp)
   add_test(NAME wgc-window-region COMMAND wgc-window-region-test)
+  add_executable(wgc-audio-output-hotplug-test tests/audio_output_hotplug_test.cpp)
+  add_test(NAME wgc-audio-output-hotplug COMMAND wgc-audio-output-hotplug-test)
 endif()

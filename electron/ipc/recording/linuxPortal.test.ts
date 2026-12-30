@@ -189,6 +189,35 @@ process.on("SIGINT", () => process.exit(0));
 		expect(mocks.setCurrentProjectPath).toHaveBeenCalledWith(null);
 	});
 
+	unix("reports audio loss once before the video stops", async () => {
+		await writeFakeHelper(`
+const readline = require("node:readline");
+const video = process.argv[process.argv.indexOf("--record-video") + 1];
+require("node:fs").writeFileSync(video, "webm-bytes");
+console.log("VIDEO_START:1700000000000");
+console.log("READY");
+readline.createInterface({ input: process.stdin }).on("line", line => {
+	if (line === "pause") {
+		console.error("ERROR:system audio capture failed");
+		console.error("ERROR:system audio capture failed");
+		console.log("PAUSED");
+	} else if (line === "stop") {
+		console.log("VIDEO_DONE:" + video);
+		process.exit(0);
+	}
+});
+`);
+		const failed = vi.fn();
+		await startLinuxPortalCapture({ systemAudio: true, onSystemAudioFailed: failed });
+		try {
+			await pauseLinuxPortalCapture();
+			await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+			expect(isLinuxPortalCaptureActive()).toBe(true);
+		} finally {
+			await stopLinuxPortalCapture();
+		}
+	});
+
 	unix("rejects a helper that fails after portal selection but before readiness", async () => {
 		await writeFakeHelper(`
 console.log("STREAM:node=42");

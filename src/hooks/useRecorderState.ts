@@ -15,11 +15,15 @@ export function useRecorderState(
 ) {
 	const { browserMicrophoneProfile, requestedBrowserMicrophoneProfile } = context;
 	const [recording, setRecordingValue] = useState(false);
+	const [recordingSystemAudio, setRecordingSystemAudio] = useState(false);
 
 	const recordingActive = useRef(false);
 
-	const setRecording = useCallback((value: boolean) => {
+	const setRecording = useCallback((value: boolean, systemAudioIncluded?: boolean) => {
 		recordingActive.current = value;
+		// The main-process broadcast echoes recording state without track information.
+		if (!value) setRecordingSystemAudio(false);
+		else if (systemAudioIncluded !== undefined) setRecordingSystemAudio(systemAudioIncluded);
 		setRecordingValue(value);
 	}, []);
 
@@ -54,6 +58,12 @@ export function useRecorderState(
 	const nativeScreenRecording = useRef(false);
 
 	const nativeWindowsRecording = useRef(false);
+	const nativeSystemAudioFailed = useRef(false);
+	const onNativeSystemAudioChanged = useCallback((active: boolean) => {
+		// A helper can lose its audio device while the start IPC or countdown is pending.
+		nativeSystemAudioFailed.current = !active;
+		if (nativeScreenRecording.current) setRecordingSystemAudio(active);
+	}, []);
 
 	const nativeWarmStartActive = useRef(false);
 
@@ -93,6 +103,7 @@ export function useRecorderState(
 
 	return {
 		recording,
+		recordingSystemAudio,
 		recordingActive,
 		setRecording,
 		paused,
@@ -116,6 +127,8 @@ export function useRecorderState(
 		recordingSessionTimestamp,
 		nativeScreenRecording,
 		nativeWindowsRecording,
+		nativeSystemAudioFailed,
+		onNativeSystemAudioChanged,
 		nativeWarmStartActive,
 		pendingNativeCleanupPath,
 		recordingStartGeneration,

@@ -414,7 +414,7 @@ export async function startBrowserRecorder(
 	beginWebcamCapture();
 	webcamTimeOffsetMs.current =
 		webcamStartTime.current === null ? 0 : webcamStartTime.current - clockStartedAt;
-	setRecording(true);
+	setRecording(true, systemAudioIncluded);
 	activated = true;
 	try {
 		const current = portalStart && canTrack ? videoTrack.getSettings() : undefined;

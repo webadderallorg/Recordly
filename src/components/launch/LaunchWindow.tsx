@@ -109,7 +109,11 @@ function LaunchWindowContent() {
 		setMicrophoneEnabled,
 		microphoneDeviceId,
 		setMicrophoneDeviceId,
+		recordingSystemAudio,
 		systemAudioEnabled,
+		systemAudioDeviceId,
+		systemAudioDeviceName,
+		setSystemAudioDevice,
 		setSystemAudioEnabled,
 		webcamEnabled,
 		webcamRecordingError,
@@ -355,6 +359,7 @@ function LaunchWindowContent() {
 	}, [cancelRecordingStart]);
 	const recordingControls = (
 		<RecordingControls
+			systemAudioEnabled={recordingSystemAudio}
 			busy={restarting || discarding}
 			paused={paused}
 			elapsed={elapsed}
@@ -494,6 +499,13 @@ function LaunchWindowContent() {
 			<MicPopover
 				disabled={recording || countdownActive}
 				systemAudioEnabled={systemAudioEnabled}
+				outputSelectionSupported={platform === "win32"}
+				outputDeviceId={systemAudioDeviceId}
+				outputDeviceName={systemAudioDeviceName}
+				onSelectOutput={(device) => {
+					setSystemAudioDevice(device.deviceId, device.nativeLabel ?? device.label);
+					setSystemAudioEnabled(true);
+				}}
 				onToggleSystemAudio={() => setSystemAudioEnabled(!systemAudioEnabled)}
 				microphoneEnabled={microphoneEnabled}
 				onDisableMicrophone={() => setMicrophoneEnabled(false)}

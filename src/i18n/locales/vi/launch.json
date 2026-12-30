@@ -66,7 +66,12 @@
 			"upToDateTitle": "Recordly {{version}} đã là phiên bản mới nhất.",
 			"availableTitle": "Đã có Recordly {{version}}.",
 			"availableGenericTitle": "Đã có bản cập nhật mới."
-		}
+		},
+		"systemAudioToggleDisabledTip": "Không thể bật hoặc tắt âm thanh hệ thống khi đang ghi",
+		"selectAudioOutputToEnable": "Chọn đầu ra âm thanh để bật",
+		"defaultAudioOutput": "Đầu ra mặc định",
+		"defaultAudioOutputNamed": "Mặc định – {{name}}",
+		"noAudioOutputsFound": "Không tìm thấy đầu ra âm thanh"
 	},
 	"sourceSelector": {
 		"loadingSources": "Đang tải nguồn...",

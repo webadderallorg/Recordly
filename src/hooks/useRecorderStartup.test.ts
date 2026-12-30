@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "@/components/ui/toast";
 import { acquireRecorderBrowserStream } from "./acquireRecorderBrowserStream";
 import type { RecorderContext } from "./recorderContext";
 import { startBrowserRecorder } from "./startBrowserRecorder";
@@ -8,7 +9,7 @@ import { useRecorderStartup } from "./useRecorderStartup";
 vi.mock("./acquireRecorderBrowserStream", () => ({ acquireRecorderBrowserStream: vi.fn() }));
 vi.mock("./startBrowserRecorder", () => ({ startBrowserRecorder: vi.fn() }));
 vi.mock("./startNativeRecorder", () => ({ startNativeRecorder: vi.fn() }));
-vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/components/ui/toast", () => ({ toast: { error: vi.fn(), warning: vi.fn() } }));
 
 const source = { id: "screen:1:0", name: "Screen" } as ProcessedDesktopSource;
 const portalSource = { id: "screen:linux-portal", name: "Screen" } as ProcessedDesktopSource;
@@ -171,6 +172,40 @@ describe("recording startup coordination", () => {
 		);
 		expect(acquireRecorderBrowserStream).not.toHaveBeenCalled();
 		expect(alert).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ native: true, output: "usb", enabled: true, expected: false },
+		{ native: false, output: "usb", enabled: true, expected: false },
+		{ native: true, output: undefined, enabled: true, expected: true },
+		{ native: true, output: "default", enabled: true, expected: true },
+		{ native: true, output: "usb", enabled: false, expected: false },
+	])("protects Windows browser audio routing (native=$native output=$output enabled=$enabled)", async ({
+		native,
+		output,
+		enabled,
+		expected,
+	}) => {
+		const context = {
+			...createContext(),
+			systemAudioEnabled: enabled,
+			systemAudioDeviceId: output,
+			microphoneEnabled: true,
+		};
+		context.prepareRecordingStart.mockResolvedValue({
+			platform: "win32",
+			selectedSource: source,
+			useNativeWindowsCapture: native,
+		});
+		vi.mocked(startNativeRecorder).mockResolvedValue("browser-fallback");
+		await start(context);
+		expect(acquireRecorderBrowserStream).toHaveBeenCalledWith(
+			expect.objectContaining({ systemAudioEnabled: expected, microphoneEnabled: true }),
+			expect.anything(),
+		);
+		expect(toast.warning).toHaveBeenCalledTimes(enabled && !expected ? 1 : 0);
+		expect(context.systemAudioEnabled).toBe(enabled);
+		expect(startBrowserRecorder).toHaveBeenCalledOnce();
 	});
 
 	it("runs countdown after a native Windows fallback before acquiring browser capture", async () => {

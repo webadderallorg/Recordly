@@ -1,5 +1,6 @@
 #include "wasapi_loopback.h"
 #include "audio_sample_placement.h"
+#include "audio_output_hotplug.h"
 #include <functiondiscoverykeys_devpkey.h>
 #include <iostream>
 #include <cstring>
@@ -100,11 +101,20 @@ WasapiCapture::WasapiCapture() {}
 
 WasapiCapture::~WasapiCapture() {
     stop();
-    if (mixFormat_) CoTaskMemFree(mixFormat_);
+    releaseEndpoint();
+    if (enumerator_) enumerator_->Release();
+}
+
+void WasapiCapture::releaseEndpoint() {
     if (captureClient_) captureClient_->Release();
     if (audioClient_) audioClient_->Release();
+    if (mixFormat_) CoTaskMemFree(mixFormat_);
     if (device_) device_->Release();
-    if (enumerator_) enumerator_->Release();
+    captureClient_ = nullptr;
+    audioClient_ = nullptr;
+    mixFormat_ = nullptr;
+    device_ = nullptr;
+    bufferFrameCount_ = 0;
 }
 
 static std::wstring utf8ToWide(const std::string& str) {
@@ -146,7 +156,10 @@ IMMDevice* WasapiCapture::findCaptureDeviceByName(const std::wstring& targetName
     return matchingDevice;
 }
 
-bool WasapiCapture::initializeLoopback(const std::string& outputPath) {
+bool WasapiCapture::initializeLoopback(
+    const std::string& outputPath,
+    const std::string& deviceId,
+    const std::string& deviceName) {
     outputPath_ = outputPath;
     streamFlags_ = AUDCLNT_STREAMFLAGS_LOOPBACK;
 
@@ -155,10 +168,17 @@ bool WasapiCapture::initializeLoopback(const std::string& outputPath) {
         IID_IMMDeviceEnumerator_, reinterpret_cast<void**>(&enumerator_));
     if (FAILED(hr)) return false;
 
-    hr = enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_);
-    if (FAILED(hr)) return false;
-
-    return initializeCommon();
+    return openAudioOutput(deviceId, deviceName,
+        [this]() {
+            return SUCCEEDED(enumerator_->GetDefaultAudioEndpoint(eRender, eConsole, &device_)) &&
+                device_ && initializeCommon();
+        },
+        [this](const std::string& id) {
+            const auto requestedId = utf8ToWide(id);
+            return !requestedId.empty() &&
+                SUCCEEDED(enumerator_->GetDevice(requestedId.c_str(), &device_)) &&
+                device_ && initializeCommon();
+        });
 }
 
 bool WasapiCapture::initializeMic(
@@ -256,6 +276,7 @@ bool WasapiCapture::start() {
         return false;
     }
 
+    loopbackFailure_.reset((streamFlags_ & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0);
     capturing_ = true;
     paused_ = false;
     thread_ = std::thread(&WasapiCapture::captureThread, this);
@@ -274,6 +295,7 @@ bool WasapiCapture::resume() {
     const int64_t resumedQpcHns = queryPerformanceCounterHns();
     const int64_t pauseStartQpcHns = pauseStartQpcHns_.load();
     HRESULT hr = audioClient_ ? audioClient_->Start() : E_FAIL;
+    loopbackFailure_.resumeResult(SUCCEEDED(hr), std::cerr);
     if (FAILED(hr)) return false;
     if (pauseStartQpcHns > 0 && resumedQpcHns > pauseStartQpcHns) {
         accumulatedPausedQpcHns_.fetch_add(resumedQpcHns - pauseStartQpcHns);
@@ -565,7 +587,11 @@ void WasapiCapture::captureThread() {
                 pcmBuffer.assign(totalSamples, 0);
             }
 
-            captureClient_->ReleaseBuffer(numFrames);
+            hr = captureClient_->ReleaseBuffer(numFrames);
+            if (FAILED(hr)) {
+                std::cerr << "WASAPI: ReleaseBuffer failed hr=0x" << std::hex << hr << std::dec << std::endl;
+                break;
+            }
 
             const bool validPcm = hasReliableTimestamp && !placement.rejectedTimestamp &&
                 !isSilentPacket && placement.trimFrames < numFrames;
@@ -592,7 +618,11 @@ void WasapiCapture::captureThread() {
                 break;
             }
         }
+        if (FAILED(hr)) break;
     }
 
+    // A normal stop clears capturing_ before joining. Keep it set on failure so
+    // stop() can still join this worker and finalize any partial WAV.
+    if (capturing_) loopbackFailure_.workerFailed(std::cerr);
     CoUninitialize();
 }

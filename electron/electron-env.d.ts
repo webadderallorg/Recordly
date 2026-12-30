@@ -341,6 +341,8 @@ interface Window {
 				capturesSystemAudio?: boolean;
 				capturesMicrophone?: boolean;
 				microphoneDeviceId?: string;
+				systemAudioDeviceId?: string;
+				systemAudioDeviceName?: string;
 				microphoneLabel?: string;
 				startLinuxCapturePaused?: boolean;
 			},
@@ -773,6 +775,7 @@ interface Window {
 		onRecordingSessionChanged: (
 			callback: (session: RendererRecordingSessionData | null) => void,
 		) => () => void;
+		onRecordingSystemAudioChanged: (callback: (active: boolean) => void) => () => void;
 		onRecordingInterrupted: (
 			callback: (state: { reason: string; message: string }) => void,
 		) => () => void;
@@ -1466,11 +1469,19 @@ interface Window {
 			success: boolean;
 			microphoneEnabled: boolean;
 			microphoneDeviceId?: string;
+			systemAudioDeviceId?: string;
+			systemAudioDeviceName?: string;
 			systemAudioEnabled: boolean;
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
 			floatingWebcamPreviewVisible: boolean;
 		}>;
+		getNativeAudioOutputDevices: () => Promise<Array<{ deviceId: string; label: string }>>;
+		startAudioOutputLevelMonitor: () => Promise<{ success: boolean; error?: string }>;
+		stopAudioOutputLevelMonitor: () => Promise<{ success: boolean }>;
+		onAudioOutputLevel: (
+			callback: (events: import("./ipc/audioOutputMonitor").AudioOutputLevelEvent[]) => void,
+		) => () => void;
 		getRecordingAudioLabConfig: () => Promise<{
 			browserMicrophoneProfile: string;
 			requestedBrowserMicrophoneProfile: string | null;
@@ -1478,6 +1489,8 @@ interface Window {
 		setRecordingPreferences: (prefs: {
 			microphoneEnabled?: boolean;
 			microphoneDeviceId?: string;
+			systemAudioDeviceId?: string;
+			systemAudioDeviceName?: string;
 			systemAudioEnabled?: boolean;
 			webcamEnabled?: boolean;
 			webcamDeviceId?: string;

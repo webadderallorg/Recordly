@@ -29,6 +29,7 @@ export {
 
 type UseScreenRecorderReturn = {
 	recording: boolean;
+	recordingSystemAudio: boolean;
 	paused: boolean;
 	finalizing: boolean;
 	restarting: boolean;
@@ -45,6 +46,9 @@ type UseScreenRecorderReturn = {
 	setMicrophoneEnabled: (enabled: boolean) => void;
 	microphoneDeviceId: string | undefined;
 	setMicrophoneDeviceId: (deviceId: string | undefined) => void;
+	systemAudioDeviceId: string | undefined;
+	systemAudioDeviceName: string | undefined;
+	setSystemAudioDevice: (deviceId: string | undefined, deviceName?: string) => void;
 	systemAudioEnabled: boolean;
 	setSystemAudioEnabled: (enabled: boolean) => void;
 	webcamEnabled: boolean;
@@ -78,6 +82,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	useAgentCapture({ ...context, ...stop, ...startup, ...controls });
 	const {
 		recording,
+		recordingSystemAudio,
 		restarting,
 		restartRecording,
 		paused,
@@ -95,6 +100,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		microphoneDeviceId,
 		persistMicrophoneDeviceId,
 		systemAudioEnabled,
+		systemAudioDeviceId,
+		systemAudioDeviceName,
+		persistSystemAudioDevice,
 		persistSystemAudioEnabled,
 		webcamEnabled,
 		webcamRecordingError,
@@ -106,6 +114,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	} = { ...context, ...controls };
 	return {
 		recording,
+		recordingSystemAudio,
 		restarting,
 		restartRecording,
 		paused,
@@ -123,6 +132,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		microphoneDeviceId,
 		setMicrophoneDeviceId: persistMicrophoneDeviceId,
 		systemAudioEnabled,
+		systemAudioDeviceId,
+		systemAudioDeviceName,
+		setSystemAudioDevice: persistSystemAudioDevice,
 		setSystemAudioEnabled: persistSystemAudioEnabled,
 		webcamEnabled,
 		webcamRecordingError,

@@ -179,9 +179,27 @@ export function useRecorderStartup(context: RecorderContext) {
 
 			if (startWasCancelled()) return;
 			operation.step(usingLinuxPortal ? "portal-capture" : "browser-capture");
+			// Chromium cannot target a WASAPI endpoint. Never substitute default playback
+			// when native capture was unavailable or failed for an explicit output.
+			let browserContext = context;
+			if (
+				preparedStart.platform === "win32" &&
+				context.systemAudioEnabled &&
+				context.systemAudioDeviceId &&
+				context.systemAudioDeviceId !== "default"
+			) {
+				browserContext = { ...context, systemAudioEnabled: false };
+				toast.warning(
+					translate(
+						"notifications.systemAudioUnavailable",
+						"System audio is not available for this source. Recording will continue without system audio.",
+					),
+					{ id: "recording-system-audio-unavailable", duration: 10000 },
+				);
+			}
 			// The webcam opens while the screen stream is acquired; both must be ready to record.
 			const [{ videoTrack, systemAudioIncluded }] = await Promise.all([
-				acquireRecorderBrowserStream(context, {
+				acquireRecorderBrowserStream(browserContext, {
 					selectedSource,
 					nativeWindowsCaptureStartFailed,
 				}),

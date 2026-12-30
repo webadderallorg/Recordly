@@ -12,6 +12,7 @@ function createContext(): Context {
 		microphoneEnabled: false,
 		microphoneDeviceId: undefined,
 		nativeScreenRecording: { current: false },
+		nativeSystemAudioFailed: { current: false },
 		nativeWindowsRecording: { current: false },
 		nativeWarmStartActive: { current: false },
 		discardActiveNativeCapture: vi.fn().mockResolvedValue(true),
@@ -86,13 +87,57 @@ describe("startNativeRecorder countdown overlap", () => {
 		resolveNative({ success: true });
 		await vi.waitFor(() => expect(api.pauseNativeScreenRecording).toHaveBeenCalled());
 		expect(api.resumeNativeScreenRecording).not.toHaveBeenCalled();
-		expect(context.setRecording).not.toHaveBeenCalledWith(true);
+		expect(context.setRecording).not.toHaveBeenCalled();
 
 		resolveCountdown({ success: true });
 		await expect(started).resolves.toBe("finished");
 		expect(api.resumeNativeScreenRecording).toHaveBeenCalledOnce();
-		expect(context.setRecording).toHaveBeenCalledWith(true);
+		expect(context.setRecording).toHaveBeenCalledWith(true, false);
 		expect(api.cancelCountdown).not.toHaveBeenCalled();
+	});
+
+	it("keeps a helper audio failure received during warm-up until the next take", async () => {
+		const context = createContext();
+		context.systemAudioEnabled = true;
+		const first = startNativeRecorder(context, options);
+		resolveNative({ success: true });
+		await vi.waitFor(() => expect(api.pauseNativeScreenRecording).toHaveBeenCalled());
+		context.nativeSystemAudioFailed.current = true;
+		resolveCountdown({ success: true });
+		await expect(first).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, false);
+
+		const retry = startNativeRecorder(context, {
+			...options,
+			shouldWarmStartNativeCapture: false,
+		});
+		resolveNative({ success: true });
+		await expect(retry).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, true);
+	});
+
+	it("reports unavailable system audio for just the affected Windows take", async () => {
+		const context = createContext();
+		context.systemAudioEnabled = true;
+		const windows = {
+			...options,
+			useNativeWindowsCapture: true,
+			shouldWarmStartNativeCapture: false,
+		};
+
+		const first = startNativeRecorder(context, windows);
+		resolveNative({ success: true, systemAudioCaptureUnavailable: true });
+		await expect(first).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, false);
+
+		const retry = startNativeRecorder(context, windows);
+		expect(api.startNativeScreenRecording).toHaveBeenLastCalledWith(
+			options.selectedSource,
+			expect.objectContaining({ capturesSystemAudio: true }),
+		);
+		resolveNative({ success: true });
+		await expect(retry).resolves.toBe("finished");
+		expect(context.setRecording).toHaveBeenLastCalledWith(true, true);
 	});
 
 	it("cancels the running countdown when capture fails to start", async () => {
@@ -227,7 +272,7 @@ describe("startNativeRecorder countdown overlap", () => {
 		resolveCountdown({ success: true });
 		await expect(started).resolves.toBe("finished");
 		expect(api.resumeNativeScreenRecording).toHaveBeenCalledOnce();
-		expect(context.setRecording).toHaveBeenCalledWith(true);
+		expect(context.setRecording).toHaveBeenCalledWith(true, false);
 	});
 
 	it("returns failed without browser fallback when the Linux portal dialog is cancelled", async () => {

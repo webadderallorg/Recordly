@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loopback_failure.h"
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -13,7 +14,10 @@ public:
     WasapiCapture();
     ~WasapiCapture();
 
-    bool initializeLoopback(const std::string& outputPath);
+	bool initializeLoopback(
+		const std::string& outputPath,
+		const std::string& deviceId = "",
+		const std::string& deviceName = "");
     bool initializeMic(
         const std::string& outputPath,
         const std::string& deviceId = "",
@@ -38,17 +42,19 @@ public:
 
 private:
     bool initializeCommon();
+    void releaseEndpoint();
     void captureThread();
     bool writeWavHeader(HANDLE file, DWORD dataSize);
     void writePcmFrames(const int16_t* samples, UINT32 frameCount, WORD channels);
     void writeSilenceFrames(uint64_t frameCount, WORD channels);
     uint32_t boundaryFadeInFrameCount() const;
-    IMMDevice* findCaptureDeviceByName(const std::wstring& name);
+	IMMDevice* findCaptureDeviceByName(const std::wstring& name);
 
     std::string outputPath_;
     std::thread thread_;
     std::atomic<bool> capturing_{false};
     std::atomic<bool> paused_{false};
+    LoopbackFailureReporter loopbackFailure_;
     HANDLE outputFile_ = INVALID_HANDLE_VALUE;
     std::atomic<uint64_t> totalDataBytes_{0};
     std::atomic<uint64_t> framesWritten_{0};
