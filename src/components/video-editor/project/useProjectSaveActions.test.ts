@@ -396,3 +396,26 @@ it("keeps explicit saves and Save As from persisting an undecided agent edit", a
 	bridge.saveProjectFile.mockResolvedValue({ success: true });
 	expect(await actions.saveProject(false)).toBe(true);
 });
+
+it.each([
+	true,
+	false,
+])("serializes autosave behind discard (project removed=%s)", async (removed) => {
+	const path = "/projects/A.recordly";
+	const started = deferred<boolean>();
+	const trash = deferred<{ deleted: string[]; errors: string[] }>();
+	const actions = render();
+	const trashProjectFiles = vi.fn(() => {
+		started.resolve(true);
+		return trash.promise;
+	});
+	Object.assign(bridge, { trashProjectFiles });
+	bridge.saveProjectFile.mockResolvedValue({ success: true, path, projectId: "A" });
+	const discard = actions.discardRecording(path, source);
+	await started.promise;
+	const save = actions.saveProject(false, options);
+	trash.resolve({ deleted: removed ? [path] : [], errors: [] });
+	await discard;
+	expect(await save).toBe(!removed);
+	expect(bridge.saveProjectFile).toHaveBeenCalledTimes(removed ? 0 : 1);
+});

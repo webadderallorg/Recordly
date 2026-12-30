@@ -19,6 +19,7 @@ import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
+import { discardOutcome, isTakeTrashed } from "./discardableTake";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
 import type { ApplyProjectOptions } from "./useProjectLifecycle";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
@@ -39,6 +40,7 @@ type UseProjectOpenActionsInput = {
 		options?: ApplyProjectOptions,
 	) => Promise<boolean>;
 	openUnsavedChangesDialog: (actionLabel: string) => Promise<"save" | "discard" | "cancel">;
+	discardRecording: ReturnType<typeof useProjectSaveActions>["discardRecording"];
 	saveProject: ReturnType<typeof useProjectSaveActions>["saveProject"];
 	refreshProjectLibrary: (parentOperationId?: string) => Promise<void>;
 	resetSourceScopedEditorState: () => void;
@@ -56,6 +58,7 @@ export function useProjectOpenActions({
 	setCurrentTime,
 	setDuration,
 	applyLoadedProject,
+	discardRecording,
 	saveProject,
 	refreshProjectLibrary,
 	resetSourceScopedEditorState,
@@ -492,6 +495,78 @@ export function useProjectOpenActions({
 		},
 		[project, refreshProjectLibrary],
 	);
+	// Moves the just-recorded take, its autosaved project and its companion tracks
+	// (webcam included) to the Trash, then reopens the HUD for a retake. If the take
+	// itself stays on disk it stays open, so autosave lists it again; if only a companion
+	// stays, the editor closes the trashed take and reports what is left.
+	const handleDiscardAndRecordAgain = useCallback(
+		async (recordingPath: string) => {
+			const projectFile = project.currentProjectPath;
+
+			if (opening.current || !projectFile || !recordingPath) return;
+			opening.current = true;
+			try {
+				videoPlaybackRef.current?.pause();
+				setIsPlaying(false);
+				const context = relinkContext.current;
+				const result = await discardRecording(projectFile, recordingPath);
+				if (!mounted.current || context !== relinkContext.current) return;
+				const takeGone = isTakeTrashed(result.sourcesDeleted, recordingPath);
+				const outcome = discardOutcome(result, projectFile, takeGone);
+				if (outcome !== "failed") {
+					project.setCurrentProjectPath(null);
+					project.setLastSavedSnapshot(null);
+				}
+				if (takeGone) {
+					// Clear before any await: with a source and no path, autosave would recreate the project.
+					project.setVideoSourcePath(null);
+					project.setVideoPath(null);
+				}
+				await refreshProjectLibrary().catch(() => undefined);
+				if (outcome === "complete") {
+					await window.electronAPI.showRecordingHud();
+					return;
+				}
+				if (takeGone) {
+					project.setProjectBrowserOpen(true);
+					toast.error(
+						translate(
+							"notifications.discardLeftFiles",
+							"The recording is in the Trash, but some of its files could not be moved there.",
+						),
+						{
+							description: [...(result.sourcesKept ?? []), ...result.errors].join(
+								"\n",
+							),
+						},
+					);
+					return;
+				}
+				toast.error(
+					outcome === "partial"
+						? translate(
+								"notifications.discardIncomplete",
+								"The recording could not be fully discarded. Try again before starting another take.",
+							)
+						: translate(
+								"notifications.discardRecordingFailed",
+								"Could not discard the recording",
+							),
+					result.errors.length ? { description: result.errors.join("\n") } : undefined,
+				);
+			} catch {
+				toast.error(
+					translate(
+						"notifications.discardRecordingFailed",
+						"Could not discard the recording",
+					),
+				);
+			} finally {
+				opening.current = false;
+			}
+		},
+		[discardRecording, videoPlaybackRef, setIsPlaying, project, refreshProjectLibrary],
+	);
 
 	return {
 		handleRelinkProjectRecording,
@@ -499,6 +574,7 @@ export function useProjectOpenActions({
 		handleImportMediaOrProject,
 		handleOpenProjectBrowser,
 		handleOpenRecordingHud,
+		handleDiscardAndRecordAgain,
 		handleDeleteProjects,
 	};
 }

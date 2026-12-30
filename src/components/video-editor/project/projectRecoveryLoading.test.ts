@@ -348,3 +348,41 @@ it("leaves renderer state and active transcription untouched when the native ses
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();
 });
+
+it.each([
+	true,
+	false,
+])("keeps the open take when only project deletion is confirmed (deleted=%s)", async (deleted) => {
+	const take = "/recordings/recording-1.mp4";
+	const hud = vi.fn();
+	const clear = vi.fn();
+	vi.stubGlobal("window", {
+		electronAPI: {
+			showRecordingHud: hud,
+		},
+	});
+	const discardRecording = vi.fn().mockResolvedValue({
+		deleted: deleted ? [path] : [],
+		errors: deleted ? [] : ["locked"],
+		sourcesDeleted: [],
+	});
+	const actions = useProjectOpenActions({
+		discardRecording,
+		project: {
+			currentProjectPath: path,
+			videoSourcePath: take,
+			setCurrentProjectPath: vi.fn(),
+			setLastSavedSnapshot: vi.fn(),
+			setVideoPath: clear,
+			setVideoSourcePath: clear,
+		},
+		videoPlaybackRef: { current: null },
+		setIsPlaying: vi.fn(),
+		refreshProjectLibrary: vi.fn().mockResolvedValue(undefined),
+	} as unknown as Parameters<typeof useProjectOpenActions>[0]);
+	commitLayoutEffects();
+	await actions.handleDiscardAndRecordAgain(take);
+	expect(discardRecording).toHaveBeenCalledWith(path, take);
+	expect(clear).not.toHaveBeenCalled();
+	expect(hud).not.toHaveBeenCalled();
+});

@@ -54,6 +54,7 @@ import { discardRecordingImport, importRecording } from "./importRecording";
 import {
 	clearRecordingTrashUndo,
 	listRecordings,
+	resolveRecordingTake,
 	setRecordingsRemoved,
 	trashRecordingSources,
 } from "./library";
@@ -524,4 +525,44 @@ it("Raw includes camera and audio sources without including metadata or symlinks
 	await fs.symlink(path.join(state.root, "screen.mp4"), path.join(state.root, "linked.mp4"));
 	expect((await listRecordings(true)).map((entry) => entry.name).sort()).toEqual(files.sort());
 	expect((await listRecordings()).map((entry) => entry.name)).toEqual(["screen.mp4"]);
+});
+
+it("accepts a library directory alias but rejects a same-named import and a linked file", async () => {
+	const name = "recording-1.mp4";
+	const file = path.join(state.root, name);
+	const alias = path.join(state.root, "alias");
+	const imports = path.join(state.root, "imports");
+	await fs.writeFile(file, "video");
+	await fs.symlink(state.root, alias, "junction");
+	await fs.mkdir(imports);
+	await fs.writeFile(path.join(imports, name), "other");
+	expect(await resolveRecordingTake(path.join(alias, name))).toBe(file);
+	expect(await resolveRecordingTake(path.join(imports, name))).toBeNull();
+	if (process.platform !== "win32") {
+		const link = path.join(state.root, "recording-link.mp4");
+		await fs.symlink(file, link);
+		expect(await resolveRecordingTake(link)).toBeNull();
+	}
+});
+
+it("discards timing metadata only after moving the matching microphone track", async () => {
+	const take = path.join(state.root, "recording-1.mp4");
+	const audio = path.join(state.root, "recording-1.mic.wav");
+	const metadata = audio + ".json";
+	for (const file of [audio, metadata]) await fs.writeFile(file, "fixture");
+	vi.mocked(shell.trashItem).mockRejectedValueOnce(new Error("locked"));
+	expect((await trashRecordingSources([audio], take)).deleted).toEqual([]);
+	expect(await fs.readFile(metadata, "utf8")).toBe("fixture");
+	expect((await trashRecordingSources([audio], take)).deleted).toEqual([audio]);
+	await expect(fs.access(metadata)).rejects.toThrow();
+});
+
+it("leaves the recording intact when its discard context changes while queued", async () => {
+	const take = path.join(state.root, "recording-1.mp4");
+	await fs.writeFile(take, "fixture");
+	let active = true;
+	const result = trashRecordingSources([take], take, () => active);
+	active = false;
+	expect(await result).toMatchObject({ deleted: [], errors: ["The active recording changed."] });
+	expect(await fs.readFile(take, "utf8")).toBe("fixture");
 });

@@ -296,6 +296,7 @@ export async function startBrowserRecorder(
 			}
 			return;
 		}
+		let pendingTake: string | undefined;
 		try {
 			operation.step("finish-file");
 			const videoResult = await writer.finish(getRecordingDurationMs(Date.now()));
@@ -315,6 +316,8 @@ export async function startBrowserRecorder(
 			if (videoResult.path) {
 				operation.step("editor-handoff");
 				const finalVideoPath = videoResult.path;
+				pendingTake = finalVideoPath;
+				window.electronAPI.setRecordingSidecarsPending(finalVideoPath, true);
 				// 1. Launch editor immediately (Optimistic UI)
 				await finalizeRecordingSession(finalVideoPath, null);
 				operation.finish("succeeded");
@@ -346,8 +349,6 @@ export async function startBrowserRecorder(
 					supplemental.finish("failed");
 					console.warn("Could not attach the webcam recording:", error);
 					toast.error(translate("notifications.webcamUnavailable", "Webcam unavailable"));
-				} finally {
-					window.electronAPI.hudOverlayClose?.();
 				}
 			} else {
 				operation.finish("failed");
@@ -370,6 +371,10 @@ export async function startBrowserRecorder(
 			await pendingWebcamPathPromise.current?.catch((error) =>
 				console.warn("Webcam finalization failed", error),
 			);
+			if (pendingTake) {
+				window.electronAPI.setRecordingSidecarsPending(pendingTake, false);
+				window.electronAPI.hudOverlayClose?.();
+			}
 			browserFinalizing.current = false;
 			setFinalizing(false);
 		}

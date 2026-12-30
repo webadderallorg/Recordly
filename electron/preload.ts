@@ -626,7 +626,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.invoke("review-project-deletion", paths, protectedSources),
 	trashProjectFiles: (
 		paths: string[],
-		options?: { includeSources?: boolean; protectedSources?: string[] },
+		options?: {
+			includeSources?: boolean;
+			protectedSources?: string[];
+			requiredSource?: string;
+		},
 	) => invokeWithDiagnostics("trash-project-files", paths, options),
 	showProjectDashboard: () => invokeWithDiagnostics("show-project-dashboard"),
 	openLoadingRecordingEditor: () => invokeWithDiagnostics("open-loading-recording-editor"),
@@ -1064,6 +1068,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getProjectPreview: (projectPath: string) =>
 		ipcRenderer.invoke("get-project-preview", projectPath),
 	findDuplicateRecordingSources: () => ipcRenderer.invoke("find-duplicate-recording-sources"),
+	setRecordingSidecarsPending: (file: string, pending: boolean) =>
+		ipcRenderer.send("recording-sidecars-pending", file, pending),
+	resolveRecordingTake: (file: string) => ipcRenderer.invoke("resolve-recording-take", file),
 	listRecordings: (includeSources?: boolean) =>
 		invokeWithDiagnostics("list-recordings", includeSources),
 	setRecordingsRemoved: (paths: string[], removed: boolean) =>

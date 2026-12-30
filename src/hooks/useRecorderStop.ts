@@ -190,6 +190,7 @@ export function useRecorderStop(
 				}
 
 				const finalPath = result.path;
+				window.electronAPI.setRecordingSidecarsPending(finalPath, true);
 
 				// 1. Finalize the session and switch to editor immediately (Optimistic UI)
 				// We pass null for webcamPath initially to avoid blocking on webcam disk writes/muxing.
@@ -316,6 +317,7 @@ export function useRecorderStop(
 						supplemental.finish("failed");
 						console.error("Error in background finalization:", bgError);
 					} finally {
+						window.electronAPI.setRecordingSidecarsPending(finalPath, false);
 						// After all background tasks are done (webcam, mic sidecars, muxing),
 						// we can safely close the HUD window to release hardware and resources.
 						if (typeof window.electronAPI?.hudOverlayClose === "function") {

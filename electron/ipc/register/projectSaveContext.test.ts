@@ -1,8 +1,11 @@
+import { EventEmitter } from "node:events";
 import path from "node:path";
 import { ipcMain } from "electron";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
 	currentProjectPath,
+	currentRecordingSession,
+	currentVideoPath,
 	retainEditorSavePath,
 	setCurrentProjectPath,
 	setCurrentRecordingSession,
@@ -11,6 +14,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getProjectsDir: vi.fn(),
+	listRecordings: vi.fn(),
 	load: vi.fn(),
 	resumeEditor: vi.fn(),
 	relink: vi.fn(),
@@ -92,7 +96,8 @@ vi.mock("../project/libraryDeletion", () => ({
 }));
 vi.mock("../project/trashProjects", () => ({ trashLibraryProjects: mocks.trashProjects }));
 vi.mock("../recording/library", () => ({
-	listRecordings: vi.fn(),
+	listRecordings: mocks.listRecordings,
+	resolveRecordingTake: async (file: string) => file,
 	setRecordingsRemoved: mocks.removed,
 	trashRecordingSources: mocks.trashSources,
 }));
@@ -427,6 +432,66 @@ it("retries transient deletion marker cleanup without repeating removal", async 
 	}
 });
 
+it("does not trash a project if the required recording is not removable", async () => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	setCurrentVideoPath(take);
+	const session = { videoPath: take, webcamPath: "/cam.mp4", timeOffsetMs: 123 };
+	setCurrentRecordingSession(session);
+	mocks.prepareDeletion.mockResolvedValueOnce({
+		preservedSources: [take],
+		sourceOwners: { [path.resolve("/other/recording-1.mp4")]: [projectAPath] },
+	});
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result).toMatchObject({ success: false, deleted: [] });
+	expect(mocks.trashProjects).not.toHaveBeenCalled();
+	expect(currentRecordingSession).toBe(session);
+	expect(currentVideoPath).toBe(take);
+	setCurrentRecordingSession(null);
+	expect(mocks.trashSources).not.toHaveBeenCalled();
+});
+
+it("limits retake deletion to the capture and generated tracks even with imported library audio", async () => {
+	const base = path.resolve("/recordings/recording-1");
+	const take = base + ".mp4";
+	const own = [take, base + ".mic.wav", base + ".system.m4a", base + "-webcam.webm"];
+	const foreign = [
+		path.resolve("/recordings/song.mp3"),
+		base + ".mic.backup.wav",
+		base + "0.mp4",
+	];
+	setCurrentVideoPath(take);
+	setCurrentRecordingSession({ videoPath: take });
+	mocks.listRecordings.mockResolvedValueOnce([...own, ...foreign].map((path) => ({ path })));
+	mocks.prepareDeletion.mockImplementationOnce(async (_, deps) => {
+		const files = await deps.recordings();
+		return {
+			preservedSources: [],
+			sourceOwners: Object.fromEntries(
+				files.map(({ path }: { path: string }) => [path, [projectAPath]]),
+			),
+		};
+	});
+	mocks.trashProjects.mockResolvedValueOnce({ deleted: [projectAPath], errors: [] });
+	mocks.protectedSources.mockResolvedValueOnce(new Set());
+	mocks.removableSources.mockImplementationOnce((owners) => ({
+		removable: Object.keys(owners),
+		kept: [],
+	}));
+	mocks.trashSources
+		.mockResolvedValueOnce({ deleted: [take], errors: [] })
+		.mockResolvedValueOnce({ deleted: own.slice(1), errors: [] });
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result.sourcesDeleted).toEqual(own);
+	expect(result.sourcesKept).toEqual([]);
+	expect(mocks.trashSources.mock.calls.flatMap(([paths]) => paths)).toEqual(own);
+});
+
 it("keeps source media while an MCP copy is publishing after Trash", async () => {
 	const source = "/recordings/take.mp4";
 	mocks.prepareDeletion.mockResolvedValue({
@@ -540,4 +605,98 @@ it("completes a rename across a supplemental webcam update for the same video", 
 	expect(await saving).toMatchObject({ success: true });
 	expect(currentProjectPath).toBe(savedProjectPath);
 	expect(mocks.unlink).toHaveBeenCalledWith(projectAPath);
+});
+
+it.each([
+	"unchanged",
+	"supplemental",
+	"switch",
+	"locked",
+])("releases only the confirmed deleted session (%s)", async (mode) => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	setCurrentVideoPath(take);
+	setCurrentRecordingSession({ videoPath: take });
+	mocks.prepareDeletion.mockImplementationOnce(async (_, deps) => {
+		expect(deps.activeSources()).toEqual([]);
+		expect(currentVideoPath).toBe(take);
+		return { preservedSources: [], sourceOwners: { [take]: [projectAPath] } };
+	});
+	mocks.trashProjects.mockResolvedValueOnce({ deleted: [projectAPath], errors: [] });
+	mocks.protectedSources.mockResolvedValueOnce(new Set());
+	const webcam = path.resolve("/recordings/recording-1.webcam.mp4");
+	const other = path.resolve("/recordings/recording-2.mp4");
+	mocks.removableSources.mockReturnValueOnce({ removable: [webcam, take], kept: [] });
+	mocks.trashSources.mockImplementationOnce(async () => {
+		if (mode === "supplemental")
+			setCurrentRecordingSession({ videoPath: take, webcamPath: webcam }, true);
+		if (mode === "switch") {
+			setCurrentVideoPath(other);
+			setCurrentRecordingSession({ videoPath: other });
+		}
+		return mode === "locked"
+			? { deleted: [], errors: ["locked"] }
+			: { deleted: [take], errors: [] };
+	});
+	if (mode !== "locked")
+		mocks.trashSources.mockResolvedValueOnce({ deleted: [webcam], errors: [] });
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(mocks.trashSources).toHaveBeenNthCalledWith(1, [take], take, expect.any(Function));
+	if (mode === "locked") {
+		expect(mocks.trashSources).toHaveBeenCalledOnce();
+		expect(result.sourcesKept).toContain(webcam);
+		expect(currentVideoPath).toBe(take);
+		expect(currentRecordingSession?.videoPath).toBe(take);
+	} else {
+		expect(result.sourcesDeleted).toEqual([take, webcam]);
+		expect(currentVideoPath).toBe(mode === "switch" ? other : null);
+		expect(currentRecordingSession).toEqual(mode === "switch" ? { videoPath: other } : null);
+	}
+});
+
+it("withholds discard until the recording HUD finishes its background writes", async () => {
+	const take = path.resolve("/recordings/recording-1.mp4");
+	const sender = new EventEmitter();
+	const pending = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "recording-sidecars-pending")![1];
+	const owner = { sender } as unknown as Electron.IpcMainEvent;
+	pending(owner, take, true);
+	setCurrentVideoPath(take);
+	setCurrentRecordingSession({ videoPath: take });
+	const available = vi.fn();
+	const resolution = Promise.resolve(handlers.get("resolve-recording-take")!(event, take)).then(
+		available,
+	);
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result.success).toBe(false);
+	expect(mocks.prepareDeletion).not.toHaveBeenCalled();
+	expect(available).not.toHaveBeenCalled();
+	pending(owner, take, false);
+	await resolution;
+	expect(available).toHaveBeenCalledWith(take);
+	expect(sender.listenerCount("destroyed")).toBe(0);
+});
+
+it.each([
+	"render-process-gone",
+	"did-navigate",
+	"destroyed",
+])("releases pending recording checks on %s", async (signal) => {
+	const take = path.resolve(`/recordings/recording-${signal}.mp4`);
+	const sender = new EventEmitter();
+	const pending = vi
+		.mocked(ipcMain.on)
+		.mock.calls.find(([channel]) => channel === "recording-sidecars-pending")![1];
+	pending({ sender } as unknown as Electron.IpcMainEvent, take, true);
+	const waiting = handlers.get("resolve-recording-take")!(event, take);
+	sender.emit(signal);
+	await expect(waiting).resolves.toBeNull();
+	await expect(handlers.get("resolve-recording-take")!(event, take)).resolves.toBeNull();
+	expect(sender.eventNames()).toEqual([]);
 });

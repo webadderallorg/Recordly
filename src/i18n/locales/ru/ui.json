@@ -311,5 +311,6 @@
 	"loadedRecordingsHint_few": "Показано {{number}} записи. Поиск и фильтры применяются к загруженным записям.",
 	"loadedRecordingsHint_many": "Показано {{number}} записей. Поиск и фильтры применяются к загруженным записям.",
 	"selectedCount_few": "Выбрано — {{number}}",
-	"selectedCount_many": "Выбрано — {{number}}"
+	"selectedCount_many": "Выбрано — {{number}}",
+	"discardRecordingDescription": "Запись и её проект будут перемещены в корзину, и вы сможете записать новый дубль."
 }

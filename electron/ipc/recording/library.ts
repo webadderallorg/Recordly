@@ -15,7 +15,11 @@ const isRecording = (name: string) =>
 const batchKey = (paths: string[]) => JSON.stringify([...new Set(paths)].sort());
 
 /** Trash only the selected source files, without also removing companion tracks. */
-export function trashRecordingSources(paths: unknown) {
+export function trashRecordingSources(
+	paths: unknown,
+	discardTake?: string,
+	canDiscard?: () => boolean,
+) {
 	const task = mutation.then(async () => {
 		if (
 			!Array.isArray(paths) ||
@@ -41,10 +45,35 @@ export function trashRecordingSources(paths: unknown) {
 		const errors: string[] = [];
 		for (const file of selected) {
 			try {
+				// Recheck after queueing and validation, immediately before each OS move.
+				if (canDiscard && !canDiscard()) {
+					errors.push("The active recording changed.");
+					break;
+				}
 				await shell.trashItem(file);
 				deleted.push(file);
 			} catch {
 				errors.push(`Could not move ${path.basename(file)} to Trash`);
+			}
+		}
+		// Timing metadata belongs only to the corresponding audio track.
+		// Never remove it when the track was protected or its move failed.
+		if (discardTake) {
+			const base = stripFileExtension(discardTake);
+			for (const file of deleted) {
+				if (file !== base + ".mic.wav" && file !== base + ".system.wav") continue;
+				const metadata = file + ".json";
+				try {
+					const stat = await fs.lstat(metadata).catch((error) => {
+						if (error.code === "ENOENT") return null;
+						throw error;
+					});
+					if (!stat) continue;
+					if (!stat.isFile()) throw new Error("Invalid recording metadata");
+					await shell.trashItem(metadata);
+				} catch {
+					errors.push(`Could not move ${path.basename(metadata)} to Trash`);
+				}
 			}
 		}
 		return { deleted, errors };
@@ -54,6 +83,24 @@ export function trashRecordingSources(paths: unknown) {
 		() => undefined,
 	);
 	return task;
+}
+
+// Resolve aliases of the library directory, never a symlink in place of the take.
+export async function resolveRecordingTake(file: string): Promise<string | null> {
+	try {
+		if (typeof file !== "string" || !path.isAbsolute(file)) return null;
+		const name = path.basename(file);
+		if (!name.startsWith("recording-") || !isRecording(name)) return null;
+		const root = await fs.realpath(await getRecordingsDir());
+		if ((await fs.realpath(path.dirname(file))) !== root) return null;
+		const candidate = path.join(root, name);
+		const stat = await fs.lstat(candidate);
+		if (!stat.isFile() || !stat.size) return null;
+		const resolved = await fs.realpath(candidate);
+		return path.dirname(resolved) === root ? resolved : null;
+	} catch {
+		return null;
+	}
 }
 
 export function listRecordings(includeSources = false): Promise<RecordingLibraryEntry[]> {
