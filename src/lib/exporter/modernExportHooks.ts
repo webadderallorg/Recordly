@@ -103,6 +103,7 @@ export interface ModernExportHooks {
 		timestamp: number,
 		frameDuration: number,
 		frameIndex: number,
+		snapshot?: VideoFrame,
 	): Promise<void>;
 
 	initializeEncoder(): Promise<SupportedMp4EncoderPath>;

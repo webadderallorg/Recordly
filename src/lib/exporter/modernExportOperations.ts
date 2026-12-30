@@ -212,13 +212,19 @@ export function createModernExportOperations(session: ModernExportSession): Mode
 				audioPlan,
 			);
 		},
-		encodeRenderedFrame(timestamp: number, frameDuration: number, frameIndex: number) {
+		encodeRenderedFrame(
+			timestamp: number,
+			frameDuration: number,
+			frameIndex: number,
+			snapshot?: VideoFrame,
+		) {
 			return modernWebCodecsBackend.encodeRenderedFrame(
 				session,
 				hooks,
 				timestamp,
 				frameDuration,
 				frameIndex,
+				snapshot,
 			);
 		},
 

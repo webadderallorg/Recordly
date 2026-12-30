@@ -47,6 +47,10 @@ export class ExportFrameCapture {
 		this.cpuReadback = options.cpuReadback === true;
 	}
 
+	shouldCheck(frameIndex: number): boolean {
+		return !this.settled && frameIndex % CHECK_EVERY_FRAMES === 0;
+	}
+
 	/** Start checking again, for a restarted attempt. The capture mode is kept. */
 	resetCheck(): void {
 		this.passes = 0;
@@ -84,7 +88,7 @@ export class ExportFrameCapture {
 		getCanvas: () => HTMLCanvasElement,
 		{ checkCapture }: { checkCapture: boolean },
 	): FrameCheckVerdict | null {
-		if (this.settled || frameIndex % CHECK_EVERY_FRAMES !== 0) return null;
+		if (!this.shouldCheck(frameIndex)) return null;
 		if (frameIndex > LAST_CHECKED_FRAME) {
 			this.settle("inconclusive", frameIndex);
 			return "inconclusive";
