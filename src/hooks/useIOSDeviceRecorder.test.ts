@@ -1,3 +1,4 @@
+import { toast } from "@/components/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommittedIOSRecording, IOSCaptureSnapshot } from "../shared/iosCapture";
 import type { IOSCaptureAPI } from "../shared/iosCaptureAPI";
@@ -8,6 +9,7 @@ import {
 	startIOSRecordingAfterCountdown,
 	subscribeIOSPreview,
 } from "./useIOSDeviceRecorder";
+vi.mock("@/components/ui/toast", () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 export const phone = {
 	sourceType: "ios-device" as const,
 	id: "ios-device:phone",
@@ -229,9 +231,10 @@ describe("iOS webcam companion", () => {
 			webcamStartTime,
 			webcamTimeOffsetMs: { current: 0 },
 			webcamWriter: {
-				current: { prepare: vi.fn(), cancel: vi.fn() } as unknown as NonNullable<
-					IOSWebcam["webcamWriter"]["current"]
-				>,
+				current: {
+					prepare: vi.fn().mockResolvedValue("stream"),
+					cancel: vi.fn(),
+				} as unknown as NonNullable<IOSWebcam["webcamWriter"]["current"]>,
 			},
 			beginWebcamCapture: vi.fn(() => {
 				webcamStartTime.current = Date.now();
@@ -291,6 +294,26 @@ describe("iOS webcam companion", () => {
 			},
 			{ supplemental: true },
 		);
+	});
+
+	it("starts a prepared camera even if stop immediately follows the first frame", async () => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		h.phase("stopping");
+		await h.adapter.stop();
+		expect(h.camera.beginWebcamCapture).toHaveBeenCalledBefore(h.camera.stopWebcamRecorder);
+		expect(h.setCurrentRecordingSession).toHaveBeenCalledOnce();
+	});
+
+	it("warns about a committed take that ended before confirmation without filming after Stop", async () => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("finalising");
+		await h.adapter.stop();
+		expect(h.camera.beginWebcamCapture).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+		expect(toast.warning).toHaveBeenCalledWith("Webcam unavailable");
 	});
 
 	it("saves the camera on a native interruption without a HUD stop and waits for both files", async () => {

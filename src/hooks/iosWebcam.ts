@@ -25,17 +25,29 @@ function warnWebcam(error: unknown) {
 
 /** Own only the camera requested by this launch, never a take observed from another window. */
 export function prepareIOSWebcam(camera: IOSWebcam, sessionId: string) {
-	let started = false;
+	let origin: number | undefined;
+	let prepared = false;
 	let captured = false;
 	let closed: Promise<string | null> | undefined;
 	let offset = 0;
-	const ready = camera.prepareWebcamRecorder(sessionId).then(
-		() => true,
-		(error) => {
-			warnWebcam(error);
-			return false;
-		},
-	);
+	// Start as soon as both signals arrive. Stop can follow the first frame in the same turn.
+	function beginIfReady() {
+		if (!prepared || origin === undefined || closed) return;
+		camera.beginWebcamCapture();
+		if (camera.webcamStartTime.current === null) return;
+		captured = true;
+		offset = camera.webcamStartTime.current - origin;
+		camera.webcamTimeOffsetMs.current = offset;
+		void camera.webcamWriter.current?.prepare().catch(warnWebcam);
+	}
+	void camera
+		.prepareWebcamRecorder(sessionId)
+		.then(() => {
+			if (closed) return;
+			prepared = true;
+			beginIfReady();
+		})
+		.catch(warnWebcam);
 	function close(discard = false) {
 		if (closed) return closed;
 		if (discard) camera.webcamWriter.current?.cancel();
@@ -50,27 +62,21 @@ export function prepareIOSWebcam(camera: IOSWebcam, sessionId: string) {
 	return {
 		sessionId,
 		begin(elapsedMs: number) {
-			if (started || closed) return;
-			started = true;
-			const origin = Date.now() - elapsedMs;
+			if (origin !== undefined || closed) return;
+			origin = Date.now() - elapsedMs;
 			camera.resetRecordingClock(origin);
-			void ready
-				.then((prepared) => {
-					if (!prepared || closed) return;
-					camera.beginWebcamCapture();
-					if (camera.webcamStartTime.current === null) return;
-					captured = true;
-					offset = camera.webcamStartTime.current - origin;
-					camera.webcamTimeOffsetMs.current = offset;
-					// Open before the first chunk, including for very short takes.
-					return camera.webcamWriter.current?.prepare();
-				})
-				.catch(warnWebcam);
+			beginIfReady();
 		},
 		close,
 		async attach(recording: CommittedIOSRecording) {
 			const webcamPath = await close();
-			if (!captured || !webcamPath || recording.sessionId !== sessionId) return;
+			if (recording.sessionId !== sessionId) return;
+			// Never record after Stop to fill in a missing track on a very short take.
+			if (origin === undefined || !prepared) {
+				toast.warning(translate("notifications.webcamUnavailable", "Webcam unavailable"));
+				return;
+			}
+			if (!captured || !webcamPath) return;
 			try {
 				const result = await window.electronAPI.setCurrentRecordingSession(
 					{
