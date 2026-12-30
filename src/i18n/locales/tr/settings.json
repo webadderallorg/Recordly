@@ -437,7 +437,7 @@
 			"off": "Kapalı",
 			"social": "Sosyal medya",
 			"podcast": "Podcast",
-			"hint": "Ses seviyesini seçilen hedefe yaklaştırır ve tepe noktalarını yaklaşık -1 dBTP ile sınırlar."
+			"hint": "Ses yüksekliği ölçülebiliyorsa hedefe yaklaştırılır ve tepe noktaları yaklaşık −1 dBTP ile sınırlanır."
 		},
 		"size": "Boyut",
 		"optimizeTargetHint": "Renkleri ve çözünürlüğü azaltarak %90 daha küçük boyutu hedefler. Gerçek boyut farklılık gösterebilir.",

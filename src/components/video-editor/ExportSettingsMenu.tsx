@@ -343,7 +343,7 @@ export function ExportSettingsMenu({
 									<Description>
 										{tSettings(
 											"export.loudness.hint",
-											"Evens out audio volume for the selected target and keeps peaks below -1 dBTP.",
+											"For measurable audio, adjusts loudness toward the target and limits peaks to about −1 dBTP.",
 										)}
 									</Description>
 								</div>

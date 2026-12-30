@@ -419,7 +419,7 @@
 			"off": "Uit",
 			"social": "Sociale media",
 			"podcast": "Podcast",
-			"hint": "Brengt het audiovolume richting het gekozen doel en beperkt pieken tot ongeveer -1 dBTP."
+			"hint": "Als het volume meetbaar is, wordt het richting de doelwaarde bijgesteld en worden pieken beperkt tot ongeveer −1 dBTP."
 		},
 		"size": "Grootte",
 		"optimizeTargetHint": "Streeft naar 90% kleiner door kleuren en resolutie te verminderen. De werkelijke grootte kan afwijken.",

@@ -419,7 +419,7 @@
 			"off": "Disattivata",
 			"social": "Social",
 			"podcast": "Podcast",
-			"hint": "Avvicina il volume dell'audio al target scelto e limita i picchi a circa -1 dBTP."
+			"hint": "Se il volume è misurabile, lo avvicina al valore desiderato e limita i picchi a circa −1 dBTP."
 		},
 		"size": "Dimensione",
 		"optimizeTargetHint": "Mira a ridurre le dimensioni del 90% diminuendo colori e risoluzione. Le dimensioni effettive possono variare.",

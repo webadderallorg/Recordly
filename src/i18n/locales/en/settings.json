@@ -437,7 +437,7 @@
 			"off": "Off",
 			"social": "Social",
 			"podcast": "Podcast",
-			"hint": "Moves audio volume toward the selected target and limits peaks to about -1 dBTP."
+			"hint": "For measurable audio, adjusts loudness toward the target and limits peaks to about −1 dBTP."
 		},
 		"size": "Size",
 		"optimizeTargetHint": "Targets 90% smaller by reducing colors and resolution. Actual size may vary.",

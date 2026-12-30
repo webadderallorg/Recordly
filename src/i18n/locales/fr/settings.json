@@ -419,7 +419,7 @@
 			"off": "Désactivée",
 			"social": "Réseaux sociaux",
 			"podcast": "Podcast",
-			"hint": "Rapproche le volume audio de la cible choisie et limite les crêtes à environ -1 dBTP."
+			"hint": "Si le volume est mesurable, il est ajusté vers la cible et les crêtes sont limitées à environ −1 dBTP."
 		},
 		"size": "Taille",
 		"optimizeTargetHint": "Vise une réduction de 90 % en diminuant les couleurs et la résolution. La taille réelle peut varier.",
