@@ -193,7 +193,13 @@ export function rippleRegions<
 	const ordered = preserveGaps ? sortClipRegions(before) : before;
 	const usedIds = new Set(regions.flatMap((region) => (region.id ? [region.id] : [])));
 	return regions.flatMap((region) => {
-		if (preserveGaps && startsInGap(region.startMs, before)) return [region];
+		// A gap anchors the start, but the rest of the annotation can still cover
+		// footage. Keep the gap prefix on the first covered clip's clock.
+		const firstAfterGap =
+			preserveGaps && startsInGap(region.startMs, before)
+				? ordered.find((clip) => clip.startMs > region.startMs)
+				: undefined;
+		if (firstAfterGap && region.endMs <= firstAfterGap.startMs) return [region];
 		const retainedSpans = ordered.flatMap((clip, index) => {
 			const next = byId.get(clip.id);
 			if (!next) return [];
@@ -201,7 +207,8 @@ export function rippleRegions<
 			const start = Math.max(region.startMs, clip.startMs, retainedStart);
 			const end = Math.min(region.endMs, clip.endMs);
 			if (end <= start) return [];
-			const startMs = mapWithinClip(start, clip, next);
+			const footageStartMs = mapWithinClip(start, clip, next);
+			const startMs = clip === firstAfterGap ? region.startMs : footageStartMs;
 			let endMs = mapWithinClip(end, clip, next);
 			// Keep the gap tail on the same motion clock as the attached footage.
 			// A longer hold may consume some or all of that tail.
@@ -217,12 +224,13 @@ export function rippleRegions<
 			// Anchor masks to the source frame at the rounded timeline in-point.
 			const oldSpeed = safeSpeed(clip);
 			const newSpeed = safeSpeed(next);
-			const clocks = retainedClocks(region, start - region.startMs, newSpeed / oldSpeed);
+			const elapsed = clip === firstAfterGap ? 0 : start - region.startMs;
+			const clocks = retainedClocks(region, elapsed, newSpeed / oldSpeed);
 			if (clocks.maskTrack || clocks.maskGroup) {
 				// Apply rounding in source time. Advancing the old timeline by this
 				// amount could apply its fitted speed twice or land inside a hold.
 				const shift =
-					(maskSourceTime(next, startMs) - maskSourceTime(clip, start)) / newSpeed;
+					(maskSourceTime(next, footageStartMs) - maskSourceTime(clip, start)) / newSpeed;
 				if (clocks.maskTrack) clocks.maskTrack.offsetMs += shift * clocks.maskTrack.rate;
 				if (clocks.maskGroup) clocks.maskGroup.offsetMs += shift * clocks.maskGroup.rate;
 			}

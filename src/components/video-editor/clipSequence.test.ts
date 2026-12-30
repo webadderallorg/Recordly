@@ -288,3 +288,45 @@ it("keeps an animated annotation continuous from held footage into a gap", () =>
 		{ startMs: 1400, endMs: 1500 },
 	]);
 });
+
+it("keeps a gap start fixed while the covered footage follows a hold", () => {
+	const first = { id: "a", startMs: 0, endMs: 1000, speed: 1 };
+	const second = { id: "b", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...second,
+		endMs: 4000,
+		freezeFrames: [{ id: "hold", offsetMs: 200, durationMs: 1000 }],
+	};
+	const before = [first, second];
+	const after = [first, held];
+	const annotation = { id: "label", startMs: 1500, endMs: 2700 };
+	const gap = { id: "gap", startMs: 1100, endMs: 2000 };
+	const updated = rippleRegions([gap, annotation], before, after, true);
+	expect(updated).toEqual([gap, { ...annotation, endMs: 3700 }]);
+	expect(rippleRegions(updated, after, before, true)).toEqual([gap, annotation]);
+	expect(rippleRegionAnchors([annotation], before, after, true)).toEqual([annotation]);
+});
+
+it("anchors the mask clock to the gap start when its footage freezes", () => {
+	const clip = { id: "a", startMs: 2000, endMs: 3000, speed: 1 };
+	const held = {
+		...clip,
+		endMs: 4000,
+		freezeFrames: [{ id: "hold", offsetMs: 200, durationMs: 1000 }],
+	};
+	const mask = {
+		id: "mask",
+		startMs: 1500,
+		endMs: 2700,
+		maskTrack: { offsetMs: 100, rate: 1, keys: [] },
+	};
+	const updated = rippleRegions([mask], [clip], [held], true);
+	expect(updated).toEqual([
+		{
+			...mask,
+			endMs: 3700,
+			maskTrack: { ...mask.maskTrack, holds: [{ startMs: 700, endMs: 1700 }] },
+		},
+	]);
+	expect(rippleRegions(updated, [held], [clip], true)).toEqual([mask]);
+});
