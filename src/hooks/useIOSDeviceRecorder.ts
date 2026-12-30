@@ -126,14 +126,15 @@ export function useIOSDeviceRecorder() {
 export function useIOSPreview(snapshot: IOSCaptureSnapshot, visible: boolean) {
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 	const api = window.electronAPI?.iosCapture;
+	const previewActive = visible && snapshot.phase !== "preparing";
 	useEffect(() => {
-		if (!api || !visible || snapshot.phase === "preparing") return;
+		if (!api || !previewActive) return;
 		const off = subscribeIOSPreview(api, snapshot.generation, setPreviewUrl);
 		return () => {
 			off();
 			setPreviewUrl(null);
 		};
-	}, [api, visible, snapshot.generation, snapshot.phase]);
+	}, [api, previewActive, snapshot.generation]);
 	return previewUrl;
 }
 

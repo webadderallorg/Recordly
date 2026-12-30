@@ -88,7 +88,7 @@ export class IOSRecoveryRegistry {
 			} catch {
 				try {
 					// Only a real validated helper terminal checkpoint can reconstruct a lost main journal.
-					await resolveIOSArtifact(storage, "capture-journal.json");
+					await resolveIOSArtifact(storage, "capture-journal.json", true);
 					const nativeResult = await readNativeCheckpoint(storage);
 					if (nativeResult.sessionId !== sessionId) continue;
 					journal = {
@@ -256,8 +256,10 @@ export class IOSRecoveryRegistry {
 			if (!registered || registered.storage.directory !== directory)
 				throw new Error("INVALID_RECOVERY_REQUEST");
 			const journal = await readIOSJournal(registered.storage).catch(async (error) => {
-				// A truncated journal is discardable only if the checkpoint still identifies this take.
-				if (!(error instanceof SyntaxError) || !registered.needsJournalRepair) throw error;
+				// A missing or truncated journal is discardable only if the checkpoint still identifies this take.
+				const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+				if (!registered.needsJournalRepair || (!missing && !(error instanceof SyntaxError)))
+					throw error;
 				const checkpoint = await readNativeCheckpoint(registered.storage);
 				if (checkpoint.sessionId !== sessionId) throw new Error("INVALID_SESSION");
 				return null;

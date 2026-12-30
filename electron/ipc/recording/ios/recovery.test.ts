@@ -80,7 +80,7 @@ it("rejects invalid video, partial journal and directory symlinks; discard is ex
 	await fs.writeFile(fixture2.storage.journalPath, "{");
 	expect(await registry.scan(fixture2.root)).toEqual([]);
 });
-async function checkpointFixture() {
+async function checkpointFixture(missing = false) {
 	const { root, storage } = await fixture();
 	const nativeResult = {
 		sessionId: id,
@@ -97,7 +97,8 @@ async function checkpointFixture() {
 		},
 		timingFile: "native-timing.json",
 	};
-	await fs.writeFile(storage.journalPath, '{"state":');
+	if (missing) await fs.unlink(storage.journalPath);
+	else await fs.writeFile(storage.journalPath, '{"state":');
 	await fs.writeFile(
 		path.join(storage.directory, "native-timing.json"),
 		JSON.stringify({ result: nativeResult }),
@@ -201,4 +202,10 @@ it("rechecks the journal on discard when another registry committed the recordin
 		"video",
 	);
 	expect(await registry.scan(root)).toEqual([]);
+});
+
+it("recovers a missing journal from the matching terminal checkpoint", async () => {
+	const { registry, storage } = await checkpointFixture(true);
+	await registry.recover({ sessionId: id, mode: "video-only" });
+	expect(JSON.parse(await fs.readFile(storage.journalPath, "utf8")).state).toBe("committed");
 });

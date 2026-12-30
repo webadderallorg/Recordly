@@ -377,11 +377,17 @@ it.each([
 	const permissions = new Promise<void>((resolve) => {
 		allowPermission = resolve;
 	});
+	let rejectFinalize: ((error: Error) => void) | undefined;
 	const h = harness(
 		phase === "preparing"
 			? { permissions: () => permissions }
 			: phase === "finalising"
-				? { finalize: () => new Promise(() => {}) }
+				? {
+						finalize: () =>
+							new Promise((_resolve, reject) => {
+								rejectFinalize = reject;
+							}),
+					}
 				: {},
 	);
 	const pending: Promise<unknown>[] = [];
@@ -415,6 +421,7 @@ it.each([
 		expect(h.requests.filter((request) => request.command === "discover")).toHaveLength(1);
 	} finally {
 		h.exit();
+		rejectFinalize?.(new Error("FINALIZATION_FAILED"));
 		allowPermission();
 		await Promise.all(pending);
 	}
@@ -705,6 +712,7 @@ it.each([
 		acceptedVideoSamples: 1,
 	});
 	await started;
+	const originalStop = h.controller.stop(first);
 	h.nativeFinished();
 	h.exit();
 	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
@@ -718,10 +726,14 @@ it.each([
 	expect(h.controller.getSavingSessions().has(first)).toBe(false);
 	expect(h.controller.getCommitted()).toBeUndefined();
 	if (outcome === "success") {
+		expect((await originalStop).sessionId).toBe(first);
 		expect(h.committed).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ sessionId: first }),
 		);
-	} else expect(h.committed).not.toHaveBeenCalled();
+	} else {
+		await expect(originalStop).rejects.toThrow("FINALIZATION_FAILED");
+		expect(h.committed).not.toHaveBeenCalled();
+	}
 	const restarted = h.controller.start(replacement);
 	h.emit("recordingStarted", {
 		firstHostTime: { value: "101", timescale: 1 },
@@ -805,6 +817,7 @@ it("marks a saved current take complete after a helper exits during finalization
 		acceptedVideoSamples: 1,
 	});
 	await started;
+	const originalStop = h.controller.stop(id);
 	h.nativeFinished();
 	h.exit();
 	await vi.waitFor(() => expect(getRecordingLease()).toBeNull());
@@ -815,6 +828,7 @@ it("marks a saved current take complete after a helper exits during finalization
 		sessionId: id,
 		error: null,
 	});
+	expect((await originalStop).sessionId).toBe(id);
 	expect(h.controller.getCommitted()?.sessionId).toBe(id);
 	expect((await h.controller.stop(id)).sessionId).toBe(id);
 });
@@ -847,4 +861,37 @@ it.each([
 	expect(getRecordingLease()).toBeNull();
 	await h.ready();
 	expect(getRecordingLease()?.owner).toBe("ios-device");
+});
+
+it.each([
+	false,
+	true,
+])("a late editor handoff cannot undo a shutdown timeout (helper exited: %s)", async (helperExited) => {
+	let finishHandoff!: () => void;
+	const handoff = new Promise<void>((resolve) => {
+		finishHandoff = resolve;
+	});
+	const onCommitted = vi.fn(() => handoff);
+	const h = harness({ onCommitted, shutdownGraceMs: 20 });
+	const id = await h.ready();
+	const started = h.controller.start(id);
+	h.emit("recordingStarted", {
+		firstHostTime: { value: "100", timescale: 1 },
+		acceptedVideoSamples: 1,
+	});
+	await started;
+	const stopped = h.controller.stop(id);
+	h.nativeFinished();
+	if (helperExited) h.exit();
+	await vi.waitFor(() => expect(onCommitted).toHaveBeenCalledOnce());
+	await h.controller.shutdown();
+	await expect(stopped).rejects.toThrow("FINALIZATION_FAILED");
+	finishHandoff();
+	await vi.waitFor(() => expect(h.controller.getSavingSessions().has(id)).toBe(false));
+	expect(h.controller.getSnapshot()).toMatchObject({
+		phase: "recoveryAvailable",
+		error: { code: "FINALIZATION_FAILED" },
+	});
+	expect(h.controller.getCommitted()).toBeUndefined();
+	expect(getRecordingLease()).toBeNull();
 });

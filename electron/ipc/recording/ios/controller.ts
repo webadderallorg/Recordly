@@ -180,9 +180,17 @@ export class IOSCaptureController {
 		this.storage = undefined;
 		return storage;
 	}
+	private isSavingCurrentTake() {
+		return !!this.state.sessionId && this.savingSessions.has(this.state.sessionId);
+	}
 	private fail(error: Error) {
 		const unused = this.detachPreparation();
-		this.finalizationAbort = undefined;
+		// Once the helper supplies a complete result, the finalizer owns the stop
+		// promise independently of the helper's lifetime. Quit can still abort it.
+		if (!this.isSavingCurrentTake() || this.finalizationAbort?.signal.aborted) {
+			this.finalizationAbort = undefined;
+			this.terminal?.reject(error);
+		}
 		this.preparationRevision++;
 		this.clearTimer();
 		this.prepareWait?.reject(error);
@@ -190,7 +198,6 @@ export class IOSCaptureController {
 		this.startWait?.reject(error);
 		this.startWait = undefined;
 		this.settleInventory(error);
-		this.terminal?.reject(error);
 		const code =
 			IOS_CAPTURE_ERROR_CODES.find((candidate) => candidate === error.message) ??
 			"HELPER_EXITED";
@@ -448,6 +455,7 @@ export class IOSCaptureController {
 		this.assertSession(sessionId);
 		if (this.stopReason === "user-stop") this.stopReason = reason;
 		if (this.committed) return Promise.resolve(this.committed);
+		if (this.terminal && this.isSavingCurrentTake()) return this.terminal.promise;
 		if (
 			!this.terminal ||
 			!["starting", "recording", "stopping", "finalising"].includes(this.state.phase)
@@ -658,7 +666,10 @@ export class IOSCaptureController {
 		this.finalizationAbort = abort;
 		// A helper failure can release the lease while muxing continues. Only the
 		// owning finalizer may change the controller, even if the old movie saves.
-		const ownsSession = () => this.finalizationAbort === abort;
+		const ownsSession = () =>
+			this.finalizationAbort === abort &&
+			this.storage === storage &&
+			this.state.sessionId === storage.sessionId;
 		this.savingSessions.add(storage.sessionId);
 		this.finalization = (async () => {
 			try {
@@ -666,26 +677,27 @@ export class IOSCaptureController {
 				if (this.discardRequested) {
 					await this.closeHelper();
 					await this.deps.discard(storage);
+					terminal?.reject(new Error("NO_VIDEO_SAMPLES"));
 					if (!ownsSession()) return;
 					this.releaseLease();
 					this.update({ phase: "cancelled" });
-					terminal?.reject(new Error("NO_VIDEO_SAMPLES"));
 					return;
 				}
 				const recording = await this.deps.finalize(storage, result, abort.signal);
+				if (ownsSession() && this.state.phase === "finalising") await this.closeHelper();
 				if (abort.signal.aborted) throw new Error("FINALIZATION_FAILED");
-				if (ownsSession()) await this.closeHelper();
 				await this.deps.onCommitted(recording);
-				if (this.storage !== storage || this.state.sessionId !== storage.sessionId) return;
+				terminal?.resolve(recording);
+				if (!ownsSession()) return;
 				this.committed = recording;
-				if (ownsSession()) this.releaseLease();
+				this.releaseLease();
 				this.update({
 					error: null,
 					phase: recording.captureMetadata.interrupted ? "interrupted" : "completed",
 				});
-				terminal?.resolve(recording);
 			} catch (error) {
-				if (ownsSession()) this.fail(error as Error);
+				terminal?.reject(error as Error);
+				if (ownsSession() && this.state.phase === "finalising") this.fail(error as Error);
 			} finally {
 				this.savingSessions.delete(storage.sessionId);
 			}
@@ -698,7 +710,8 @@ export class IOSCaptureController {
 		this.prepareWait = undefined;
 		if (
 			this.state.sessionId &&
-			["starting", "recording", "stopping", "finalising"].includes(this.state.phase)
+			(this.isSavingCurrentTake() ||
+				["starting", "recording", "stopping", "finalising"].includes(this.state.phase))
 		) {
 			let timeout: ReturnType<typeof setTimeout> | undefined;
 			const finished = await Promise.race([

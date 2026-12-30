@@ -32,6 +32,7 @@ for (const [arch, tag] of [
 	["arm64", "darwin-arm64"],
 	["x86_64", "darwin-x64"],
 ]) {
+	if (process.argv.includes("--host-only") && tag !== `darwin-${process.arch}`) continue;
 	const scratch = path.join(os.tmpdir(), `recordly-ios-build-${checkout}-${arch}`);
 	const args = [
 		"build",
