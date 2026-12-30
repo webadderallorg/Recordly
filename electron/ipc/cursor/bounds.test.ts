@@ -50,6 +50,19 @@ it("shares a pending macOS window list and allows a fresh lookup after it settle
 	expect(exec).toHaveBeenCalledTimes(2);
 });
 
+it("notifies drawings only after verified bounds have been published", async () => {
+	Object.defineProperty(process, "platform", { value: "darwin" });
+	vi.useFakeTimers();
+	setSelectedSource(macWindow);
+	exec.mockReset().mockResolvedValueOnce({ stdout: "[]" }).mockResolvedValue(windowList);
+	const ready = vi.fn(() => selectedWindowBounds);
+	startWindowBoundsCapture(ready);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(ready).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(500);
+	expect(ready).toHaveReturnedWith(expect.objectContaining({ x: 10, y: 20, width: 640 }));
+});
+
 it("limits bounds polling while a lookup stalls and ignores the result after Stop", async () => {
 	Object.defineProperty(process, "platform", { value: "darwin" });
 	vi.useFakeTimers();
@@ -60,13 +73,15 @@ it("limits bounds polling while a lookup stalls and ignores the result after Sto
 	});
 	exec.mockReset().mockReturnValue(pending);
 
-	startWindowBoundsCapture();
+	const ready = vi.fn();
+	startWindowBoundsCapture(ready);
 	await vi.advanceTimersByTimeAsync(1_250);
 	const callsWhilePending = exec.mock.calls.length;
 	stopWindowBoundsCapture();
 	finish(windowList);
 	await vi.advanceTimersByTimeAsync(0);
 
+	expect(ready).not.toHaveBeenCalled();
 	expect(selectedWindowBounds).toBeNull();
 	expect(callsWhilePending).toBe(1);
 });

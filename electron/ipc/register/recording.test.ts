@@ -63,6 +63,7 @@ vi.mock("../recording/zoomShortcut", () => ({
 }));
 vi.mock("../recording/drawingOverlay", () => ({
 	closeDrawingOverlay: vi.fn(),
+	retryPendingDrawings: vi.fn(),
 	setRecordingDrawingShortcutActive: vi.fn(),
 }));
 vi.mock("../cursor/telemetry", () => ({

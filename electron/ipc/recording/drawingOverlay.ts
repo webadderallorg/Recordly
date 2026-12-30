@@ -5,7 +5,9 @@ import {
 	isCursorCapturePaused,
 	projectScreenPoint,
 	setRecordingDrawings,
+	snapshotCursorCaptureClock,
 } from "../cursor/telemetry";
+import { selectedSource } from "../state";
 import { convertOverlayStrokes, type ProjectedStroke } from "./drawingOverlayConversion";
 import { buildDrawingOverlayHtml } from "./drawingOverlayPage";
 
@@ -13,31 +15,73 @@ const accelerator = "CommandOrControl+Alt+D";
 const SYNC_INTERVAL_MS = 250;
 const PUSH_PREFIX = "recordly-draw:";
 
-interface OverlaySession {
-	window: BrowserWindow;
+interface Board {
 	origin: { x: number; y: number };
 	size: { width: number; height: number };
 	raw: unknown;
 	history: ProjectedStroke[];
+}
+
+interface OverlaySession extends Board {
+	window: BrowserWindow;
 	timer: ReturnType<typeof setInterval>;
+}
+
+interface ClosedBoard {
+	strokes: DrawingStroke[];
+	pending?: Board & {
+		sourceId: string | undefined;
+		closeAtMs: number;
+		toElapsedMs: (at: number) => number;
+	};
 }
 
 let shortcutRegistered = false;
 let session: OverlaySession | null = null;
-let finishedStrokes: DrawingStroke[] = [];
+let closedBoards: ClosedBoard[] = [];
 
-function convertSession(active: OverlaySession, closeAtMs: number) {
+function convertSession(
+	active: Board,
+	closeAtMs: number,
+	toElapsedMs: (at: number) => number = getCursorCaptureElapsedMs,
+	normalizePoint = projectScreenPoint,
+) {
 	return convertOverlayStrokes(
 		active.raw,
 		{
 			displayOrigin: active.origin,
 			displaySize: active.size,
-			normalizePoint: projectScreenPoint,
-			toElapsedMs: getCursorCaptureElapsedMs,
+			normalizePoint,
+			toElapsedMs,
 			closeAtMs,
 		},
 		active.history,
 	);
+}
+
+function projectClosedBoard(board: ClosedBoard) {
+	const { pending } = board;
+	if (!pending || pending.sourceId !== selectedSource?.id) return;
+	let missing = false;
+	board.strokes = convertSession(pending, pending.closeAtMs, pending.toElapsedMs, (point) => {
+		const projected = projectScreenPoint(point);
+		if (!projected) missing = true;
+		return projected;
+	});
+	if (!missing) delete board.pending;
+}
+
+function mirrorBoards() {
+	const strokes = closedBoards.flatMap((board) => board.strokes);
+	if (session) strokes.push(...convertSession(session, Date.now()));
+	setRecordingDrawings(strokes);
+}
+
+/** Called only for the current recording's verified window bounds. */
+export function retryPendingDrawings() {
+	if (!closedBoards.some((board) => board.pending)) return;
+	for (const board of closedBoards) projectClosedBoard(board);
+	mirrorBoards();
 }
 
 /** Mirror the board into the recording telemetry so a stop never has to wait for the page. */
@@ -62,7 +106,7 @@ async function syncStrokes() {
 		return;
 	}
 	if (session === active && !isCursorCapturePaused()) {
-		setRecordingDrawings([...finishedStrokes, ...convertSession(active, Date.now())]);
+		mirrorBoards();
 	}
 }
 
@@ -76,8 +120,23 @@ export function closeDrawingOverlay() {
 	if (!active) return;
 	session = null;
 	clearInterval(active.timer);
-	finishedStrokes = [...finishedStrokes, ...convertSession(active, Date.now())];
-	setRecordingDrawings(finishedStrokes);
+	// Retain only the data needed for recovery, never the closed BrowserWindow.
+	const { origin, size, raw, history } = active;
+	const board: ClosedBoard = {
+		strokes: [],
+		pending: {
+			origin,
+			size,
+			raw,
+			history,
+			sourceId: selectedSource?.id,
+			closeAtMs: Date.now(),
+			toElapsedMs: snapshotCursorCaptureClock(),
+		},
+	};
+	projectClosedBoard(board);
+	closedBoards.push(board);
+	mirrorBoards();
 	if (!active.window.isDestroyed()) active.window.destroy();
 }
 
@@ -125,7 +184,7 @@ async function openDrawingOverlay() {
 		} catch {
 			return;
 		}
-		setRecordingDrawings([...finishedStrokes, ...convertSession(active, Date.now())]);
+		mirrorBoards();
 	});
 	window.on("closed", () => {
 		if (session?.window === window) closeDrawingOverlay();
@@ -159,11 +218,11 @@ export function setRecordingDrawingShortcutActive(active: boolean, available = t
 		globalShortcut.unregister(accelerator);
 		shortcutRegistered = false;
 		closeDrawingOverlay();
-		finishedStrokes = [];
+		closedBoards = [];
 		return;
 	}
 
-	finishedStrokes = [];
+	closedBoards = [];
 	try {
 		shortcutRegistered = globalShortcut.register(accelerator, toggleDrawingOverlay);
 		if (!shortcutRegistered)

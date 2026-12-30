@@ -76,6 +76,7 @@ import {
 	resumeCursorCapture,
 	sampleCursorPoint,
 	snapshotBrowserCursor,
+	snapshotCursorCaptureClock,
 	snapshotCursorTelemetryForPersistence,
 	writeCursorTelemetry,
 } from "./telemetry";
@@ -337,6 +338,15 @@ describe("cursor telemetry pause clock", () => {
 		} finally {
 			clock.mockRestore();
 		}
+	});
+	it("freezes elapsed times for drawings closed while paused", () => {
+		pauseCursorCapture(1100);
+		resumeCursorCapture(1200);
+		pauseCursorCapture(1500);
+		const atClose = snapshotCursorCaptureClock();
+		resumeCursorCapture(2500);
+		expect(atClose(1400)).toBe(300);
+		expect(atClose(1600)).toBe(400);
 	});
 	it("drops evdev presses queued before resume", () => {
 		pauseCursorCapture(1200);

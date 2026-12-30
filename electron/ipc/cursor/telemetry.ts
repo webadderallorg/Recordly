@@ -258,24 +258,27 @@ export function resumeCursorCapture(resumedAtMs: number) {
 	setCursorCapturePauseStartedAtMs(null);
 }
 
+function elapsedMs(nowMs: number, startMs: number, pausedMs: number, pausedAtMs: number | null) {
+	if (!Number.isFinite(startMs) || startMs <= 0) return 0;
+	const untilMs = pausedAtMs === null ? nowMs : Math.min(nowMs, pausedAtMs);
+	return Math.max(0, untilMs - startMs - Math.max(0, pausedMs));
+}
+
 export function getCursorCaptureElapsedMs(nowMs = Date.now()) {
-	if (!Number.isFinite(cursorCaptureStartTimeMs) || cursorCaptureStartTimeMs <= 0) {
-		return 0;
-	}
-
-	const safeNowMs = Math.max(cursorCaptureStartTimeMs, nowMs);
-	const activePauseDurationMs =
-		cursorCapturePauseStartedAtMs === null
-			? 0
-			: Math.max(0, safeNowMs - cursorCapturePauseStartedAtMs);
-
-	return Math.max(
-		0,
-		safeNowMs -
-			cursorCaptureStartTimeMs -
-			Math.max(0, cursorCaptureAccumulatedPausedMs) -
-			activePauseDurationMs,
+	return elapsedMs(
+		nowMs,
+		cursorCaptureStartTimeMs,
+		cursorCaptureAccumulatedPausedMs,
+		cursorCapturePauseStartedAtMs,
 	);
+}
+
+/** Late geometry must use the pause history in effect when a board closed. */
+export function snapshotCursorCaptureClock() {
+	const start = cursorCaptureStartTimeMs;
+	const paused = cursorCaptureAccumulatedPausedMs;
+	const pausedAt = cursorCapturePauseStartedAtMs;
+	return (at: number) => elapsedMs(at, start, paused, pausedAt);
 }
 
 function getFreshLinuxCursor(nowMs = Date.now()) {

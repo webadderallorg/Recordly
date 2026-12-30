@@ -225,7 +225,10 @@ export function stopWindowBoundsCapture() {
 	setSelectedWindowBounds(null);
 }
 
-async function refreshSelectedWindowBounds(captureInterval: NodeJS.Timeout) {
+async function refreshSelectedWindowBounds(
+	captureInterval: NodeJS.Timeout,
+	onBoundsReady?: () => void,
+) {
 	const source = selectedSource;
 	if (!source?.id?.startsWith("window:")) {
 		setSelectedWindowBounds(null);
@@ -244,10 +247,11 @@ async function refreshSelectedWindowBounds(captureInterval: NodeJS.Timeout) {
 
 	if (windowBoundsCaptureInterval === captureInterval && selectedSource?.id === source.id) {
 		setSelectedWindowBounds(bounds);
+		if (bounds) onBoundsReady?.();
 	}
 }
 
-export function startWindowBoundsCapture() {
+export function startWindowBoundsCapture(onBoundsReady?: () => void) {
 	stopWindowBoundsCapture();
 
 	if (
@@ -263,7 +267,7 @@ export function startWindowBoundsCapture() {
 	const refresh = () => {
 		if (refreshing) return;
 		refreshing = true;
-		void refreshSelectedWindowBounds(interval).finally(() => {
+		void refreshSelectedWindowBounds(interval, onBoundsReady).finally(() => {
 			refreshing = false;
 		});
 	};

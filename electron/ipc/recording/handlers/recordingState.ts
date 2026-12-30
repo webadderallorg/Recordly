@@ -29,7 +29,11 @@ import {
 	setPendingCursorSamples,
 	windowsNativeCaptureActive,
 } from "../../state";
-import { closeDrawingOverlay, setRecordingDrawingShortcutActive } from "../drawingOverlay";
+import {
+	closeDrawingOverlay,
+	retryPendingDrawings,
+	setRecordingDrawingShortcutActive,
+} from "../drawingOverlay";
 import { recordingFocus } from "../focus";
 import { isLinuxPortalCaptureActive } from "../linuxPortal";
 import { setRecordingZoomShortcutActive } from "../zoomShortcut";
@@ -47,7 +51,7 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 			: now;
 	stopCursorCapture();
 	stopInteractionCapture();
-	startWindowBoundsCapture();
+	startWindowBoundsCapture(retryPendingDrawings);
 	const settings = readAppSettingsStoreWithStatus();
 	const shortcuts = shouldRecordShortcuts(
 		settings.success
