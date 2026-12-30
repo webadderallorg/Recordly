@@ -2,6 +2,7 @@ import {
 	type ClipRegion,
 	type CropRegion,
 	getClipFreezeTimelineSpans,
+	getClipPlaybackSections,
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 	projectClipSourceTime,
@@ -47,6 +48,25 @@ function detectionEndMs(clip: ClipRegion) {
 	return Math.max(getClipSourceEndMs(clip), last ? last.sourceMs + 1 : 0);
 }
 
+// Project half-open detection boundaries through the fitted playback sections.
+// A source interval skipped between rounded holds has no displayed duration.
+function detectionTimeline(clip: ClipRegion) {
+	if (!clip.freezeFrames?.length)
+		return (sourceMs: number) => projectClipSourceTime(sourceMs, clip);
+	const sections = getClipPlaybackSections([clip]);
+	return (sourceMs: number) => {
+		for (const section of sections) {
+			const delta = sourceMs - getClipSourceStartMs(section);
+			if (delta <= 0) return section.startMs;
+			if (section.speed > 0) {
+				const time = section.startMs + delta / section.speed;
+				if (time < section.endMs) return time;
+			}
+		}
+		return clip.endMs;
+	};
+}
+
 // Match separately at cuts so a target never jumps across unrelated footage.
 // Reused footage shares scan results but gets its own timeline timing.
 export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRegion[]) {
@@ -59,7 +79,7 @@ export function timelineMatches(frames: DetectionFrame[], clips: readonly ClipRe
 			last = lowerBound(frames, to);
 		const visible = frames.slice(first, last);
 		if (!visible.length) continue;
-		const time = (sourceMs: number) => projectClipSourceTime(sourceMs, clip);
+		const time = detectionTimeline(clip);
 		for (const run of matchDetections(visible, to)) {
 			const startMs = Math.max(
 				clip.startMs,
@@ -168,13 +188,19 @@ export function groupMaskMatches(matches: MaskMatch[], scanCrop?: CropRegion) {
 	// Freeze the shared group clock once, including gaps between distinct detections.
 	const holds = relativeMaskSections(matches[0].timelineHolds ?? [], startMs, endMs);
 	const clock = { offsetMs: 0, rate: 1, ...(holds?.length && { holds }) };
-	const areas = matches.map((match) => ({
-		startMs: maskElapsed(clock, startMs, match.startMs),
-		endMs: maskElapsed(clock, startMs, match.endMs),
-		position: match.position,
-		size: match.size,
-		maskTrack: match.maskTrack,
-	}));
+	const areas = matches.map((match) => {
+		const start = maskElapsed(clock, startMs, match.startMs);
+		const end = maskElapsed(clock, startMs, match.endMs);
+		return {
+			startMs: start,
+			// A held-only detection spans one point on the stopped clock. Give it
+			// one microsecond of coverage without advancing the shared clock.
+			endMs: end > start ? end : start + 0.001,
+			position: match.position,
+			size: match.size,
+			maskTrack: match.maskTrack,
+		};
+	});
 	const maskGroup: MaskGroup = { ...clock, areas, scanCrop };
 	return { startMs, endMs, maskGroup };
 }

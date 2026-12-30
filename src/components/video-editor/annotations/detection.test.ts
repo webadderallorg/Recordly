@@ -273,3 +273,53 @@ it("keeps adjacent rounded holds on their own detected frames", () => {
 	expect(activeMasks([mask], 1000)[0].position.y).toBeCloseTo(9.25);
 	expect(activeMasks([mask], 3000)[0].position.y).toBeCloseTo(59.25);
 });
+
+it("discards only footage rounded away before a hold when applying a scan", async () => {
+	const matches = await scanRecording(
+		input,
+		900,
+		[
+			{
+				...clip,
+				sourceStartMs: 100,
+				endMs: 2100,
+				speed: 8,
+				freezeFrames: [{ id: "held", offsetMs: 3, durationMs: 2000 }],
+			},
+		],
+		new AbortController().signal,
+		vi.fn(),
+		async ({ startMs, endMs }) =>
+			Array.from({ length: Math.ceil((endMs - startMs) / 100) }, (_, i) => {
+				const timeMs = startMs + i * 100;
+				return { timeMs, boxes: timeMs === 100 || timeMs === 300 ? [box] : [] };
+			}),
+	);
+	const mask = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	expect(matches.map((m) => m.previewMs)).toEqual([300]);
+	expect(activeMasks([mask], 1000)).toHaveLength(0);
+	expect(activeMasks([mask], 2025)).toHaveLength(1);
+});
+
+it("preserves a detection visible only during a held frame", () => {
+	const held = {
+		...clip,
+		speed: 8,
+		endMs: 4100,
+		freezeFrames: [
+			{ id: "a", offsetMs: 1, durationMs: 2000 },
+			{ id: "b", offsetMs: 3, durationMs: 2000 },
+		],
+	};
+	const matches = timelineMatches(
+		[
+			{ timeMs: 1, boxes: [box] },
+			{ timeMs: 3, boxes: [] },
+		],
+		[held],
+	);
+	const mask = createAnnotation({ ...groupMaskMatches(matches), id: "mask", type: "blur" });
+	expect(activeMasks([mask], 0)).toHaveLength(1);
+	expect(activeMasks([mask], 1999.9)).toHaveLength(1);
+	expect(activeMasks([mask], 3000)).toHaveLength(0);
+});
