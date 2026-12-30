@@ -6,4 +6,7 @@ export const annotationTools = {
 	image: { icon: ImageSquare, label: "annotations.image" },
 	figure: { icon: ArrowRight, label: "annotations.arrow" },
 	blur: { icon: BoundingBox, label: "annotations.blur" },
-} as const satisfies Record<AnnotationType, { icon: typeof TextT; label: string }>;
+} as const satisfies Record<
+	Exclude<AnnotationType, "shortcut">,
+	{ icon: typeof TextT; label: string }
+>;

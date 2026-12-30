@@ -1,3 +1,4 @@
+export const SHORTCUT_ROW_ID = "row-shortcuts";
 export const ZOOM_ROW_ID = "row-zoom";
 export const CLIP_ROW_ID = "row-clip";
 export const ANNOTATION_ROW_ID = "row-annotation";

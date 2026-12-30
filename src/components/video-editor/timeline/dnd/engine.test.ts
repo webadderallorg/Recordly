@@ -266,6 +266,22 @@ describe("timeline dnd engine", () => {
 		expect(resolveResizeEnd("a", { start: NaN, end: 1000 }, sequenceConfig)).toBeNull();
 	});
 
+	it.each([
+		[7000, 7000, 7070],
+		[7470, 7430, 7500],
+		[8990, 8930, 9000],
+	])("keeps a 70 ms shortcut intact when dragged to %i ms", (target, start, end) => {
+		const rowId = "row-shortcuts";
+		const sibling = { id: "next", rowId, start: 7500, end: 8000 };
+		const result = resolveDragEnd("key", { start: target, end: target + 70 }, rowId, {
+			allRegionSpans: [{ id: "key", rowId, start: 4980, end: 5050 }, sibling],
+			totalMs: 9000,
+			minItemDurationMs: 100,
+			hasOverlap: (span) => span.start < sibling.end && span.end > sibling.start,
+		});
+		expect(result).toEqual({ rowId, span: { start, end } });
+	});
+
 	it("keeps non-clip drags bounded by the current timeline duration", () => {
 		const result = resolveDragEnd("aud-1", { start: 5200, end: 5600 }, "row-audio-0", {
 			allRegionSpans: BASE_SPANS,
