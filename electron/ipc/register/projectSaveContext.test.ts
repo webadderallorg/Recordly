@@ -14,6 +14,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	getProjectsDir: vi.fn(),
+	listRecordings: vi.fn(),
 	load: vi.fn(),
 	resumeEditor: vi.fn(),
 	relink: vi.fn(),
@@ -95,7 +96,7 @@ vi.mock("../project/libraryDeletion", () => ({
 }));
 vi.mock("../project/trashProjects", () => ({ trashLibraryProjects: mocks.trashProjects }));
 vi.mock("../recording/library", () => ({
-	listRecordings: vi.fn(),
+	listRecordings: mocks.listRecordings,
 	resolveRecordingTake: async (file: string) => file,
 	setRecordingsRemoved: mocks.removed,
 	trashRecordingSources: mocks.trashSources,
@@ -450,6 +451,45 @@ it("does not trash a project if the required recording is not removable", async 
 	expect(currentVideoPath).toBe(take);
 	setCurrentRecordingSession(null);
 	expect(mocks.trashSources).not.toHaveBeenCalled();
+});
+
+it("limits retake deletion to the capture and generated tracks even with imported library audio", async () => {
+	const base = path.resolve("/recordings/recording-1");
+	const take = base + ".mp4";
+	const own = [take, base + ".mic.wav", base + ".system.m4a", base + "-webcam.webm"];
+	const foreign = [
+		path.resolve("/recordings/song.mp3"),
+		base + ".mic.backup.wav",
+		base + "0.mp4",
+	];
+	setCurrentVideoPath(take);
+	setCurrentRecordingSession({ videoPath: take });
+	mocks.listRecordings.mockResolvedValueOnce([...own, ...foreign].map((path) => ({ path })));
+	mocks.prepareDeletion.mockImplementationOnce(async (_, deps) => {
+		const files = await deps.recordings();
+		return {
+			preservedSources: [],
+			sourceOwners: Object.fromEntries(
+				files.map(({ path }: { path: string }) => [path, [projectAPath]]),
+			),
+		};
+	});
+	mocks.trashProjects.mockResolvedValueOnce({ deleted: [projectAPath], errors: [] });
+	mocks.protectedSources.mockResolvedValueOnce(new Set());
+	mocks.removableSources.mockImplementationOnce((owners) => ({
+		removable: Object.keys(owners),
+		kept: [],
+	}));
+	mocks.trashSources
+		.mockResolvedValueOnce({ deleted: [take], errors: [] })
+		.mockResolvedValueOnce({ deleted: own.slice(1), errors: [] });
+	const result = await handlers.get("trash-project-files")!(event, [projectAPath], {
+		includeSources: true,
+		requiredSource: take,
+	});
+	expect(result.sourcesDeleted).toEqual(own);
+	expect(result.sourcesKept).toEqual([]);
+	expect(mocks.trashSources.mock.calls.flatMap(([paths]) => paths)).toEqual(own);
 });
 
 it("keeps source media while an MCP copy is publishing after Trash", async () => {

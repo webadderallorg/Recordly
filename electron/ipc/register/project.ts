@@ -14,7 +14,11 @@ import { buildMediaUrl, getMediaServerBaseUrl, inspectMediaPreview } from "../..
 import { nativeT } from "../../nativeI18n";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { isTrustedRenderer } from "../../trustedRenderer";
-import { LEGACY_PROJECT_FILE_EXTENSIONS, PROJECT_FILE_EXTENSION } from "../constants";
+import {
+	COMPANION_AUDIO_LAYOUTS,
+	LEGACY_PROJECT_FILE_EXTENSIONS,
+	PROJECT_FILE_EXTENSION,
+} from "../constants";
 import {
 	createProjectFileExclusively,
 	getProjectBackupPaths,
@@ -59,7 +63,7 @@ import { renameLibraryProject } from "../project/renameLibraryProject";
 import { persistRecordingSessionManifest, resolveRecordingSession } from "../project/session";
 import { removeThumbnail } from "../project/thumbnailOwnership";
 import { trashLibraryProjects } from "../project/trashProjects";
-import { discardRecordingFiles } from "../recording/discardFiles";
+import { discardRecordingFiles, stripFileExtension } from "../recording/discardFiles";
 import { findDuplicateRecordingSources } from "../recording/duplicateSources";
 import { discardRecordingImport, importRecording } from "../recording/importRecording";
 import {
@@ -136,6 +140,22 @@ async function withSourceDeletion<T>(task: () => Promise<T>) {
 			}
 		}),
 	);
+}
+
+// A project and its backups can reference other library files, including added music.
+// A retake only owns the capture and its generated audio and webcam tracks.
+function takeMediaPaths(take: string) {
+	const base = stripFileExtension(take);
+	return new Set([
+		take,
+		...COMPANION_AUDIO_LAYOUTS.flatMap(({ micSuffix, systemSuffix }) => [
+			base + micSuffix,
+			base + systemSuffix,
+		]),
+		...["-webcam", ".webcam"].flatMap((suffix) =>
+			[".mp4", ".webm", ".mov", ".mkv", ".m4v"].map((ext) => base + suffix + ext),
+		),
+	]);
 }
 
 function libraryDeletionDependencies(protectedSources: unknown = [], discarding = () => false) {
@@ -1192,6 +1212,11 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 					!pendingTakes.has(path.basename(take)) &&
 					currentRecordingSession === session;
 				const deps = libraryDeletionDependencies(options?.protectedSources, discarding);
+				if (take) {
+					const media = takeMediaPaths(take);
+					deps.recordings = async () =>
+						(await listRecordings(true)).filter((entry) => media.has(entry.path));
+				}
 				const plan = options?.includeSources
 					? await prepareLibraryDeletion(paths, deps)
 					: null;
