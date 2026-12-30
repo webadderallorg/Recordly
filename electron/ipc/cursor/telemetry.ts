@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
+	isCommand,
+	isStandaloneCommand,
+	type ShortcutMarker,
+} from "../../../src/shared/recordingShortcuts";
+import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
@@ -59,6 +64,22 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.filter((sample: unknown) => Boolean(sample && typeof sample === "object"))
 		.map((sample: unknown) => {
 			const point = sample as Partial<CursorTelemetryPoint>;
+			if (
+				point.shortcut &&
+				isCommand(point.shortcut.command) &&
+				(isStandaloneCommand(point.shortcut.command)
+					? point.shortcut.primary === "None"
+					: point.shortcut.primary === "Ctrl" || point.shortcut.primary === "Cmd") &&
+				typeof point.timeMs === "number" &&
+				Number.isFinite(point.timeMs) &&
+				point.timeMs >= 0
+			)
+				return {
+					timeMs: point.timeMs,
+					cx: 0.5,
+					cy: 0.5,
+					shortcut: { command: point.shortcut.command, primary: point.shortcut.primary },
+				} satisfies CursorTelemetryPoint;
 			return {
 				timeMs:
 					typeof point.timeMs === "number" && Number.isFinite(point.timeMs)
@@ -399,6 +420,24 @@ export function sampleCursorPoint() {
 	const point = getNormalizedCursorPoint();
 	if (!point) return;
 	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "move");
+}
+
+export function captureShortcut(
+	command: unknown,
+	platformModifier: Exclude<ShortcutMarker["primary"], "None">,
+) {
+	if (
+		!isCursorCaptureActive ||
+		isCursorCapturePaused() ||
+		!isCommand(command) ||
+		activeRecordingMarkers.length >= 10000
+	)
+		return;
+	const timeMs = getCursorCaptureElapsedMs();
+	const primary = isStandaloneCommand(command) ? "None" : platformModifier;
+	const last = activeRecordingMarkers[activeRecordingMarkers.length - 1];
+	if (last?.shortcut?.command === command && timeMs - last.timeMs < 250) return;
+	activeRecordingMarkers.push({ timeMs, cx: 0.5, cy: 0.5, shortcut: { command, primary } });
 }
 
 export function captureRecordingZoomMarker(nowMs = Date.now()) {

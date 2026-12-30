@@ -1,4 +1,7 @@
 {
+	"addShortcut": "단축키 추가",
+	"importShortcuts": "기록된 단축키 추가",
+	"shortcuts": "단축키",
 	"zoom": {
 		"selectedOne": "확대 구간 1개 선택됨",
 		"selectedCount": "확대 구간 {{count}}개 선택됨",

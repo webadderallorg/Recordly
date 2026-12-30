@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Kısayol",
+		"keycapStyle": "Tuş stili",
+		"keyboard": "Klavye",
+		"flat": "Düz",
+		"raised": "Kabartmalı",
+		"deleteShortcut": "Kısayolu sil",
 		"settings": "Açıklama Ayarları",
 		"active": "Aktif",
 		"text": "Metin",

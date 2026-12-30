@@ -1,4 +1,9 @@
 import { BrowserWindow } from "electron";
+import {
+	RECORD_SHORTCUTS_SETTING,
+	shouldRecordShortcuts,
+} from "../../../../src/shared/recordingShortcuts";
+import { hasAppSetting, readAppSettingsStoreWithStatus } from "../../../appSettingsStore";
 import { showCursor } from "../../../cursorHider";
 import { hideAreaRecordingBorder, showAreaRecordingBorder } from "../../../windows";
 import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../../cursor/bounds";
@@ -42,7 +47,16 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 	stopCursorCapture();
 	stopInteractionCapture();
 	startWindowBoundsCapture();
-	void startNativeCursorMonitor();
+	const settings = readAppSettingsStoreWithStatus();
+	const shortcuts = shouldRecordShortcuts(
+		settings.success
+			? {
+					found: hasAppSetting(settings.store, RECORD_SHORTCUTS_SETTING),
+					value: settings.store[RECORD_SHORTCUTS_SETTING],
+				}
+			: undefined,
+	);
+	void startNativeCursorMonitor(shortcuts);
 	setIsCursorCaptureActive(true);
 	clearActiveCursorTelemetry();
 	if (!browser) setPendingCursorSamples([]);
@@ -52,7 +66,7 @@ function startRecordingCursorCapture(recordingStartedAtMs?: number, browser = fa
 	setLastLeftClick(null);
 	sampleCursorPoint();
 	startCursorSampling();
-	void startInteractionCapture();
+	void startInteractionCapture(shortcuts);
 }
 
 export function beginWindowsRecordingCursorCapture() {

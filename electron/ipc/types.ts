@@ -148,6 +148,10 @@ export interface CursorTelemetryPoint {
 	/** Compositor visibility transition. Missing values retain the current state. */
 	cursorVisible?: boolean;
 	interactionType?: CursorInteractionType;
+	shortcut?: Pick<
+		import("../../src/shared/recordingShortcuts").ShortcutMarker,
+		"command" | "primary"
+	>;
 	/** Button whose down/up transition this sample records. */
 	mouseButton?: 1 | 2 | 3;
 	cursorType?: CursorVisualType;
@@ -169,7 +173,7 @@ export type NativeMacWindowSource = {
 	ownerPid?: number;
 };
 
-export type HookEventName = "mousedown" | "mouseup" | "mousemove";
+export type HookEventName = "keydown" | "keyup" | "mousedown" | "mouseup" | "mousemove";
 
 export type HookMouseEvent = {
 	button?: number;
@@ -188,7 +192,15 @@ export type HookMouseEvent = {
 	};
 };
 
-export type HookEventListener = (event: HookMouseEvent) => void;
+export type HookEventListener = (
+	event: HookMouseEvent & {
+		ctrlKey?: boolean;
+		altKey?: boolean;
+		metaKey?: boolean;
+		shiftKey?: boolean;
+		keycode?: number;
+	},
+) => void;
 
 export type UiohookLike = {
 	on: (eventName: HookEventName, listener: HookEventListener) => void;

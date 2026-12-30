@@ -1,4 +1,7 @@
+import { shortcutFrame } from "@/components/video-editor/annotations/geometry";
+import { drawShortcut } from "@/components/video-editor/annotations/ShortcutCaps";
 import { annotationRect, evaluateScene } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	BASE_PREVIEW_WIDTH,
@@ -86,6 +89,16 @@ function loadAnnotationImage(source: string): Promise<HTMLImageElement | null> {
 export async function preloadAnnotationAssets(
 	annotations: AnnotationRegion[] = [],
 ): Promise<AnnotationRenderAssets> {
+	// Exporters can bake a shortcut into a texture before the first preview paints.
+	if (
+		typeof document !== "undefined" &&
+		document.fonts &&
+		annotations.some(
+			(a) => a.type === "shortcut" && (a.shortcutStyle ?? "keyboard") === "keyboard",
+		)
+	) {
+		await document.fonts.load('500 16px "Webadderall Sans"');
+	}
 	const uniqueSources = [
 		...new Set(
 			annotations
@@ -184,10 +197,17 @@ export async function renderAnnotations(
 		// These masks were already applied to the source. Drawing them again can
 		// paint outside the recording when a later crop cuts through a mask.
 		if (annotation.maskGroup?.scanCrop) continue;
-		const rect = transformAnnotationRect(
-			annotationRect(annotation, bounds, pose),
-			sceneTransform,
-		);
+		const rect =
+			annotation.type === "shortcut"
+				? shortcutFrame(
+						annotationRect(
+							annotation,
+							{ x: 0, y: 0, width: canvasWidth, height: canvasHeight },
+							pose,
+						),
+						sceneTransform?.scale ?? 1,
+					)
+				: transformAnnotationRect(annotationRect(annotation, bounds, pose), sceneTransform);
 		const { x, y, width, height } = rect;
 		const effectiveScaleFactor = scaleFactor * (sceneTransform?.scale ?? 1);
 
@@ -201,6 +221,17 @@ export async function renderAnnotations(
 		}
 		try {
 			switch (annotation.type) {
+				case "shortcut":
+					if (pose && pose.opacity < 1) {
+						// Composite once so translucent key faces and shadows fade together.
+						const image = await renderAnnotationToCanvas(annotation, width, height);
+						if (image) {
+							ctx.filter =
+								"blur(" + shortcutBlurPx(pose.opacity, height) * pose.scale + "px)";
+							ctx.drawImage(image, x, y, width, height);
+						}
+					} else await drawShortcut(ctx, annotation, x, y, width, height);
+					break;
 				case "text":
 					renderText(ctx, annotation, x, y, width, height, effectiveScaleFactor);
 					break;
@@ -329,6 +360,9 @@ export async function renderAnnotationToCanvas(
 	ctx.imageSmoothingQuality = "high";
 
 	switch (annotation.type) {
+		case "shortcut":
+			await drawShortcut(ctx, annotation, 0, 0, canvasWidth, canvasHeight);
+			break;
 		case "text":
 			renderText(ctx, annotation, 0, 0, canvasWidth, canvasHeight, scaleFactor);
 			break;

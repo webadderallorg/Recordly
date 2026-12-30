@@ -97,6 +97,9 @@ export function registerCursorHandlers() {
 				return {
 					success: true,
 					samples: samples.filter((sample) => !isRecordingMarkerSample(sample)),
+					shortcutMarkers: samples.flatMap(({ timeMs, shortcut }) =>
+						shortcut ? [{ timeMs, ...shortcut }] : [],
+					),
 					recordingZoomMarkers: samples
 						.filter((sample) => sample.interactionType === "manual-zoom")
 						.map(({ timeMs, cx, cy }) => ({ timeMs, cx, cy })),

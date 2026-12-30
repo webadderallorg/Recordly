@@ -1,4 +1,7 @@
 {
+	"addShortcut": "ショートカットを追加",
+	"importShortcuts": "記録したショートカットを追加",
+	"shortcuts": "ショートカット",
 	"zoom": {
 		"selectedOne": "ズームを1件選択中",
 		"selectedCount": "ズームを{{count}}件選択中",
