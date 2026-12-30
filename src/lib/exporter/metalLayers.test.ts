@@ -148,19 +148,19 @@ it("blurs only the shortcut reveal and lands the Metal press on its frame", asyn
 			...placement,
 		});
 		const result = await buildMetalLayers(
-			{ ...config, frameRate: 20, annotationRegions: [shortcut] },
+			{ ...config, frameRate: 1000 / 30, annotationRegions: [shortcut] },
 			mask,
 			undefined,
 			undefined,
-			4,
+			6,
 			vi.fn(),
 		);
 		const commands = result!.commands;
 		expect(commands[12 + 3]).toBeCloseTo(0.5);
 		expect(commands[12 + 10]).toBeGreaterThan(0);
-		expect(commands[36 + 3]).toBe(1);
-		expect(commands[36 + 10]).toBe(0);
-		expect(commands[36 + 8]).toBeGreaterThan(commands[24 + 8]);
+		expect(commands[60 + 3]).toBe(1);
+		expect(commands[60 + 10]).toBe(0);
+		expect(commands[60 + 8]).toBeGreaterThan(commands[36 + 8]);
 		expect(stub).toHaveBeenCalledOnce();
 	} finally {
 		stub.mockRestore();

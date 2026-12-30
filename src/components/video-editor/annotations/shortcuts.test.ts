@@ -99,12 +99,12 @@ it("reveals before a keystroke, presses on time, then releases after saving and 
 	const pose = (timeMs: number) => annotationPose(saved, { timeMs })!;
 	expect(saved.startMs).toBe(100);
 	expect(pose(100).opacity).toBe(0);
-	expect(pose(150).opacity).toBeCloseTo(0.5);
-	expect(shortcutBlurPx(pose(150).opacity, 100)).toBeGreaterThan(0);
-	expect(shortcutBlurPx(pose(200).opacity, 100)).toBe(0);
+	expect(pose(130).opacity).toBeCloseTo(0.5);
+	expect(shortcutBlurPx(pose(130).opacity, 100)).toBeGreaterThan(0);
+	expect(shortcutBlurPx(pose(160).opacity, 100)).toBe(0);
 	expect(pose(250).scale).toBeLessThan(pose(200).scale);
 	expect(pose(250).y).toBeGreaterThan(pose(200).y);
-	expect(pose(420).scale).toBe(1);
+	expect(pose(360).scale).toBe(1);
 });
 it("truncates the reveal at cuts and occupied blocks without delaying the press", () => {
 	const clip = { id: "cut", startMs: 200, endMs: 2000, sourceStartMs: 200, speed: 1 };
@@ -117,14 +117,14 @@ it("truncates the reveal at cuts and occupied blocks without delaying the press"
 	}
 });
 
-it("fades to blur over the final 300 ms even after changing a shortcut's end", () => {
+it("fades to blur over the final 120 ms even after changing a shortcut's end", () => {
 	const [block] = buildShortcutBlocks([...markers], [], 2000, []);
 	const saved = createAnnotation({ ...block, id: "fade", endMs: 1800 });
 	const opacity = (timeMs: number) => annotationPose(saved, { timeMs })!.opacity;
-	expect(opacity(1500)).toBe(1);
-	expect(opacity(1575)).toBeCloseTo(0.84375);
-	expect(opacity(1650)).toBeCloseTo(0.5);
-	expect(shortcutBlurPx(opacity(1650), 100)).toBeCloseTo(6.84);
+	expect(opacity(1680)).toBe(1);
+	expect(opacity(1710)).toBeCloseTo(0.84375);
+	expect(opacity(1740)).toBeCloseTo(0.5);
+	expect(shortcutBlurPx(opacity(1740), 100)).toBeCloseTo(6.84);
 	expect(opacity(1800)).toBe(0);
 	expect(opacity(250)).toBe(1);
 });

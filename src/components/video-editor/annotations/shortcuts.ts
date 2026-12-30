@@ -6,11 +6,7 @@ import {
 	getClipSourceStartMs,
 } from "../types";
 
-import {
-	cursorFadeProgress,
-	DEFAULT_CURSOR_IDLE_HIDE,
-	getCursorIdleBlurPx,
-} from "../videoPlayback/cursorIdleVisibility";
+import { cursorFadeProgress, getCursorIdleBlurPx } from "../videoPlayback/cursorIdleVisibility";
 
 export const shortcutBounds = { position: { x: 26, y: 68 }, size: { width: 48, height: 20 } };
 const symbols: Record<string, string> = {
@@ -91,6 +87,7 @@ export function shortcutKeys(content: string) {
 		);
 }
 const leadMs = 150;
+const fadeOutMs = 120;
 export function shortcutPlacement(pressMs: number, earliestMs: number) {
 	const startMs = Math.max(pressMs - leadMs, Math.ceil(earliestMs));
 	// Trim the animation clock at a cut, never the timestamp of the press.
@@ -109,10 +106,11 @@ export function shortcutPlacement(pressMs: number, earliestMs: number) {
 		offsetMs: leadMs - (pressMs - startMs),
 		keys: [
 			key(0, 0.94, 0.85, 0),
-			key(100, 1, 0),
+			key(60, 1, 0),
+			key(leadMs - 40, 1, 0),
 			key(leadMs, 0.925, 0.85),
-			key(leadMs + 36, 0.925, 0.85),
-			key(leadMs + 165, 1, 0),
+			key(leadMs + 25, 0.925, 0.85),
+			key(leadMs + 110, 1, 0),
 		],
 	};
 	return { startMs, placement: { ...shortcutBounds, motion } };
@@ -123,12 +121,11 @@ export function shortcutExitOpacity(region: AnnotationRegion, timeMs: number) {
 	const { startMs, endMs, motion } = region;
 	const remaining = endMs - timeMs;
 	if (remaining <= 0) return 0;
-	const maxFade = DEFAULT_CURSOR_IDLE_HIDE.fadeDurationMs;
-	if (remaining >= maxFade) return 1;
+	if (remaining >= fadeOutMs) return 1;
 	const lead = motion
 		? Math.max(0, leadMs - (motion.offsetMs ?? 0)) / (motion.playbackRate ?? 1)
 		: 0;
-	const fadeMs = Math.min(maxFade, (endMs - startMs - lead) / 2);
+	const fadeMs = Math.min(fadeOutMs, (endMs - startMs - lead) / 2);
 	return fadeMs > 0 ? cursorFadeProgress(remaining / fadeMs) : 1;
 }
 
