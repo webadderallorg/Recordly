@@ -1,13 +1,15 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import {
 	commands,
 	navigationKeys,
 	type RecordedCommand,
 } from "../../../src/shared/recordingShortcuts";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
+import { getPrebundledNativeHelperPath } from "../paths/binaries";
 import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import {
 	hasLoggedInteractionHookFailure,
@@ -294,6 +296,23 @@ export function recordCursorMouseUp(button?: 1 | 2 | 3, eventMs?: number) {
 	);
 }
 
+function watchX11Layout(apply: (layout: string | null) => void) {
+	const helper = getPrebundledNativeHelperPath("recordly-x11-shortcut-layout");
+	const child = spawn(helper, [], { stdio: ["pipe", "pipe", "ignore"] });
+	const lines = createInterface({ input: child.stdout });
+	lines.on("line", apply);
+	let stopped = false;
+	child.once("error", (error) => console.warn("X11 shortcut layout unavailable:", error));
+	child.once("close", () => {
+		if (!stopped) apply(null);
+	});
+	return () => {
+		stopped = true;
+		lines.close();
+		child.stdin.end();
+	};
+}
+
 // uiohook reports the physical key, not the XKB lock state. Never infer
 // the state from press parity (recording can start with Caps Lock on).
 function readX11CapsLock(onState: (enabled: boolean) => void) {
@@ -307,7 +326,7 @@ function readX11CapsLock(onState: (enabled: boolean) => void) {
 
 // Resolve only the supported editing commands. Exclude Ctrl+Alt, which can
 // represent AltGr text entry on international keyboards.
-export function createCommandListener(keys: Record<string, number>) {
+export function createCommandListener(keys: Record<string, number>, watchLayout = false) {
 	const plain = new Map<number, RecordedCommand>();
 	const shifted = new Map<number, RecordedCommand>();
 	const standalone = new Map<number, RecordedCommand>();
@@ -328,17 +347,16 @@ export function createCommandListener(keys: Record<string, number>) {
 	}
 	// Windows uiohook converts virtual keys to its named codes. X11 reports
 	// physical positions, so replace the US mapping with the server keymap.
-	mapCommands(keys);
-	function applyX11Layout(layout: string) {
+	if (!watchLayout) mapCommands(keys);
+	function applyX11Layout(layout: string | null) {
+		// Older development builds may not have the Linux helper yet.
+		if (layout === null) return mapCommands(keys);
+		if (!/^[a-z-]{96}$/.test(layout)) return;
 		const letters: Record<string, number> = {};
-		for (const line of layout.split("\n")) {
-			const match = /^keycode\s+(\d+)\s+=\s+([a-z])\b/i.exec(line);
-			if (!match) continue;
-			// libuiohook maps base X11 keycodes to the same scan codes minus 8.
-			const code = Number(match[1]) - 8;
-			if (code > 0 && code < 97) letters[match[2].toUpperCase()] = code;
+		for (let i = 0; i < layout.length; i++) {
+			if (layout[i] !== "-") letters[layout[i].toUpperCase()] = i + 1;
 		}
-		if (Object.keys(letters).length) mapCommands(letters);
+		mapCommands(letters);
 	}
 	let capsQuery = 0;
 	let lastCapsState: boolean | undefined;
@@ -472,14 +490,12 @@ export async function startInteractionCapture(shortcuts = false) {
 		};
 
 		const onCommand = shortcuts
-			? createCommandListener(nodeRequire("uiohook-napi").UiohookKey)
+			? createCommandListener(
+					nodeRequire("uiohook-napi").UiohookKey,
+					process.platform === "linux",
+				)
 			: undefined;
 		if (onCommand) {
-			if (process.platform === "linux") {
-				execFile("/usr/bin/xmodmap", ["-pke"], { timeout: 1000 }, (error, layout) => {
-					if (!error) onCommand.applyX11Layout(layout);
-				});
-			}
 			hook.on("keydown", onCommand.keydown);
 			hook.on("keyup", onCommand.keyup);
 		}
@@ -489,7 +505,9 @@ export async function startInteractionCapture(shortcuts = false) {
 			hook.on("mousemove", onMouseMove);
 		}
 
+		let stopLayout: (() => void) | undefined;
 		setInteractionCaptureCleanup(() => {
+			stopLayout?.();
 			try {
 				if (typeof hook.off === "function") {
 					if (onCommand) {
@@ -526,6 +544,9 @@ export async function startInteractionCapture(shortcuts = false) {
 		});
 
 		hook.start();
+		if (onCommand && process.platform === "linux") {
+			stopLayout = watchX11Layout(onCommand.applyX11Layout);
+		}
 	} catch (error) {
 		if (!hasLoggedInteractionHookFailure) {
 			setHasLoggedInteractionHookFailure(true);

@@ -268,16 +268,21 @@ it("records held shortcuts only once until release", () => {
 	}
 });
 
-it("maps X11 command letters by layout and leaves standalone keys alone", () => {
+it("follows active X11 layouts during capture without remapping standalone keys", () => {
 	vi.mocked(captureShortcut).mockClear();
-	const { keydown, applyX11Layout } = createCommandListener({
+	const { keydown, keyup, applyX11Layout } = createCommandListener({
 		A: 30,
 		Q: 16,
 		Z: 44,
 		Y: 21,
 		Tab: 15,
 	});
-	applyX11Layout("keycode  24 = a A\nkeycode 38 = q Q\nkeycode 29 = z Z\nkeycode 52 = y Y");
+	const layout = Array(96).fill("-");
+	layout[15] = "a";
+	layout[29] = "q";
+	layout[20] = "z";
+	layout[43] = "y";
+	applyX11Layout(layout.join(""));
 	setIsCursorCaptureActive(true);
 	try {
 		keydown({ keycode: 30, ctrlKey: true });
@@ -285,11 +290,20 @@ it("maps X11 command letters by layout and leaves standalone keys alone", () => 
 		keydown({ keycode: 21, ctrlKey: true, shiftKey: true });
 		keydown({ keycode: 44, ctrlKey: true });
 		keydown({ keycode: 15 });
+		keyup({ keycode: 16 });
+		keyup({ keycode: 30 });
+		layout[15] = "q";
+		layout[29] = "a";
+		applyX11Layout(layout.join(""));
+		keydown({ keycode: 16, ctrlKey: true });
+		expect(captureShortcut).toHaveBeenCalledTimes(4);
+		keydown({ keycode: 30, ctrlKey: true });
 		expect(vi.mocked(captureShortcut).mock.calls.map(([key]) => key)).toEqual([
 			"selectAll",
 			"redo",
 			"redoY",
 			"Tab",
+			"selectAll",
 		]);
 	} finally {
 		setIsCursorCaptureActive(false);
