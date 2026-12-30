@@ -45,6 +45,9 @@ import {
 	updateIOSJournal,
 	validateIOSStorage,
 } from "../recording/ios/storage";
+import { currentRecordingSession, currentVideoPath, setCurrentRecordingSession } from "../state";
+import { linkCommittedIOSWebcam, type SavedIOSWebcam } from "../recording/ios/lateWebcam";
+import { onIOSWebcamSaved, readIOSWebcam, waitForIOSWebcams } from "../recording/ios/webcam";
 import { getRecordingsDir } from "../utils";
 
 let activeController: IOSCaptureController | undefined;
@@ -73,7 +76,10 @@ export function getIOSCaptureController() {
 	return activeController;
 }
 export async function shutdownIOSCapture() {
-	await activeController?.shutdown();
+	const [, complete] = await Promise.all([activeController?.shutdown(), waitForIOSWebcams()]);
+	// Claims are flushed before accepting media. Reopen validates any unfinished output.
+	if (!complete)
+		console.warn("Phone webcam save still pending. Retaining timing data for recovery.");
 }
 export async function interruptIOSCapture(reason = "system-suspend") {
 	const state = activeController?.getSnapshot();
@@ -87,6 +93,30 @@ export async function interruptIOSCapture(reason = "system-suspend") {
 			/* Retained for recovery. */
 		}
 	}
+}
+
+function broadcastSession(recording: NonNullable<typeof currentRecordingSession>) {
+	for (const win of BrowserWindow.getAllWindows()) {
+		if (!win.isDestroyed() && !win.webContents.isDestroyed())
+			win.webContents.send("recording-session-changed", recording);
+	}
+}
+
+async function publishWebcam(videoPath: string, saved: SavedIOSWebcam) {
+	const session = currentRecordingSession;
+	if (
+		currentVideoPath !== videoPath ||
+		session?.videoPath !== videoPath ||
+		session.captureMetadata?.sourceKind !== "ios-device" ||
+		session.webcamRemoved ||
+		session.webcamPath
+	)
+		return;
+	await rememberApprovedLocalReadPath(saved.webcamPath);
+	if (currentRecordingSession !== session || currentVideoPath !== videoPath) return;
+	const updated = { ...session, ...saved };
+	setCurrentRecordingSession(updated, true);
+	broadcastSession(updated);
 }
 
 export function registerIOSCaptureHandlers(input: {
@@ -108,11 +138,16 @@ export function registerIOSCaptureHandlers(input: {
 	>();
 	const watched = new Set<WebContents>();
 	let powerId: number | undefined;
+	onIOSWebcamSaved(async (storage, saved) => {
+		const videoPath = await linkCommittedIOSWebcam(storage, saved);
+		if (videoPath) await publishWebcam(videoPath, saved);
+	});
 	const editorHandoff = new IOSRecordingHandoff(async (recording) => {
 		// Native and recovered movies are already committed. Retry only the editor handoff.
 		for (;;) {
 			try {
 				await rememberApprovedLocalReadPath(recording.videoPath);
+				if (recording.webcamPath) await rememberApprovedLocalReadPath(recording.webcamPath);
 				// Recovery or an older finalizer may finish after a new take has started.
 				const lease = getRecordingLease();
 				const otherTake =
@@ -139,9 +174,16 @@ export function registerIOSCaptureHandlers(input: {
 				}
 			}
 		}
-		for (const win of BrowserWindow.getAllWindows()) {
-			if (!win.isDestroyed() && !win.webContents.isDestroyed())
-				win.webContents.send("recording-session-changed", recording);
+		broadcastSession(recording);
+		// A save between native commit and editor creation could not notify this session yet.
+		if (!recording.webcamPath && currentVideoPath === recording.videoPath) {
+			const directory = path.dirname(recording.videoPath);
+			const saved = await readIOSWebcam({
+				directory,
+				sessionId: recording.sessionId,
+				journalPath: path.join(directory, "capture-journal.json"),
+			});
+			if (saved) await publishWebcam(recording.videoPath, saved);
 		}
 	});
 	const handoff = (recording: CommittedIOSRecording) => editorHandoff.run(recording);
@@ -334,10 +376,12 @@ export function registerIOSCaptureHandlers(input: {
 		return state;
 	});
 	for (const command of ["start", "stop", "release"] as const)
-		handle(command, (_event, value) => {
+		handle(command, (event, value) => {
 			const sessionId = session(value);
 			parseIOSCaptureCommand({ protocolVersion: 1, requestId: "ipc", command, sessionId });
-			return controller[command](sessionId);
+			return command === "start"
+				? controller.start(sessionId, event.sender.id)
+				: controller[command](sessionId);
 		});
 	handle("cancel", async (_event, value) => {
 		if (!value || typeof value !== "object") throw new Error("INVALID_REQUEST");

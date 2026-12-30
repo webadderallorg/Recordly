@@ -1,3 +1,5 @@
+import { beginIOSWebcam, settleIOSWebcam, waitForIOSWebcams } from "./webcam";
+import { resolveRecordingSessionManifest } from "../../project/session";
 import { IOSRecoveryRegistry } from "./recovery";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -482,4 +484,97 @@ it.each([
 	expect(path.basename(saved.videoPath)).toBe(
 		status === "recoverable-av" ? "recording.mov" : "source-video.mov",
 	);
+});
+it.each([
+	false,
+	true,
+])("restores the finalized webcam and clock offset (recovery=%s)", async (recover) => {
+	const storage = await fixture();
+	const source = await beginIOSWebcam(storage, 314);
+	await fs.writeFile(source, "webcam");
+	const inspectMedia = async () => ({
+		decodable: true,
+		duration: result.video.duration,
+		video: format,
+	});
+	let saved;
+	if (recover) {
+		await settleIOSWebcam(source, source);
+		await updateIOSJournal(storage, { state: "interrupted", mode: "passthrough", format });
+		const registry = new IOSRecoveryRegistry({ inspectMedia }, true);
+		await registry.scan(path.dirname(storage.directory));
+		saved = await registry.recover({ sessionId: id, mode: "video-only" });
+	} else {
+		const finalizing = finalizeIOSRecording(
+			{ storage, nativeResult: result },
+			{ inspectMedia },
+		);
+		await expect(waitForIOSWebcams(undefined, 50)).resolves.toBe(false);
+		expect((await readIOSJournal(storage)).state).not.toBe("committed");
+		await settleIOSWebcam(source, source);
+		saved = await finalizing;
+	}
+	const expected = { webcamPath: source, timeOffsetMs: 314 };
+	expect(saved).toMatchObject(expected);
+	expect(await resolveRecordingSessionManifest(saved.videoPath)).toMatchObject(expected);
+	await expect(waitForIOSWebcams()).resolves.toBe(true);
+});
+
+it("keeps a phone take usable when its webcam save fails", async () => {
+	const storage = await fixture();
+	const source = await beginIOSWebcam(storage, 200);
+	const finalizing = finalizeIOSRecording(
+		{ storage, nativeResult: result },
+		{
+			inspectMedia: async () => ({
+				decodable: true,
+				duration: result.video.duration,
+				video: format,
+			}),
+		},
+	);
+	await settleIOSWebcam(source);
+	const saved = await finalizing;
+	expect(saved.webcamPath).toBeUndefined();
+	expect((await readIOSJournal(storage)).state).toBe("committed");
+});
+
+it.each(["during", "after"])("persists a webcam registered %s native commit", async (when) => {
+	const storage = await fixture();
+	const { onIOSWebcamSaved } = await import("./webcam");
+	const { linkCommittedIOSWebcam } = await import("./lateWebcam");
+	const { getRecordingSessionManifestPath } = await import("../../project/session");
+	const off = onIOSWebcamSaved(async (s, w) => {
+		await linkCommittedIOSWebcam(s, w);
+	});
+	const save = async () => {
+		const source = await beginIOSWebcam(storage, 86);
+		await fs.writeFile(source, "webcam");
+		await settleIOSWebcam(source, source);
+	};
+	try {
+		const movie = await finalizeIOSRecording(
+			{ storage, nativeResult: result },
+			{
+				inspectMedia: async () => ({
+					decodable: true,
+					duration: result.video.duration,
+					video: format,
+				}),
+				checkpoint: async (stage) => {
+					if (stage === "before-manifest" && when === "during") await save();
+				},
+			},
+		);
+		if (when === "after") await save();
+		const manifest = JSON.parse(
+			await fs.readFile(getRecordingSessionManifestPath(movie.videoPath), "utf8"),
+		);
+		expect(manifest).toMatchObject({
+			webcamFileName: `ios-${id}-webcam.webm`,
+			timeOffsetMs: 86,
+		});
+	} finally {
+		off();
+	}
 });

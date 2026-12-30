@@ -100,6 +100,7 @@ export class IOSCaptureController {
 	private stopSent = false;
 	private stopReason = "user-stop";
 	private discardRequested = false;
+	private webcamOwnerId?: number;
 	private previewSequence = -1;
 	private checkingSpace = false;
 	private committed?: CommittedIOSRecording;
@@ -358,6 +359,7 @@ export class IOSCaptureController {
 		this.storage = undefined;
 		this.update({
 			phase: "preparing",
+			discarding: false,
 			generation: this.state.generation + 1,
 			sessionId,
 			source,
@@ -431,11 +433,28 @@ export class IOSCaptureController {
 			payload: { enabled },
 		});
 	}
-	start(sessionId: string): Promise<IOSCaptureSnapshot> {
+	claimWebcamStorage(fileName: string, ownerId: number): IOSSessionStorage {
+		if (
+			this.webcamOwnerId !== ownerId ||
+			this.discardRequested ||
+			!this.storage ||
+			this.state.sessionId !== this.storage.sessionId ||
+			!["recording", "stopping", "finalising", "completed", "interrupted"].includes(
+				this.state.phase,
+			) ||
+			fileName !== `ios-${this.storage.sessionId}-webcam.webm`
+		)
+			throw new Error("INVALID_REQUEST");
+		// One stream per take, even after remuxing removes the original WebM.
+		this.webcamOwnerId = undefined;
+		return this.storage;
+	}
+	start(sessionId: string, ownerId?: number): Promise<IOSCaptureSnapshot> {
 		this.assertSession(sessionId);
 		if (this.releasing) return Promise.reject(new Error("RECORDING_BUSY"));
 		if (this.state.phase !== "ready" || !this.helper || !this.storage)
 			return Promise.reject(new Error("INVALID_REQUEST"));
+		this.webcamOwnerId = ownerId;
 		this.startWait = deferred();
 		const waiting = this.startWait;
 		this.update({ phase: "starting", acceptedVideoSamples: 0 });
@@ -466,7 +485,7 @@ export class IOSCaptureController {
 			this.clearTimer();
 			this.startWait?.reject(new Error("NO_VIDEO_SAMPLES"));
 			this.startWait = undefined;
-			this.update({ phase: "stopping" });
+			this.update({ phase: "stopping", discarding: this.discardRequested });
 			this.armTimeout("FINALIZATION_FAILED");
 			void this.helper
 				?.request({ command: "stop", sessionId })

@@ -24,6 +24,7 @@ import {
 	updateIOSJournal,
 	type IOSSessionStorage,
 } from "./storage";
+import { pendingIOSWebcam, readIOSWebcam, waitForIOSWebcams } from "./webcam";
 export type { IOSMediaInspection } from "../../../../src/shared/iosCapture";
 export interface IOSFinalizeDependencies {
 	inspectMedia: (filePath: string) => Promise<IOSMediaInspection>;
@@ -429,7 +430,10 @@ async function commitIOSResult(
 			result.stopReason,
 		),
 	});
+	const webcam = pendingIOSWebcam(storage);
+	if (webcam) await waitForIOSWebcams([webcam]);
 	const committed: CommittedIOSRecording = {
+		...(await readIOSWebcam(storage)),
 		sessionId: storage.sessionId,
 		videoPath: output,
 		hideOverlayCursorByDefault: true,
@@ -437,10 +441,8 @@ async function commitIOSResult(
 	};
 	if (!alreadyCommitted) {
 		await deps.checkpoint?.("before-manifest");
-		await (deps.persistManifest ?? persistRecordingSessionManifest)({
-			...committed,
-			webcamPath: null,
-		});
+		const persist = deps.persistManifest ?? persistRecordingSessionManifest;
+		await persist(committed);
 		await updateIOSJournal(storage, {
 			state: "committed",
 			committedFile: finalName,
@@ -454,6 +456,15 @@ async function commitIOSResult(
 					}
 				: {}),
 		});
+		// A save racing the manifest write sees a noncommitted journal. Recheck once
+		// after publishing it. Subsequent saves link via linkCommittedIOSWebcam.
+		if (!committed.webcamPath) {
+			const saved = await readIOSWebcam(storage);
+			if (saved) {
+				Object.assign(committed, saved);
+				await persist(committed);
+			}
+		}
 	}
 	return committed;
 }

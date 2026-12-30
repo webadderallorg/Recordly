@@ -4,7 +4,8 @@ import { fromFileUrl, normalizeProjectCaptureMetadata } from "../projectPersiste
 import type { useAppearanceState } from "../state/useAppearanceState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
-import { DEFAULT_CROP_REGION } from "../types";
+import { DEFAULT_CROP_REGION, DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
+import { shouldLoopWebcamSource } from "../videoPlayback/webcamSync";
 
 // A blocked recording handoff can leave another video's session active.
 export async function matchingRecordingSession(sourcePath: string) {
@@ -36,4 +37,22 @@ export function applyFreshDeviceDefaults(
 	appearance.setCropRegion({ ...DEFAULT_CROP_REGION });
 	timeline.setCursorTelemetry([]);
 	timeline.setCursorTelemetrySourcePath(null);
+}
+
+export function restoreRecordingWebcam(
+	appearance: FreshDeviceState["appearance"],
+	sourcePath: string,
+	session: RendererRecordingSessionData | null,
+) {
+	const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
+	const timeOffsetMs = session?.timeOffsetMs ?? DEFAULT_WEBCAM_TIME_OFFSET_MS;
+	appearance.setWebcam((previous) => ({
+		...previous,
+		hideAfterMs: undefined,
+		visibleRanges: undefined,
+		enabled: Boolean(webcamPath),
+		sourcePath: webcamPath,
+		loop: shouldLoopWebcamSource(sourcePath, webcamPath, timeOffsetMs),
+		timeOffsetMs,
+	}));
 }

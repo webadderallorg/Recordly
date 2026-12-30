@@ -93,6 +93,7 @@ export type NativeCaptureDiagnostics = {
 };
 
 export type RecordingSessionData = {
+	webcamRemoved?: boolean;
 	captureMetadata?: CaptureMetadata;
 	videoPath: string;
 	webcamPath?: string | null;
@@ -108,6 +109,7 @@ export type PauseSegment = {
 };
 
 export type RecordingSessionManifest = {
+	webcamRemoved?: boolean;
 	version: 1 | 2 | 3;
 	captureMetadata?: CaptureMetadata;
 	hideOverlayCursorByDefault?: boolean;

@@ -1,6 +1,10 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor state setters are stable and initial source loading intentionally runs once per launch configuration. */
-import { applyFreshDeviceDefaults, matchingRecordingSession } from "./recordingCapture";
-import { type MutableRefObject, useEffect, useRef } from "react";
+import {
+	applyFreshDeviceDefaults,
+	matchingRecordingSession,
+	restoreRecordingWebcam,
+} from "./recordingCapture";
+import { type MutableRefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
 import { translate as t } from "@/i18n/runtime";
 import { beginAppOperation, setDiagnosticView } from "@/lib/feedback/diagnostics";
@@ -246,20 +250,7 @@ export function useInitialEditorSource({
 						timeline,
 						restoringPreferencesRef,
 					});
-					appearance.setWebcam((previous) => ({
-						...previous,
-						hideAfterMs: undefined,
-						visibleRanges: undefined,
-						enabled: Boolean(sessionResult.session?.webcamPath),
-						sourcePath: sessionResult.session?.webcamPath ?? null,
-						loop: shouldLoopWebcamSource(
-							sourcePath,
-							sessionResult.session?.webcamPath ?? null,
-							sessionResult.session?.timeOffsetMs,
-						),
-						timeOffsetMs:
-							sessionResult.session?.timeOffsetMs ?? DEFAULT_WEBCAM_TIME_OFFSET_MS,
-					}));
+					restoreRecordingWebcam(appearance, sourcePath, sessionResult.session);
 					operation.finish("succeeded");
 					return;
 				}
@@ -283,9 +274,10 @@ export function useInitialEditorSource({
 				const importedSession = importedMediaPath
 					? await matchingRecordingSession(sourcePath)
 					: null;
+				const sourceUrl = await resolveVideoUrl(sourcePath);
 				project.setVideoSourcePath(sourcePath);
 				project.setCaptureMetadata(undefined);
-				project.setVideoPath(await resolveVideoUrl(sourcePath));
+				project.setVideoPath(sourceUrl);
 				project.setCurrentProjectPath(null);
 				project.setLastSavedSnapshot(null);
 				resetSourceScopedEditorState();
@@ -296,15 +288,14 @@ export function useInitialEditorSource({
 					restoringPreferencesRef,
 				});
 				applySessionPresentation(importedSession?.captureMetadata ? importedSession : null);
-				appearance.setWebcam((previous) => ({
-					...previous,
-					hideAfterMs: undefined,
-					visibleRanges: undefined,
-					enabled: false,
-					sourcePath: null,
-					loop: false,
-					timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-				}));
+				restoreRecordingWebcam(
+					appearance,
+					sourcePath,
+					importedSession?.captureMetadata?.sourceKind === "ios-device" &&
+						importedSession.webcamPath
+						? importedSession
+						: null,
+				);
 				operation.finish("succeeded");
 			} catch (error) {
 				operation.finish("failed");
@@ -324,13 +315,18 @@ export function useInitialEditorSource({
 		smokeConfig,
 	]);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!window.electronAPI.onRecordingSessionChanged) return;
-		return window.electronAPI.onRecordingSessionChanged((session) => {
+		let superseded = false;
+		const applySession = (session: RendererRecordingSessionData | null, fillingGap = false) => {
 			const sessionSourcePath = session?.videoPath ? fromFileUrl(session.videoPath) : null;
 			const webcamPath = session?.webcamPath ? fromFileUrl(session.webcamPath) : null;
 			if (!session || sessionSourcePath !== videoSourcePath) return;
+			const phoneWebcam =
+				session.captureMetadata?.sourceKind === "ios-device" && !!webcamPath;
+			if (phoneWebcam && project.openedSavedProject) return;
 			appearance.setWebcam((previous) => {
+				if ((fillingGap || phoneWebcam) && previous.sourcePath) return previous;
 				// Recording finalization republishes the same webcam when audio sidecars finish.
 				const sameWebcam = webcamPath !== null && webcamPath === previous.sourcePath;
 				return {
@@ -352,9 +348,42 @@ export function useInitialEditorSource({
 						: DEFAULT_WEBCAM_TIME_OFFSET_MS,
 				};
 			});
-			timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
+			if (!fillingGap) timeline.setSourceAudioFallbackRefreshKey((key) => key + 1);
+		};
+		const unsubscribe = window.electronAPI.onRecordingSessionChanged((session) => {
+			superseded = true;
+			applySession(session);
 		});
-	}, [videoSourcePath, appearance.setWebcam, timeline.setSourceAudioFallbackRefreshKey]);
+		// A slow camera remux can finish between the initial session read and this
+		// source committing. Subscribe first so a newer event always wins the race.
+		if (
+			videoSourcePath &&
+			project.captureMetadata?.sourceKind === "ios-device" &&
+			!project.openedSavedProject &&
+			!appearance.webcam.sourcePath
+		) {
+			void matchingRecordingSession(videoSourcePath)
+				.then((session) => {
+					if (
+						!superseded &&
+						session?.webcamPath &&
+						session.captureMetadata?.sourceKind === "ios-device"
+					)
+						applySession(session, true);
+				})
+				.catch((error) => console.warn("Could not refresh the device webcam", error));
+		}
+		return () => {
+			superseded = true;
+			unsubscribe();
+		};
+	}, [
+		videoSourcePath,
+		project.captureMetadata,
+		project.openedSavedProject,
+		appearance.setWebcam,
+		timeline.setSourceAudioFallbackRefreshKey,
+	]);
 
 	useEffect(() => {
 		let cancelled = false;

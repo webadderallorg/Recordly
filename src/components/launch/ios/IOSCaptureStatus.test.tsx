@@ -36,8 +36,42 @@ describe("device recording UI", () => {
 		);
 		expect(html).toContain('aria-live="polite"');
 		expect(html).toContain("1:05");
+		expect(html).toContain('role="timer"');
 		expect(html).not.toContain("recording.pause");
 		expect(html).not.toContain("webcam");
+	});
+	it("offers connected phones and desktop capture before a source is selected", () => {
+		const html = renderToStaticMarkup(
+			<IOSDevicePanel
+				snapshot={{ ...EMPTY_IOS_SNAPSHOT, phase: "idle", devices: [source] }}
+				previewUrl={null}
+				onSelectDevice={() => undefined}
+				onRetry={() => undefined}
+				onRelease={() => undefined}
+			/>,
+		);
+		expect(html).toContain("Phone");
+		expect(html).toContain("ios.desktop");
+	});
+	it("lets a refreshed phone be selected again after preparation failed", () => {
+		const html = renderToStaticMarkup(
+			<IOSDevicePanel
+				snapshot={{
+					...EMPTY_IOS_SNAPSHOT,
+					phase: "idle",
+					sessionId: "retry",
+					source,
+					devices: [source],
+				}}
+				previewUrl={null}
+				onSelectDevice={() => undefined}
+				onRetry={() => undefined}
+				onRelease={() => undefined}
+			/>,
+		);
+		expect(html).not.toContain('aria-current="true"');
+		expect(html.match(/<button/g)).toHaveLength(2);
+		expect(html).not.toContain("disabled");
 	});
 	it("keeps duplicate device names distinguishable and fits observed preview aspect", () => {
 		const html = renderToStaticMarkup(
@@ -50,7 +84,6 @@ describe("device recording UI", () => {
 				}}
 				previewUrl="blob:test"
 				onSelectDevice={() => undefined}
-				onOptionsChange={() => undefined}
 				onRetry={() => undefined}
 				onRelease={() => undefined}
 			/>,
@@ -58,7 +91,11 @@ describe("device recording UI", () => {
 		expect(html).toContain("Phone (1)");
 		expect(html).toContain("Phone (2)");
 		expect(html).toContain("object-contain");
-		expect(html).toContain("ios.availability.unknown");
+		expect(html).not.toContain("ios.availability.unknown");
+		expect(html).not.toContain("ios.deviceAudio");
+		expect(html).not.toContain("ios.orientation");
+		expect(html).not.toContain("ios.connectionHelp");
+		expect(html).not.toContain("<select");
 		expect(html).not.toContain("Phone locked");
 	});
 });
@@ -83,7 +120,6 @@ it("renders native warnings in the HUD and picker without an active-audio claim"
 			snapshot={snapshot}
 			previewUrl={null}
 			onSelectDevice={() => undefined}
-			onOptionsChange={() => undefined}
 			onRetry={() => undefined}
 			onRelease={() => undefined}
 		/>,

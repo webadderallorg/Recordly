@@ -283,6 +283,18 @@ it("does not restore a removed webcam after delayed approval", async () => {
 	);
 });
 
+it("marks an explicit phone camera removal for subsequent imports", async () => {
+	const update = handlers.get("set-current-recording-session")!;
+	await update(trusted, {
+		videoPath: "/recordings/phone.mov",
+		captureMetadata: iosCaptureMetadata,
+		webcamPath: null,
+	});
+	expect(mocks.persistSession).toHaveBeenLastCalledWith(
+		expect.objectContaining({ webcamRemoved: true }),
+	);
+});
+
 it("opens identical device metadata on read-only media but persists changed metadata", async () => {
 	const videoPath = "/approved/phone.mov";
 	const open = handlers.get("set-current-video-path")!;

@@ -6,6 +6,7 @@ vi.mock("react", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react")>()),
 	useEffect: (callback: () => unknown) => effects.push(callback),
 	useRef: (current: unknown) => ({ current }),
+	useLayoutEffect: (callback: () => unknown) => callback(),
 }));
 afterEach(() => {
 	effects.length = 0;
@@ -111,4 +112,24 @@ it("ignores an active recording unrelated to the requested raw video", async () 
 	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
 	expect(s.project.setCaptureMetadata).toHaveBeenLastCalledWith(undefined);
 	expect(s.appearance.setDeviceDefaults).not.toHaveBeenCalled();
+});
+
+it.each([
+	["/source.mov", metadata, true],
+	["/other.mov", metadata, false],
+	["/source.mov", undefined, false],
+] as const)("restores only the matching phone webcam when importing %s (case %#)", async (videoPath, captureMetadata, enabled) => {
+	const s = setup(false, "/source.mov");
+	s.api.getCurrentRecordingSession.mockResolvedValueOnce({
+		success: true,
+		session: { videoPath, captureMetadata, webcamPath: "/source-webcam.mov", timeOffsetMs: 94 },
+	});
+	await vi.waitFor(() => expect(s.project.setLoading).toHaveBeenCalledWith(false));
+	expect(s.appearance.setWebcam.mock.lastCall?.[0]({ hideAfterMs: 1 })).toMatchObject({
+		enabled,
+		sourcePath: enabled ? "/source-webcam.mov" : null,
+		timeOffsetMs: enabled ? 94 : 0,
+		loop: false,
+		hideAfterMs: undefined,
+	});
 });

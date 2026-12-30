@@ -35,19 +35,26 @@ export class RecordingFileWriter {
 		this.failure = recordingWriteFailureMessage(message);
 		this.onFailure(this.failure);
 	}
-	private async open() {
+	private async open(timeOffsetMs?: number) {
 		if (!this.streamId) {
-			const opened = await this.api.openRecordingFileStream(this.fileName, this.mimeType);
+			const opened =
+				timeOffsetMs === undefined
+					? await this.api.openRecordingFileStream(this.fileName, this.mimeType)
+					: await this.api.openRecordingFileStream(
+							this.fileName,
+							this.mimeType,
+							timeOffsetMs,
+						);
 			if (!opened.success || !opened.streamId)
 				throw new Error(opened.error || "Could not open the recording file.");
 			this.streamId = opened.streamId;
 			this.path = opened.path;
 		}
 	}
-	async prepare() {
+	async prepare(timeOffsetMs?: number) {
 		this.queue = this.queue
 			.then(async () => {
-				if (!this.cancelled && !this.failure) await this.open();
+				if (!this.cancelled && !this.failure) await this.open(timeOffsetMs);
 			})
 			.catch((error) => this.fail(error));
 		await this.queue;

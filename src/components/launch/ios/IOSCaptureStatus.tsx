@@ -1,7 +1,8 @@
 import type { IOSCaptureSnapshot } from "@/shared/iosCapture";
 import { getIOSCapturePresentation } from "@/lib/iosCapturePresentation";
 import { useScopedT } from "@/contexts/I18nContext";
-import { Button } from "@/components/ui/button";
+import { RecordingControls } from "../RecordingControls";
+
 export function IOSCaptureStatus({
 	snapshot,
 	onStop,
@@ -15,13 +16,19 @@ export function IOSCaptureStatus({
 	const presentation = getIOSCapturePresentation(snapshot);
 	return (
 		<div className="flex items-center gap-3 text-xs">
-			<div>
+			<div
+				className={
+					!presentation.errorKey && !presentation.warningKeys.length
+						? "sr-only"
+						: undefined
+				}
+			>
 				<span role="status" aria-live="polite">
 					{t(presentation.statusKey)}
 				</span>
-				{snapshot.source && (
-					<div className="max-w-44 truncate">{snapshot.source.displayName}</div>
-				)}
+				<span className="sr-only">
+					{presentation.audioStatusKeys.map((key) => t(key)).join(" · ")}
+				</span>
 				{presentation.errorKey && <p role="alert">{t(presentation.errorKey)}</p>}
 				{presentation.warningKeys.length > 0 && (
 					<div role="status" aria-live="polite" className="max-w-64 whitespace-normal">
@@ -31,24 +38,20 @@ export function IOSCaptureStatus({
 					</div>
 				)}
 			</div>
-			{snapshot.phase === "recording" && (
-				<>
-					<span className="font-mono tabular-nums" aria-label={t("ios.elapsed")}>
-						{Math.floor(snapshot.elapsedMs / 60000)}:
-						{String(Math.floor(snapshot.elapsedMs / 1000) % 60).padStart(2, "0")}
-					</span>
-					<span>{presentation.audioStatusKeys.map((key) => t(key)).join(" · ")}</span>
-				</>
-			)}
-			{presentation.canStop && (
-				<Button size="sm" onClick={onStop}>
-					{t("recording.stop")}
-				</Button>
-			)}
-			{presentation.canCancel && (
-				<Button size="sm" variant="ghost" onClick={onCancel}>
-					{t("recording.cancel")}
-				</Button>
+			{presentation.canStop ? (
+				<RecordingControls
+					paused={false}
+					elapsed={Math.floor(snapshot.elapsedMs / 1000)}
+					formatTime={(seconds) =>
+						snapshot.phase === "starting"
+							? "…"
+							: Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+					}
+					onStopRecording={onStop}
+					onCancelRecording={onCancel}
+				/>
+			) : (
+				<span role="status">{t(presentation.statusKey)}</span>
 			)}
 		</div>
 	);

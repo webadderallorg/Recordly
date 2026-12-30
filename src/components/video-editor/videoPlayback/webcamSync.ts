@@ -47,6 +47,16 @@ export function shouldLoopWebcamSource(
 	const filename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 	const videoStem = stem(videoPath);
 	const webcamStem = stem(webcamPath);
+	// iOS pairs use the session directory name because the movie stem can change after muxing.
+	const directory = videoStem.slice(0, videoStem.lastIndexOf("/"));
+	const sessionName = filename(directory);
+	if (
+		sessionName.startsWith("ios-") &&
+		(filename(videoStem) === "source-video" || filename(videoStem) === "recording") &&
+		(webcamStem === `${directory}/${sessionName}-webcam` ||
+			webcamStem === `${directory}/${sessionName}-recovered-webcam`)
+	)
+		return false;
 	return webcamStem !== videoStem && filename(webcamStem) !== `${filename(videoStem)}-webcam`;
 }
 

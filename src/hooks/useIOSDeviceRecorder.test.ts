@@ -1,7 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
-import { createIOSRecorderAdapter, EMPTY_IOS_SNAPSHOT } from "./useIOSDeviceRecorder";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "@/components/ui/toast";
+import type { CommittedIOSRecording, IOSCaptureSnapshot } from "../shared/iosCapture";
 import type { IOSCaptureAPI } from "../shared/iosCaptureAPI";
-import type { IOSCaptureSnapshot } from "../shared/iosCapture";
+import type { IOSWebcam } from "./iosWebcam";
+import {
+	createIOSRecorderAdapter,
+	EMPTY_IOS_SNAPSHOT,
+	startIOSRecordingAfterCountdown,
+	subscribeIOSPreview,
+} from "./useIOSDeviceRecorder";
+
+vi.mock("@/components/ui/toast", () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 export const phone = {
 	sourceType: "ios-device" as const,
 	id: "ios-device:phone",
@@ -99,7 +108,6 @@ describe("native recorder adapter", () => {
 	});
 });
 
-import { startIOSRecordingAfterCountdown } from "./useIOSDeviceRecorder";
 describe("prepared device countdown", () => {
 	it.each([0, 3, 5, 10])("uses configured %s second countdown before starting", async (delay) => {
 		const countdown = vi.fn(async () => ({ success: true }));
@@ -167,7 +175,6 @@ describe("prepared device countdown", () => {
 	});
 });
 
-import { subscribeIOSPreview } from "./useIOSDeviceRecorder";
 describe("disposable native previews", () => {
 	it("drops stale/oversized frames and revokes previous and final URLs", () => {
 		let receive!: Parameters<IOSCaptureAPI["onPreview"]>[0];
@@ -197,5 +204,208 @@ describe("disposable native previews", () => {
 		expect(urls.revokeObjectURL).toHaveBeenCalledWith("second");
 		expect(unsubscribe).toHaveBeenCalledTimes(1);
 		expect(api.setPreviewEnabled).toHaveBeenLastCalledWith(false);
+	});
+});
+
+describe("iOS webcam companion", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+	function paired() {
+		const fixture = harness();
+		const source = fixture.adapter.getSnapshot();
+		const recording = {
+			sessionId: source.sessionId!,
+			videoPath: "/ios-session/recording.mov",
+			captureMetadata: { sourceKind: "ios-device" },
+			hideOverlayCursorByDefault: true,
+		} as CommittedIOSRecording;
+		const webcamPath = "/ios-session/ios-session-webcam.webm";
+		const setCurrentRecordingSession = vi.fn().mockResolvedValue({ success: true });
+		vi.stubGlobal("window", { electronAPI: { setCurrentRecordingSession } });
+		const webcamStartTime = { current: null as number | null };
+		const camera = {
+			enabled: true as boolean,
+			webcamRecordingError: null,
+			prepareWebcamRecorder: vi.fn(async () => {}),
+			webcamStartTime,
+			webcamTimeOffsetMs: { current: 0 },
+			webcamWriter: {
+				current: {
+					prepare: vi.fn().mockResolvedValue("stream"),
+					cancel: vi.fn(),
+				} as unknown as NonNullable<IOSWebcam["webcamWriter"]["current"]>,
+			},
+			beginWebcamCapture: vi.fn(() => {
+				webcamStartTime.current = Date.now();
+			}),
+			stopWebcamRecorder: vi.fn(async () => webcamPath),
+			releaseWebcamCapture: vi.fn(),
+			resetRecordingClock: vi.fn(),
+		} satisfies IOSWebcam;
+		fixture.api.stop.mockResolvedValue(recording);
+		const adapter = createIOSRecorderAdapter(
+			fixture.api as unknown as IOSCaptureAPI,
+			() => camera,
+		);
+		adapter.accept(source);
+		let sequence = source.sequence + 1;
+		function phase(phase: IOSCaptureSnapshot["phase"], elapsedMs = 0) {
+			adapter.accept({ ...source, sequence: ++sequence, phase, elapsedMs });
+		}
+		return {
+			adapter,
+			camera,
+			phase,
+			recording,
+			webcamPath,
+			setCurrentRecordingSession,
+			api: fixture.api,
+		};
+	}
+
+	it("records only after native confirmation and pairs a delayed webcam with the exact saved take", async () => {
+		const h = paired();
+		const ready = Promise.withResolvers<void>();
+		h.camera.prepareWebcamRecorder.mockReturnValue(ready.promise);
+		const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+		await h.adapter.startPrepared();
+		expect(h.camera.prepareWebcamRecorder).toHaveBeenCalledWith("session");
+		expect(h.camera.beginWebcamCapture).not.toHaveBeenCalled();
+		h.phase("recording", 10);
+		now.mockReturnValue(1230);
+		ready.resolve();
+		await vi.waitFor(() => expect(h.camera.beginWebcamCapture).toHaveBeenCalledOnce());
+		h.phase("recording", 240);
+		const stop = h.adapter.stop();
+		h.phase("stopping");
+		h.phase("finalising");
+		expect(await stop).toBe(h.recording);
+		expect(h.api.stop).toHaveBeenCalledOnce();
+		expect(h.camera.beginWebcamCapture).toHaveBeenCalledOnce();
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		expect(h.camera.webcamWriter.current.prepare).toHaveBeenCalledExactlyOnceWith(240);
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("starts a prepared camera even if stop immediately follows the first frame", async () => {
+		vi.spyOn(Date, "now").mockReturnValue(1000);
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		h.phase("stopping");
+		await h.adapter.stop();
+		expect(h.camera.beginWebcamCapture).toHaveBeenCalledBefore(h.camera.stopWebcamRecorder);
+		expect(h.camera.webcamWriter.current.prepare).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it("warns about a committed take that ended before confirmation without filming after Stop", async () => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("finalising");
+		await h.adapter.stop();
+		expect(h.camera.beginWebcamCapture).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+		expect(toast.warning).toHaveBeenCalledWith("Webcam unavailable");
+	});
+
+	it.each([
+		"finalising",
+		"stopping",
+		"recoveryAvailable",
+	] as const)("flushes once on %s without requesting a second native stop", async (phase) => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("recording", 40);
+		h.phase(phase);
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		h.adapter.closeCamera();
+		await Promise.resolve();
+		expect(h.camera.webcamWriter.current.cancel).not.toHaveBeenCalled();
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		expect(h.api.stop).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("flushes the writer while the native stop is waiting for the webcam", async () => {
+		const h = paired();
+		const saved = Promise.withResolvers<CommittedIOSRecording>();
+		h.api.stop.mockReturnValue(saved.promise);
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		const stop = h.adapter.stop();
+		await Promise.resolve();
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		saved.resolve(h.recording);
+		expect(await stop).toBe(h.recording);
+	});
+
+	it("does not start a late camera or republish an older file when capture ends during camera preparation", async () => {
+		const h = paired();
+		const ready = Promise.withResolvers<void>();
+		h.camera.prepareWebcamRecorder.mockReturnValue(ready.promise);
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		h.phase("stopping");
+		ready.resolve();
+		await h.adapter.stop();
+		expect(h.camera.releaseWebcamCapture).toHaveBeenCalledOnce();
+		expect(h.camera.beginWebcamCapture).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("leaves recording active when the user declines discard and never links a different session", async () => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		await h.adapter.cancel(true);
+		expect(h.camera.stopWebcamRecorder).not.toHaveBeenCalled();
+		h.api.stop.mockResolvedValue({ ...h.recording, sessionId: "different" });
+		await h.adapter.stop();
+		expect(h.camera.stopWebcamRecorder).toHaveBeenCalledOnce();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("cancels webcam writes only after the device discard is confirmed", async () => {
+		const h = paired();
+		await h.adapter.startPrepared();
+		h.phase("recording");
+		await vi.waitFor(() => expect(h.camera.beginWebcamCapture).toHaveBeenCalledOnce());
+		const writer = h.camera.webcamWriter.current;
+		expect(writer.cancel).not.toHaveBeenCalled();
+		h.adapter.accept({
+			...h.adapter.getSnapshot(),
+			sequence: 5,
+			phase: "stopping",
+			discarding: true,
+		});
+		expect(writer.cancel).toHaveBeenCalledBefore(h.camera.stopWebcamRecorder);
+		expect(h.api.stop).not.toHaveBeenCalled();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("releases the camera on failed device start", async () => {
+		const h = paired();
+		h.api.start.mockRejectedValueOnce(new Error("DEVICE_DISCONNECTED"));
+		await expect(h.adapter.startPrepared()).rejects.toThrow("DEVICE_DISCONNECTED");
+		expect(h.camera.releaseWebcamCapture).toHaveBeenCalledOnce();
+		expect(h.setCurrentRecordingSession).not.toHaveBeenCalled();
+	});
+
+	it("does not record webcam in observer windows or for disabled preferences", async () => {
+		const h = paired();
+		expect(h.adapter.capabilities.supportsWebcam).toBe(true);
+		expect(harness().adapter.capabilities.supportsWebcam).toBe(false);
+		h.phase("recording");
+		h.phase("completed");
+		expect(h.api.stop).not.toHaveBeenCalled();
+		const disabled = paired();
+		disabled.camera.enabled = false;
+		await disabled.adapter.startPrepared();
+		disabled.phase("recording");
+		await disabled.adapter.stop();
+		expect(disabled.camera.prepareWebcamRecorder).not.toHaveBeenCalled();
+		expect(disabled.setCurrentRecordingSession).not.toHaveBeenCalled();
 	});
 });

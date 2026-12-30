@@ -15,13 +15,13 @@ import {
 	setDiagnosticView,
 } from "@/lib/feedback/diagnostics";
 import { fromFileUrl, resolveVideoUrl } from "../projectPersistence";
-import { DEFAULT_WEBCAM_TIME_OFFSET_MS } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { errorSourceName, isMissingProjectRecording, projectLoadError } from "./projectLoadError";
 import {
 	applyFreshDeviceDefaults,
 	type FreshDeviceState,
 	matchingRecordingSession,
+	restoreRecordingWebcam,
 } from "./recordingCapture";
 import type { ApplyProjectOptions } from "./useProjectLifecycle";
 import type { useProjectSaveActions } from "./useProjectSaveActions";
@@ -342,15 +342,13 @@ export function useProjectOpenActions({
 				timeline,
 				restoringPreferencesRef,
 			});
-			appearance.setWebcam((previous) => ({
-				...previous,
-				hideAfterMs: undefined,
-				visibleRanges: undefined,
-				enabled: false,
-				sourcePath: null,
-				loop: false,
-				timeOffsetMs: DEFAULT_WEBCAM_TIME_OFFSET_MS,
-			}));
+			restoreRecordingWebcam(
+				appearance,
+				sourcePath,
+				session?.captureMetadata?.sourceKind === "ios-device" && session.webcamPath
+					? session
+					: null,
+			);
 			applySessionPresentation(session?.captureMetadata ? session : null);
 			project.setError(null);
 			toast.dismiss("project-open-error");
