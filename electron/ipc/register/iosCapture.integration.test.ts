@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
 	resolveDirectory: vi.fn(),
 	discard: vi.fn(),
 	approveRead: vi.fn(),
+	reveal: vi.fn(),
 	showMessageBox: vi.fn(),
 	ensureBinary: vi.fn(),
 	device: {
@@ -81,7 +82,7 @@ vi.mock("electron", () => ({
 	dialog: { showMessageBox: mocks.showMessageBox, showSaveDialog: vi.fn() },
 	powerSaveBlocker: { start: vi.fn(() => 1), stop: vi.fn() },
 	systemPreferences: { getMediaAccessStatus: () => "granted", askForMediaAccess: vi.fn() },
-	shell: { openPath: vi.fn() },
+	shell: { openPath: vi.fn(), showItemInFolder: mocks.reveal },
 	desktopCapturer: {},
 }));
 vi.mock("../../rendererServer", () => ({ getPackagedRendererBaseUrl: () => undefined }));
@@ -574,5 +575,38 @@ it("excludes a previous take from recovery while its movie is still being saved"
 	await expect(invoke("ios-capture:recovery-discard", event(h.main), previous)).rejects.toThrow(
 		"RECORDING_BUSY",
 	);
+	expect(mocks.discard).not.toHaveBeenCalled();
+});
+
+it("retries editor approval for the saved take without recording a second time", async () => {
+	const h = await register();
+	const ready = await prepare(h.main);
+	await invoke("ios-capture:start", event(h.main), ready.sessionId);
+	mocks.approveRead.mockRejectedValueOnce(new Error("approval unavailable"));
+	mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+	const result = await invoke("ios-capture:stop", event(h.main), ready.sessionId);
+	expect(result).toMatchObject({ sessionId: ready.sessionId });
+	expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+	expect(mocks.approveRead).toHaveBeenCalledTimes(2);
+	expect(h.createEditor).toHaveBeenCalledOnce();
+	expect(h.controller.getSnapshot().phase).toBe("completed");
+});
+
+it("can reveal a recovered movie when opening the editor fails", async () => {
+	const h = await register();
+	const result = recording("12345678-1234-4123-8123-123456789abc", "recovered-interruption");
+	mocks.recover.mockResolvedValueOnce(result);
+	h.createEditor.mockImplementationOnce(() => {
+		throw new Error("editor unavailable");
+	});
+	mocks.showMessageBox.mockResolvedValueOnce({ response: 1 });
+	await expect(
+		invoke("ios-capture:recover", event(h.main), {
+			sessionId: result.sessionId,
+			mode: "video-only",
+		}),
+	).resolves.toEqual(result);
+	expect(mocks.recover).toHaveBeenCalledOnce();
+	expect(mocks.reveal).toHaveBeenCalledExactlyOnceWith(result.videoPath);
 	expect(mocks.discard).not.toHaveBeenCalled();
 });

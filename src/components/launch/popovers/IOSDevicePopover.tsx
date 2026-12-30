@@ -96,21 +96,47 @@ export function IOSDevicePopover({
 	useEffect(() => {
 		if (!ios.snapshot.source && deviceVisible) requestClose("ios");
 	}, [deviceVisible, ios.snapshot.source, requestClose]);
-	const selectDevice = (source: IOSDeviceSource) => {
+	const pendingPreparation = useRef<ReturnType<typeof ios.prepare> | null>(null);
+	useEffect(
+		() => () => {
+			pendingPreparation.current = null;
+		},
+		[],
+	);
+	const prepareDevice = async (source: IOSDeviceSource, options: IOSRecordingOptions) => {
+		// The next snapshot may arrive after a second click on another device.
+		if (disabled || pendingPreparation.current) return;
 		setDeviceError(false);
-		void ios
-			.prepare(source, {
-				deviceAudio: deviceOptions.deviceAudio && source.deviceAudio !== "unavailable",
-				microphoneToken: ios.snapshot.microphones.some(
-					(mic) => mic.token === deviceOptions.microphoneToken,
-				)
-					? deviceOptions.microphoneToken
-					: null,
-			})
-			.catch(() => {
-				setDeviceError(true);
-				if (ios.getSnapshot().source) requestOpen("ios");
-			});
+		const request = ios.prepare(source, options);
+		pendingPreparation.current = request;
+		try {
+			await request;
+		} catch {
+			if (pendingPreparation.current !== request) return;
+			const current = ios.getSnapshot();
+			const sameSession =
+				current.sessionId === ios.snapshot.sessionId &&
+				current.generation === ios.snapshot.generation;
+			const failedSelection =
+				current.phase === "failed" &&
+				current.source?.id === source.id &&
+				current.source.generation === source.generation;
+			if (!sameSession && !failedSelection) return;
+			setDeviceError(true);
+			if (current.source) requestOpen("ios");
+		} finally {
+			if (pendingPreparation.current === request) pendingPreparation.current = null;
+		}
+	};
+	const selectDevice = (source: IOSDeviceSource) => {
+		void prepareDevice(source, {
+			deviceAudio: deviceOptions.deviceAudio && source.deviceAudio !== "unavailable",
+			microphoneToken: ios.snapshot.microphones.some(
+				(mic) => mic.token === deviceOptions.microphoneToken,
+			)
+				? deviceOptions.microphoneToken
+				: null,
+		});
 	};
 	if (!ios.snapshot.source) {
 		if (!promptDevices.length && !discoveryError) return null;
@@ -216,7 +242,7 @@ export function IOSDevicePopover({
 					refreshing={refreshingDevices || ios.snapshot.phase === "discovering"}
 					onSelectDevice={selectDevice}
 					onOptionsChange={(options) => {
-						setDeviceError(false);
+						if (disabled || pendingPreparation.current) return;
 						setDeviceOptions(options);
 						try {
 							localStorage.setItem(
@@ -227,14 +253,12 @@ export function IOSDevicePopover({
 							/* Keep session preference if storage is unavailable. */
 						}
 						if (ios.snapshot.source)
-							void ios
-								.prepare(
-									ios.snapshot.devices.find(
-										(device) => device.id === ios.snapshot.source?.id,
-									) ?? ios.snapshot.source,
-									options,
-								)
-								.catch(() => setDeviceError(true));
+							void prepareDevice(
+								ios.snapshot.devices.find(
+									(device) => device.id === ios.snapshot.source?.id,
+								) ?? ios.snapshot.source,
+								options,
+							);
 					}}
 					onRetry={() => void refreshDevices()}
 					onRelease={() => void ios.release().catch(() => setDeviceError(true))}

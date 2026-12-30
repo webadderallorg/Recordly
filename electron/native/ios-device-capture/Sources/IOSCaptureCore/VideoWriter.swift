@@ -83,6 +83,7 @@ public enum VideoFormatPolicy {
 public final class VideoWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
+    private lazy var writes = MediaWriteQueue(writer: writer, input: input)
     public let format: IOSVideoFormat
     public let mode: String
     private var boundary: VideoBoundary
@@ -125,13 +126,10 @@ public final class VideoWriter {
             guard writer.startWriting() else { throw CaptureFailure("WRITER_FAILED") }
             writer.startSession(atSourceTime: pts); firstHostTime = pts
         }
-        if let pending { try appendNow(pending) }
+        if let pending { try writes.append(pending, reservingTail: sample) }
         pending = sample; maxPTS = maxPTS.isNumeric ? CMTimeMaximum(maxPTS, pts) : pts
         sampleCount += 1
         return true
-    }
-    private func appendNow(_ sample: CMSampleBuffer) throws {
-        guard writer.status == .writing, input.isReadyForMoreMediaData, input.append(sample) else { throw CaptureFailure("WRITER_FAILED") }
     }
     public func finish(at stop: CMTime, completion: @escaping (Result<Void, Error>) -> Void) {
         do {
@@ -149,7 +147,7 @@ public final class VideoWriter {
             info.duration = CMTimeSubtract(stop, pts)
             var extended: CMSampleBuffer?
             guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: pending, sampleTimingEntryCount: 1, sampleTimingArray: &info, sampleBufferOut: &extended) == noErr, let extended else { throw CaptureFailure("WRITER_FAILED") }
-            try appendNow(extended); self.pending = nil; endHostTime = stop
+            try writes.finish(finalSample: extended); self.pending = nil; endHostTime = stop
             writer.endSession(atSourceTime: stop); input.markAsFinished()
             writer.finishWriting { [writer] in completion(writer.status == .completed ? .success(()) : .failure(CaptureFailure("FINALIZATION_FAILED"))) }
         } catch {

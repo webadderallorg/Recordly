@@ -105,7 +105,7 @@ async function checkpointFixture(missing = false) {
 	);
 	const registry = new IOSRecoveryRegistry({ inspectMedia }, true);
 	expect((await registry.scan(root))[0]?.status).toBe("recoverable-video");
-	return { registry, storage };
+	return { registry, storage, root };
 }
 it("discards a partial journal backed by a valid native checkpoint without recovery", async () => {
 	const { registry, storage } = await checkpointFixture();
@@ -208,4 +208,24 @@ it("recovers a missing journal from the matching terminal checkpoint", async () 
 	const { registry, storage } = await checkpointFixture(true);
 	await registry.recover({ sessionId: id, mode: "video-only" });
 	expect(JSON.parse(await fs.readFile(storage.journalPath, "utf8")).state).toBe("committed");
+});
+
+it.each(["{}", "null"])("allows discard after a checkpoint reconstructs %s", async (damaged) => {
+	const { registry, storage, root } = await checkpointFixture();
+	await fs.writeFile(storage.journalPath, damaged);
+	expect(await registry.scan(root)).toHaveLength(1);
+	await registry.discard(id);
+	await expect(fs.stat(storage.directory)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it.each([
+	{ state: "committed" },
+	{ sessionId: "other" },
+	{ version: 2 },
+])("preserves an incompatible journal %j", async (journal) => {
+	const { registry, storage, root } = await checkpointFixture();
+	await fs.writeFile(storage.journalPath, JSON.stringify(journal));
+	await expect(registry.discard(id)).rejects.toThrow();
+	await expect(registry.recover({ sessionId: id, mode: "video-only" })).rejects.toThrow();
+	expect(await registry.scan(root)).toEqual([]);
+	expect(await fs.readFile(storage.journalPath, "utf8")).toBe(JSON.stringify(journal));
 });

@@ -106,6 +106,39 @@ it("keeps device metadata without a webcam", async () => {
 	expect(result?.hideOverlayCursorByDefault).toBe(true);
 	expect(result?.webcamPath).toBeNull();
 });
+it.skipIf(process.platform === "win32")(
+	"rejects an iOS commit if syncing the renamed manifest directory fails and allows retry",
+	async () => {
+		const session = await fixture();
+		const parent = path.dirname(session.videoPath);
+		const handle = await fs.open(parent, "r");
+		const failure = new Error("directory sync failed");
+		vi.spyOn(handle, "sync").mockRejectedValueOnce(failure);
+		const open = vi.spyOn(fs, "open").mockResolvedValueOnce(handle);
+		const write = vi.spyOn(fs, "writeFile");
+		try {
+			await expect(persistRecordingSessionManifest(session)).rejects.toBe(failure);
+			expect(open).toHaveBeenCalledWith(parent, "r");
+			expect(write).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.any(String),
+				expect.objectContaining({ flush: true }),
+			);
+			expect(handle.fd).toBe(-1);
+			await expect(resolveRecordingSessionManifest(session.videoPath)).resolves.toMatchObject(
+				{
+					captureMetadata: metadata,
+				},
+			);
+			expect((await fs.readdir(parent)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+		} finally {
+			open.mockRestore();
+			write.mockRestore();
+			await handle.close();
+		}
+		await expect(persistRecordingSessionManifest(session)).resolves.toBeUndefined();
+	},
+);
 it("ignores malformed optional provenance and rejects linked traversal or symlinks", async () => {
 	const session = await fixture();
 	const manifest = getRecordingSessionManifestPath(session.videoPath);

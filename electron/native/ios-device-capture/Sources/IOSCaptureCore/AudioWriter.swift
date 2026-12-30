@@ -5,6 +5,7 @@ import CoreMedia
 public final class AudioWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
+    private lazy var writes = MediaWriteQueue(writer: writer, input: input)
     private let description: CMFormatDescription
     public let sampleRate: Double
     public let channels: Int
@@ -35,7 +36,7 @@ public final class AudioWriter {
             try appendSilence(until: pts)
             gaps.append(["start": try jsonObject(NativeTime(CMTimeSubtract(endHostTime, firstHostTime))), "duration": try jsonObject(NativeTime(CMTimeSubtract(pts, endHostTime))), "representedInMedia": true])
         }
-        guard writer.status == .writing, input.isReadyForMoreMediaData, input.append(sample) else { throw CaptureFailure("WRITER_FAILED") }
+        try writes.append(sample)
         endHostTime = CMTimeAdd(pts, duration); sampleCount += CMSampleBufferGetNumSamples(sample)
     }
     private func appendSilence(until stop: CMTime) throws {
@@ -48,9 +49,18 @@ public final class AudioWriter {
         var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: Int32(sampleRate)), presentationTimeStamp: endHostTime, decodeTimeStamp: .invalid)
         var size = channels * 2
         var silence: CMSampleBuffer?
-        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: description, sampleCount: frames, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &silence) == noErr, let silence, input.isReadyForMoreMediaData, input.append(silence) else { throw CaptureFailure("WRITER_FAILED") }
+        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: description, sampleCount: frames, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &silence) == noErr, let silence else { throw CaptureFailure("WRITER_FAILED") }
+        try writes.append(silence)
     }
     public func finish(completion: @escaping (Result<Void, Error>) -> Void) {
+        do { try writes.finish() }
+        catch {
+            input.markAsFinished()
+            if writer.status == .writing {
+                writer.finishWriting { completion(.failure(error)) }
+            } else { completion(.failure(error)) }
+            return
+        }
         input.markAsFinished()
         writer.finishWriting { [writer] in completion(writer.status == .completed && self.sampleCount > 0 ? .success(()) : .failure(CaptureFailure("FINALIZATION_FAILED"))) }
     }

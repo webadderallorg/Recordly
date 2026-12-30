@@ -161,6 +161,15 @@ async function writeIOSJournal(
 		await fs.rm(temporary, { force: true });
 	}
 }
+export function canRepairIOSJournal(error: unknown): boolean {
+	return (
+		error instanceof SyntaxError ||
+		(error instanceof Error &&
+			(error.message === "INVALID_JOURNAL" ||
+				(error as NodeJS.ErrnoException).code === "ENOENT"))
+	);
+}
+
 export async function readIOSJournal(storage: IOSSessionStorage): Promise<IOSCaptureJournal> {
 	const journal = JSON.parse(
 		await fs.readFile(await resolveIOSArtifact(storage, "capture-journal.json"), "utf8"),
@@ -177,17 +186,22 @@ export async function readIOSJournal(storage: IOSSessionStorage): Promise<IOSCap
 		"failed",
 	];
 	if (
+		!journal ||
 		journal.version !== 1 ||
 		journal.sessionId !== storage.sessionId ||
 		!states.includes(journal.state) ||
-		typeof journal.createdAt !== "string"
-	)
+		typeof journal.createdAt !== "string" ||
+		(journal.committedFile !== undefined &&
+			!["recording.mov", "source-video.mov"].includes(journal.committedFile))
+	) {
+		if (journal?.state === "committed" || journal?.committedFile !== undefined)
+			throw new Error("ALREADY_COMMITTED");
+		if (journal?.sessionId !== undefined && journal.sessionId !== storage.sessionId)
+			throw new Error("INVALID_SESSION");
+		if (journal?.version !== undefined && journal.version !== 1)
+			throw new Error("UNSUPPORTED_JOURNAL");
 		throw new Error("INVALID_JOURNAL");
-	if (
-		journal.committedFile !== undefined &&
-		!["recording.mov", "source-video.mov"].includes(journal.committedFile)
-	)
-		throw new Error("INVALID_JOURNAL");
+	}
 	return journal;
 }
 const journalWrites = new Map<string, Promise<void>>();
@@ -245,7 +259,7 @@ export async function repairIOSJournal(
 		if (journal.state === "committed") throw new Error("ALREADY_COMMITTED");
 		return;
 	} catch (error) {
-		if ((error as Error).message === "ALREADY_COMMITTED") throw error;
+		if (!canRepairIOSJournal(error)) throw error;
 	}
 	await writeIOSJournal(storage, {
 		version: 1,

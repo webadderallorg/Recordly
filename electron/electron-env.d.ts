@@ -975,12 +975,20 @@ interface Window {
 			error?: string;
 		}>;
 		prepareCheckpointMedia: (media: {
+			captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
 			videoPath: string;
 			webcamPath?: string | null;
 			timeOffsetMs?: number;
 		}) => Promise<
 			| { success: false }
-			| { success: true; token: string; session: { hideOverlayCursorByDefault?: boolean } }
+			| {
+					success: true;
+					token: string;
+					session: {
+						captureMetadata?: import("../src/shared/iosCapture").CaptureMetadata;
+						hideOverlayCursorByDefault?: boolean;
+					};
+			  }
 		>;
 		commitCheckpointMedia: (token: string) => boolean;
 		setCurrentVideoPath: (

@@ -44,6 +44,7 @@ vi.mock("../project/session", () => ({
 	persistRecordingSessionManifest: mocks.persistSession,
 }));
 
+import { iosCaptureMetadata } from "../../../src/shared/__fixtures__/iosCaptureMetadata";
 import { recordingEditorLoading } from "../../recordingEditorLoading";
 import { registerProjectHandlers } from "./project";
 
@@ -180,11 +181,30 @@ it("keeps abandoned restores inert and accepts a prepared session only in its or
 	await open(trusted, "/newer.mp4");
 	expect(commit(first.token)).toBe(false);
 	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/newer.mp4" } });
-	const second = await prepare(trusted, { videoPath: "/approved/video.mp4" });
+	const second = await prepare(trusted, {
+		videoPath: "/approved/video.mp4",
+		captureMetadata: iosCaptureMetadata,
+	});
 	expect(commit(second.token)).toBe(true);
-	expect(await session(trusted)).toMatchObject({ session: { videoPath: "/approved/video.mp4" } });
+	expect(await session(trusted)).toMatchObject({
+		session: { videoPath: "/approved/video.mp4", captureMetadata: iosCaptureMetadata },
+	});
 	expect(commit(second.token)).toBe(false);
 	expect(mocks.persistSession).not.toHaveBeenCalled();
+});
+
+it("prefers validated checkpoint metadata over a stale sidecar and rejects malformed overrides", async () => {
+	const videoPath = "/approved/video.mp4";
+	const sidecar = { ...iosCaptureMetadata, deviceAudioRecorded: true };
+	mocks.resolveSession.mockResolvedValue({ videoPath, captureMetadata: sidecar });
+	const prepare = handlers.get("prepare-checkpoint-media")!;
+	const valid = await prepare(trusted, { videoPath, captureMetadata: iosCaptureMetadata });
+	expect(valid.session.captureMetadata).toEqual(iosCaptureMetadata);
+	const malformed = await prepare(trusted, {
+		videoPath,
+		captureMetadata: { ...iosCaptureMetadata, extra: "unsupported" },
+	});
+	expect(malformed.session.captureMetadata).toEqual(sidecar);
 });
 
 it("preserves external media approvals and binds the reveal to the blocked owner", async () => {

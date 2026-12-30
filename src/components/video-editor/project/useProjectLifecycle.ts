@@ -1,5 +1,4 @@
 /* biome-ignore-all lint/correctness/useExhaustiveDependencies: editor domain setters and refs are stable. */
-import { normalizeProjectCaptureMetadata } from "../projectPersistence";
 import {
 	type Dispatch,
 	type MutableRefObject,
@@ -18,6 +17,7 @@ import {
 	createProjectData,
 	deriveNextId,
 	fromFileUrl,
+	normalizeProjectCaptureMetadata,
 	normalizeSavedProjectEditor,
 	resolveVideoUrl,
 	stripPersistedDevMotionBlurSettings,
@@ -99,6 +99,7 @@ export function useProjectLifecycle(input: Input) {
 			const { project, appearance, timeline, refs } = current;
 			if (!validateProjectData(candidate)) return false;
 			const loadedProject = candidate;
+			const captureMetadata = normalizeProjectCaptureMetadata(loadedProject.captureMetadata);
 			const sourcePath = fromFileUrl(loadedProject.videoPath);
 			const persistedEditor = stripPersistedDevMotionBlurSettings(loadedProject.editor ?? {});
 			const normalizedEditor = normalizeSavedProjectEditor(
@@ -128,6 +129,7 @@ export function useProjectLifecycle(input: Input) {
 			let presentation: Parameters<Input["applySessionPresentation"]>[0] = null;
 			if (restoringCheckpoint) {
 				const restored = await window.electronAPI.prepareCheckpointMedia({
+					captureMetadata,
 					videoPath: sourcePath,
 					webcamPath: editor.webcam.sourcePath,
 					timeOffsetMs: editor.webcam.timeOffsetMs,
@@ -140,9 +142,7 @@ export function useProjectLifecycle(input: Input) {
 					{
 						videoPath: sourcePath,
 						webcamPath: editor.webcam.sourcePath,
-						captureMetadata: normalizeProjectCaptureMetadata(
-							loadedProject.captureMetadata,
-						),
+						captureMetadata,
 						timeOffsetMs: editor.webcam.timeOffsetMs,
 					},
 					{ preserveProjectPath: Boolean(path) },
@@ -152,7 +152,7 @@ export function useProjectLifecycle(input: Input) {
 				presentation = session?.success ? session.session : null;
 			} else {
 				const result = await window.electronAPI.setCurrentVideoPath(sourcePath, {
-					captureMetadata: normalizeProjectCaptureMetadata(loadedProject.captureMetadata),
+					captureMetadata,
 					preserveProjectPath: Boolean(path),
 				});
 				if (!result.success) throw new Error("Could not load project media");
@@ -178,9 +178,7 @@ export function useProjectLifecycle(input: Input) {
 			project.setError(null);
 			project.setVideoSourcePath(sourcePath);
 			project.setCurrentProjectPath(path ?? null);
-			project.setCaptureMetadata(
-				normalizeProjectCaptureMetadata(loadedProject.captureMetadata),
-			);
+			project.setCaptureMetadata(captureMetadata);
 			project.setVideoPath(videoUrl);
 			project.setOpenedSavedProject(true);
 
@@ -294,7 +292,7 @@ export function useProjectLifecycle(input: Input) {
 							current.buildPersistedEditorState(appliedEditor),
 							loadedProject.projectId,
 							persistEditorHistory(restoredHistory),
-							loadedProject.captureMetadata,
+							captureMetadata,
 						),
 					),
 				);

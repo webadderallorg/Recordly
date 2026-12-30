@@ -41,7 +41,25 @@ final class ControlOutput {
         }
         pending.removeAll(keepingCapacity: true); offset = 0
     }
-    func finish() { queue.sync { drain() } }
+    func finish() {
+        queue.sync {
+            timer.cancel()
+            // The parent may be busy during shutdown. Keep stdout nonblocking so a
+            // stalled reader cannot hold the helper open indefinitely.
+            let deadline = DispatchTime.now() + .seconds(2)
+            var descriptor = pollfd(fd: STDOUT_FILENO, events: Int16(POLLOUT), revents: 0)
+            while !closed && offset < pending.count {
+                drain()
+                guard !closed, offset < pending.count else { return }
+                let now = DispatchTime.now()
+                guard now < deadline else { return }
+                let remaining = deadline.uptimeNanoseconds - now.uptimeNanoseconds
+                let ready = poll(&descriptor, 1, Int32((remaining + 999_999) / 1_000_000))
+                if ready < 0 && errno == EINTR { continue }
+                guard ready > 0, descriptor.revents & Int16(POLLOUT) != 0 else { return }
+            }
+        }
+    }
 }
 let engine = CaptureEngine()
 let output = ControlOutput()

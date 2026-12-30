@@ -895,3 +895,28 @@ it.each([
 	expect(h.controller.getCommitted()).toBeUndefined();
 	expect(getRecordingLease()).toBeNull();
 });
+
+it.each([
+	"save",
+	"fail",
+])("settles start when native finalization precedes recordingStarted (%s)", async (outcome) => {
+	const h = harness();
+	if (outcome === "fail") h.finalize.mockRejectedValueOnce(new Error("FINALIZATION_FAILED"));
+	const id = await h.ready();
+	const start = h.controller.start(id);
+	await vi.waitFor(() => expect(h.requests.some((r) => r.command === "start")).toBe(true));
+	h.nativeFinished();
+	const stop = h.controller.stop(id);
+	if (outcome === "fail") {
+		await expect(stop).rejects.toThrow("FINALIZATION_FAILED");
+		expect(h.controller.getSnapshot().phase).toBe("recoveryAvailable");
+	} else {
+		expect((await stop).sessionId).toBe(id);
+		expect(h.committed).toHaveBeenCalledOnce();
+	}
+	await expect(Promise.race([start, Promise.resolve("unsettled")])).resolves.toMatchObject({
+		sessionId: id,
+		phase: "finalising",
+		acceptedVideoSamples: 1,
+	});
+});

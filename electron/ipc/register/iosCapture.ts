@@ -18,6 +18,7 @@ import {
 	type IOSMediaInspection,
 	parseIOSCaptureCommand,
 } from "../../../src/shared/iosCapture";
+import { nativeT } from "../../nativeI18n";
 import { getPackagedRendererBaseUrl } from "../../rendererServer";
 import { getHudOverlayWindow } from "../../windows";
 import { ensureIOSDeviceCaptureHelperBinary } from "../paths/binaries";
@@ -109,14 +110,34 @@ export function registerIOSCaptureHandlers(input: {
 	const watched = new Set<WebContents>();
 	let powerId: number | undefined;
 	const editorHandoff = new IOSRecordingHandoff(async (recording) => {
-		await rememberApprovedLocalReadPath(recording.videoPath);
-		setCurrentProjectPath(null);
-		setCurrentVideoPath(recording.videoPath);
-		setCurrentRecordingSession(recording);
-		for (const win of BrowserWindow.getAllWindows()) {
-			if (!win.isDestroyed()) win.webContents.send("recording-session-changed", recording);
+		// Native and recovered movies are already committed. Retry only the editor handoff.
+		for (;;) {
+			try {
+				await rememberApprovedLocalReadPath(recording.videoPath);
+				setCurrentProjectPath(null);
+				setCurrentVideoPath(recording.videoPath);
+				setCurrentRecordingSession(recording);
+				input.createEditorWindow();
+				break;
+			} catch {
+				const { response } = await dialog.showMessageBox({
+					type: "warning",
+					message: nativeT("iosEditorOpenFailed"),
+					detail: recording.videoPath,
+					buttons: [nativeT("iosRetryOpen"), nativeT("iosShowInFinder")],
+					defaultId: 0,
+					cancelId: 1,
+				});
+				if (response !== 0) {
+					shell.showItemInFolder(recording.videoPath);
+					return;
+				}
+			}
 		}
-		input.createEditorWindow();
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (!win.isDestroyed() && !win.webContents.isDestroyed())
+				win.webContents.send("recording-session-changed", recording);
+		}
 	});
 	const handoff = (recording: CommittedIOSRecording) => editorHandoff.run(recording);
 	const inspectMedia = async (filePath: string): Promise<IOSMediaInspection> => {

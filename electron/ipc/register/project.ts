@@ -1303,6 +1303,8 @@ export function registerProjectHandlers(onEditorOpen?: (sender: Electron.WebCont
 		if (currentProjectContextVersion !== version) return { success: false };
 		const session = {
 			...source,
+			captureMetadata:
+				normalizeCaptureMetadata(media.captureMetadata) ?? source?.captureMetadata,
 			videoPath,
 			webcamPath,
 			timeOffsetMs: normalizeRecordingTimeOffsetMs(media.timeOffsetMs),

@@ -77,8 +77,18 @@ async function writeRecordingSessionManifest(session: RecordingSessionData): Pro
 			encoding: "utf-8",
 			flag: "wx",
 			mode: 0o600,
+			flush: Boolean(captureMetadata),
 		});
 		await fs.rename(temporaryPath, manifestPath);
+		// The iOS journal can commit only after both the file and its new name are durable.
+		if (captureMetadata && process.platform !== "win32") {
+			const directory = await fs.open(path.dirname(manifestPath), "r");
+			try {
+				await directory.sync();
+			} finally {
+				await directory.close();
+			}
+		}
 	} finally {
 		await fs.rm(temporaryPath, { force: true });
 	}

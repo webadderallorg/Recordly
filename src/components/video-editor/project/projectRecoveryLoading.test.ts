@@ -23,6 +23,7 @@ vi.mock("../projectPersistence", async (original) => ({
 	resolveVideoUrl: vi.fn(),
 }));
 
+import { iosCaptureMetadata } from "@/shared/__fixtures__/iosCaptureMetadata";
 import { toast } from "@/components/ui/toast";
 import { useInitialEditorSource } from "./useInitialEditorSource";
 import { useProjectLifecycle } from "./useProjectLifecycle";
@@ -335,7 +336,12 @@ it("leaves renderer state and active transcription untouched when the native ses
 		appearance: { webcam: {} },
 		applySessionPresentation,
 	} as unknown as Parameters<typeof useProjectLifecycle>[0]);
-	const project = { ...recoveredProject, version: 2, editor: { clipRegions: [] } };
+	const project = {
+		...recoveredProject,
+		version: 2,
+		editor: { clipRegions: [] },
+		captureMetadata: iosCaptureMetadata,
+	};
 	expect(
 		await lifecycle.applyLoadedProject(
 			project,
@@ -345,6 +351,9 @@ it("leaves renderer state and active transcription untouched when the native ses
 			beforeRestore,
 		),
 	).toBe(false);
+	expect(window.electronAPI.prepareCheckpointMedia).toHaveBeenCalledWith(
+		expect.objectContaining({ captureMetadata: iosCaptureMetadata }),
+	);
 	expect(commitCheckpointMedia).toHaveBeenCalledWith("deferred");
 	expect(applySessionPresentation).not.toHaveBeenCalled();
 	expect(beforeRestore).not.toHaveBeenCalled();

@@ -673,7 +673,14 @@ export class IOSCaptureController {
 		this.savingSessions.add(storage.sessionId);
 		this.finalization = (async () => {
 			try {
-				this.update({ phase: "finalising" });
+				// A first-sample checkpoint failure can finalize valid video before
+				// recordingStarted. Return its actual state without claiming a live take.
+				this.update({
+					phase: "finalising",
+					acceptedVideoSamples: result.video.sampleCount,
+				});
+				this.startWait?.resolve(this.getSnapshot());
+				this.startWait = undefined;
 				if (this.discardRequested) {
 					await this.closeHelper();
 					await this.deps.discard(storage);
