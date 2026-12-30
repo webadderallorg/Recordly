@@ -577,6 +577,76 @@ describe("normalizePresentationTimestamps & resolveAdjacentFrameTimelineTime", (
 		);
 	});
 
+	it("steps backward from the exact picture held at a rounded final endpoint", () => {
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				clipRegions: [
+					{
+						id: "a",
+						startMs: 0,
+						endMs: 500,
+						sourceStartMs: 0,
+						sourceEndMs: 999,
+						speed: 2,
+					},
+				],
+				sourceFrameTimestampsSeconds: [0, 0.96, 0.999, 2],
+				timelineDurationSeconds: 0.5,
+				currentTimeSeconds: 0.5,
+				direction: "backward",
+			}),
+		).toBe(0);
+	});
+
+	it("can reach a final picture projected beyond the rounded timeline duration", () => {
+		const options = {
+			clipRegions: [
+				{ id: "a", startMs: 0, endMs: 250, sourceStartMs: 0, sourceEndMs: 1001, speed: 4 },
+			],
+			sourceFrameTimestampsSeconds: [0, 29 / 30, 1.0005, 2],
+			timelineDurationSeconds: 0.25,
+		};
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				...options,
+				currentTimeSeconds: 29 / 120,
+				direction: "forward",
+			}),
+		).toBe(0.25);
+		expect(
+			resolveAdjacentFrameTimelineTime({
+				...options,
+				currentTimeSeconds: 0.25,
+				direction: "backward",
+			}),
+		).toBeCloseTo(29 / 120, 8);
+	});
+
+	it("steps into the preceding clip when its exact out-point rounds down at a cut", () => {
+		for (const sourceFrameTimestampsSeconds of [[0, 29 / 30, 1, 2], null]) {
+			expect(
+				resolveAdjacentFrameTimelineTime({
+					clipRegions: [
+						{
+							id: "a",
+							startMs: 0,
+							endMs: 250,
+							sourceStartMs: 0,
+							sourceEndMs: 1001,
+							speed: 4,
+						},
+						{ id: "b", startMs: 250, endMs: 1000, sourceStartMs: 2000, speed: 1 },
+					],
+					sourceFrameTimestampsSeconds,
+					fallbackFps: 30,
+					timelineDurationSeconds: 1,
+					currentTimeSeconds: 0.25,
+					direction: "backward",
+				}),
+			).toBeCloseTo(29 / 120, 8);
+		}
+	});
+
 	it("respects an exact source out-point when a retimed timeline rounds up", () => {
 		const options = {
 			timelineDurationSeconds: 1,

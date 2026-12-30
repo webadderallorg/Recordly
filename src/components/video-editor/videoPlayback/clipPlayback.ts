@@ -2,6 +2,7 @@ import { enablePitchPreservingPlayback } from "@/lib/mediaTiming";
 import {
 	type ClipRegion,
 	findClipAtTimelineTime,
+	getClipSourceEndMs,
 	getClipSourceStartMs,
 	getTimelineDurationMs,
 	sortClipRegions,
@@ -50,6 +51,7 @@ export function createClipPlayback({
 					clip.startMs,
 					clip.endMs,
 					getClipSourceStartMs(clip),
+					getClipSourceEndMs(clip),
 					clip.speed,
 				])
 			: null;
@@ -98,8 +100,13 @@ export function createClipPlayback({
 		const clip = findPreviewClipAtTimelineTime(timeMs, clips);
 		const nextPlaybackKey = playbackKey(clip);
 		const mappingChanged = nextPlaybackKey !== activePlaybackKey;
+		// Retiming can round the displayed duration up or down by a fraction
+		// of a millisecond. Respect the original exclusive source boundary.
+		const atEnd = clip && timeMs >= clip.endMs - 1e-7;
 		const sourceMs = clip
-			? getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed
+			? atEnd
+				? getClipSourceEndMs(clip)
+				: getClipSourceStartMs(clip) + (timeMs - clip.startMs) * clip.speed
 			: null;
 		if (clip && sourceMs !== null) {
 			enablePitchPreservingPlayback(video);
@@ -113,7 +120,6 @@ export function createClipPlayback({
 			if (seek || mappingChanged) {
 				// Clip out-points are exclusive. At the final timeline endpoint,
 				// request a frame inside the clip, not EOF or the following footage.
-				const atEnd = timeMs >= clip.endMs - 1e-7;
 				const targetMs = atEnd
 					? Math.max(getClipSourceStartMs(clip), sourceMs - 0.001)
 					: sourceMs;

@@ -390,6 +390,26 @@ describe("clip timeline playback", () => {
 		expect(video.currentTime).toBeGreaterThan(6.999);
 	});
 
+	it("keeps the preview inside the exact out-point when retiming rounds up", () => {
+		const clip = {
+			id: "a",
+			startMs: 0,
+			endMs: 500,
+			sourceStartMs: 0,
+			sourceEndMs: 999,
+			speed: 2,
+		};
+		const { playback, video, onTime } = setup([clip]);
+		playback.seek(0.5);
+		expect(video.currentTime).toBeCloseTo(0.998999, 8);
+		expect(onTime).toHaveBeenLastCalledWith(0.5, 0.999);
+
+		// Changing only the source trim can leave the rounded timeline length unchanged.
+		clip.sourceEndMs = 1000;
+		playback.refresh();
+		expect(video.currentTime).toBeCloseTo(0.999999, 8);
+	});
+
 	it("keeps real gaps black, chooses the next clip at cuts, and holds only the final endpoint", () => {
 		const clips = [
 			{ id: "a", startMs: 0, endMs: 1000, speed: 1 },

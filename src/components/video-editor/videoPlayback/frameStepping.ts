@@ -270,17 +270,27 @@ function getClipSourceBoundsSeconds(clip: ClipRegion) {
 	return { clipStartSec, clipEndSec, clipSourceStartSec, clipSourceEndSec };
 }
 
+// The final preview holds the exact source out-point, but a frame selected
+// inside a clip must also project strictly before its rounded timeline end.
+function getSelectableSourceEndSeconds(clip: ClipRegion): number {
+	return Math.min(getClipSourceEndMs(clip) / 1000, toSourceTimeSeconds(clip, clip.endMs / 1000));
+}
+
 function getLastFrameTimelineInClip(pts: ArrayLike<number>, clip: ClipRegion): number {
-	const { clipStartSec, clipSourceStartSec, clipSourceEndSec } = getClipSourceBoundsSeconds(clip);
-	const lastIdx = findFrameIndexBefore(pts, clipSourceEndSec);
+	const { clipStartSec, clipSourceStartSec } = getClipSourceBoundsSeconds(clip);
+	const lastIdx = findFrameIndexBefore(pts, getSelectableSourceEndSeconds(clip));
 	if (lastIdx < 0) {
 		return clipStartSec;
 	}
 	return toTimelineTimeSeconds(clip, Math.max(clipSourceStartSec, pts[lastIdx]));
 }
 
-function getFallbackLastFrameTimelineInClip(clip: ClipRegion, safeFps: number): number {
-	const { clipStartSec, clipSourceEndSec } = getClipSourceBoundsSeconds(clip);
+function getFallbackLastFrameTimelineInClip(
+	clip: ClipRegion,
+	safeFps: number,
+	clipSourceEndSec = getSelectableSourceEndSeconds(clip),
+): number {
+	const clipStartSec = clip.startMs / 1000;
 	// A trimmed out-point may fall between estimated source frames.
 	const lastIndex = Math.floor((clipSourceEndSec - FRAME_TIME_EPSILON_SEC) * safeFps);
 	return Math.max(clipStartSec, toTimelineTimeSeconds(clip, lastIndex / safeFps));
@@ -387,7 +397,11 @@ export function resolveAdjacentFrameTimelineTime({
 				const delta = 1 / (safeFps * getSafeClipSpeed(clip));
 				const displayedTime =
 					safeCurrent >= clipEndSec - FRAME_TIME_EPSILON_SEC
-						? getFallbackLastFrameTimelineInClip(clip, safeFps)
+						? getFallbackLastFrameTimelineInClip(
+								clip,
+								safeFps,
+								getClipSourceEndMs(clip) / 1000,
+							)
 						: safeCurrent;
 				const candidate = displayedTime - delta;
 				if (candidate > clipStartSec + FRAME_TIME_EPSILON_SEC) {
@@ -421,7 +435,10 @@ export function resolveAdjacentFrameTimelineTime({
 					nextIdx < pts.length &&
 					pts[nextIdx] < clipSourceEndSec - FRAME_TIME_EPSILON_SEC
 				) {
-					return Math.min(safeDuration, toTimelineTimeSeconds(clip, pts[nextIdx]));
+					const target = toTimelineTimeSeconds(clip, pts[nextIdx]);
+					if (target < clipEndSec || i === clips.length - 1) {
+						return Math.min(safeDuration, clipEndSec, target);
+					}
 				}
 				if (i + 1 < clips.length) {
 					return Math.min(safeDuration, clips[i + 1].startMs / 1000);
