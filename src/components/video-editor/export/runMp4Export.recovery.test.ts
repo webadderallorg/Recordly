@@ -712,6 +712,28 @@ describe("webcam background blur fallback", () => {
 		expect(mocks.saveBlob).not.toHaveBeenCalled();
 		expect(toast.warning).not.toHaveBeenCalled();
 	});
+	it.each(["agent", "cli"])("blocks unblurred MP4 output for %s", async (destination) => {
+		const { value, input } = context();
+		if (destination === "agent") value.options = { agentOutputPath: "/tmp/agent.mp4" };
+		else {
+			input.smokeExportConfig.enabled = true;
+			vi.stubGlobal("window", { close: vi.fn() });
+		}
+		try {
+			mocks.modernExport.mockImplementationOnce(async () => {
+				mocks.modernConstruct.mock.calls[0][0].onWebcamBackgroundBlurWarning();
+				return { success: true, blob: new Blob(["unblurred"]) };
+			});
+			await runMp4Export(value);
+			expect(input.exportSession.setExportError).toHaveBeenCalledWith(
+				expect.stringContaining("Background blur is unavailable."),
+			);
+			expect(mocks.saveBlob).not.toHaveBeenCalled();
+			expect(value.recordSuccessfulExport).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 	it("keeps the local fallback and warns only once across recovery", async () => {
 		const { value } = context();
 		mocks.modernExport.mockImplementationOnce(async () => {

@@ -15,6 +15,7 @@ import type { useTimelineState } from "../state/useTimelineState";
 import type { CursorTelemetryPoint, SpeedRegion, ZoomRegion } from "../types";
 import type { VideoPlaybackRef } from "../VideoPlayback";
 import { summarizeErrorMessage } from "../videoEditorUtils";
+import type { ExportBranchContext } from "./exportBranchContext";
 import type { PendingExportSave } from "./exportPersistence";
 import type { useExportSession } from "./useExportSession";
 import type { useExportSettings } from "./useExportSettings";
@@ -108,11 +109,12 @@ export function trackOmittedExportLayers(
 	};
 }
 
-export function createWebcamBlurFallbackHandler(sharing: boolean) {
+export function createWebcamBlurFallbackHandler({ input, options }: ExportBranchContext) {
+	const unattended = options?.agentOutputPath !== undefined || input.smokeExportConfig.enabled;
 	let warned = false;
 	return () => {
-		// Shared exports upload immediately, without a local review step.
-		if (sharing)
+		// A UI warning cannot protect a shared upload or an unattended output file.
+		if (unattended || options?.destination === "share")
 			throw new Error(
 				translate(
 					"settings.effects.webcamBackgroundBlurUnavailable",

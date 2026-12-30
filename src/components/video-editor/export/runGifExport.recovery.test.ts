@@ -74,9 +74,10 @@ beforeEach(() => {
 });
 
 describe("GIF webcam blur", () => {
-	it("blocks a shared GIF before preparing an unblurred upload", async () => {
+	it.each(["share", "agent"])("blocks unblurred GIF output for %s", async (destination) => {
 		const { value, session } = context();
-		value.options = { destination: "share" };
+		value.options =
+			destination === "share" ? { destination } : { agentOutputPath: "/tmp/agent.gif" };
 		mocks.blurFails = true;
 		await expect(runGifExport(value)).resolves.toEqual({ exit: false });
 		expect(session.setExportError).toHaveBeenCalledWith(

@@ -58,7 +58,7 @@ export async function runGifExport(context: ExportBranchContext): Promise<Export
 		sizePreset: settings.gifConfig.sizePreset,
 		onStage: diagnostics.stage,
 		onDiagnostic: omittedLayers.onDiagnostic,
-		onWebcamBackgroundBlurWarning: createWebcamBlurFallbackHandler(sharing),
+		onWebcamBackgroundBlurWarning: createWebcamBlurFallbackHandler(context),
 		...buildExportRenderOptions({
 			appearance,
 			timeline,
