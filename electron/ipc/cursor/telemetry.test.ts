@@ -59,6 +59,7 @@ import {
 import { getScreen } from "../utils";
 import {
 	captureRecordingZoomMarker,
+	captureShortcut,
 	clearActiveCursorTelemetry,
 	getCursorCaptureElapsedMs,
 	getNormalizedCursorPoint,
@@ -550,4 +551,41 @@ it("retains cursor visibility edges beyond the ordinary telemetry limit", () => 
 		marker.timeMs,
 	]);
 	expect(samples.slice(-3)).toMatchObject([hide, show, marker]);
+});
+
+it("retains only recognized commands during active unpaused recording", () => {
+	clearActiveCursorTelemetry();
+	resetCursorCaptureClock();
+	try {
+		setIsCursorCaptureActive(false);
+		captureShortcut("paste", "Cmd");
+		setIsCursorCaptureActive(true);
+		setCursorCaptureStartTimeMs(Date.now() - 1000);
+		captureShortcut("a", "Cmd");
+		captureShortcut("constructor", "Ctrl");
+		captureShortcut("copy", "Cmd");
+		captureShortcut("copy", "Cmd");
+		captureShortcut("Escape", "Cmd");
+		captureShortcut("Enter", "Ctrl");
+		captureShortcut("Space", "Ctrl");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("CapsLockOn", "Ctrl");
+		pauseCursorCapture(Date.now());
+		captureShortcut("CapsLockOff", "Cmd");
+		captureShortcut("Tab", "Cmd");
+		captureShortcut("print", "Cmd");
+		const items = normalizeCursorTelemetrySamples(snapshotBrowserCursor());
+		expect(items.map((p) => p.shortcut)).toEqual([
+			{ command: "copy", primary: "Cmd" },
+			{ command: "Escape", primary: "None" },
+			{ command: "Enter", primary: "None" },
+			{ command: "CapsLockOff", primary: "None" },
+			{ command: "CapsLockOn", primary: "None" },
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+		clearActiveCursorTelemetry();
+		resetCursorCaptureClock();
+	}
 });

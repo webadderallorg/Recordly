@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Kısayol ekle",
+	"importShortcuts": "Kaydedilen kısayolları ekle",
+	"shortcuts": "Kısayollar",
 	"zoom": {
 		"selectedOne": "1 yakınlaştırma seçildi",
 		"selectedCount": "{{count}} yakınlaştırma seçildi",

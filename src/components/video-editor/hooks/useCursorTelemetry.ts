@@ -28,6 +28,9 @@ export function useCursorTelemetry({
 	timeline,
 }: UseCursorTelemetryInput) {
 	const pendingRetryTimeoutRef = useRef<number | null>(null);
+	const [shortcutMarkers, setShortcutMarkers] = useState<
+		import("@/shared/recordingShortcuts").ShortcutMarker[]
+	>([]);
 	const [recordingZoomMarkers, setRecordingZoomMarkers] = useState<RecordingZoomMarker[]>([]);
 	const [recordingDrawings, setRecordingDrawings] = useState<DrawingStroke[]>([]);
 	const [settledSourcePath, setSettledSourcePath] = useState<string | null>(null);
@@ -35,6 +38,7 @@ export function useCursorTelemetry({
 
 	useEffect(() => {
 		let mounted = true;
+		setShortcutMarkers([]);
 		let retryAttempts = 0;
 		setSettledSourcePath(null);
 		// A new recording may expose its video before the telemetry sidecar is ready.
@@ -64,6 +68,7 @@ export function useCursorTelemetry({
 				const result = await window.electronAPI.getCursorTelemetry(videoSourcePath);
 				if (!mounted) return;
 				setCursorTelemetry(result.success ? result.samples : []);
+				setShortcutMarkers(result.success ? (result.shortcutMarkers ?? []) : []);
 				setRecordingZoomMarkers(result.success ? (result.recordingZoomMarkers ?? []) : []);
 				setRecordingDrawings(result.success ? (result.recordingDrawings ?? []) : []);
 				setCursorTelemetrySourcePath(videoSourcePath);
@@ -71,7 +76,8 @@ export function useCursorTelemetry({
 					!result.success ||
 					(!result.samples.length &&
 						!result.recordingZoomMarkers?.length &&
-						!result.recordingDrawings?.length)
+						!result.recordingDrawings?.length &&
+						!result.shortcutMarkers?.length)
 				)
 					scheduleRetry();
 				else setSettledSourcePath(videoSourcePath);
@@ -135,6 +141,7 @@ export function useCursorTelemetry({
 	return {
 		normalizedCursorTelemetry: normalized,
 		effectiveCursorTelemetry: effective,
+		shortcutMarkers,
 		recordingZoomMarkers,
 		recordingDrawings,
 		recordingDrawingsLoadedSourcePath: settledSourcePath,

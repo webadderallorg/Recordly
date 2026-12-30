@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "Raccourci",
+		"keycapStyle": "Style des touches",
+		"keyboard": "Clavier",
+		"flat": "Plat",
+		"raised": "En relief",
+		"deleteShortcut": "Supprimer le raccourci",
 		"settings": "Paramètres des annotations",
 		"active": "Actif",
 		"text": "Texte",

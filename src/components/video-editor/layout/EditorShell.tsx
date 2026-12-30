@@ -643,6 +643,7 @@ export function EditorShell(props: Props) {
 								}}
 							/>
 							<EditorPreviewPanel
+								shortcutMarkers={editing.cursor.shortcutMarkers}
 								t={t}
 								addMenuTriggerRef={addMenuTriggerRef}
 								onOpenClips={() => library.setOpen(true)}

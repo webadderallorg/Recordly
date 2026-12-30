@@ -1,5 +1,6 @@
 import type { Span } from "dnd-timeline";
 import { type Dispatch, type MutableRefObject, useMemo } from "react";
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { useScopedT } from "@/contexts/I18nContext";
 import type { DrawingBoard } from "@/shared/drawingStrokes";
 import { groupMaskMatches, type MaskMatch } from "../annotations/detection";
@@ -62,6 +63,11 @@ export function useAnnotationRegionCommands({
 					false,
 				);
 			},
+			addShortcuts: (
+				blocks: ReturnType<typeof import("../annotations/shortcuts").buildShortcutBlocks>,
+			) => insert(blocks),
+			handleShortcutStyleChange: (id: string, style: ShortcutStyle) =>
+				edit(id, { op: "shortcutStyle", style }),
 			handleAnnotationAdded(
 				span: Span,
 				trackIndex = 0,
@@ -74,7 +80,14 @@ export function useAnnotationRegionCommands({
 						endMs: span.end,
 						type,
 						trackIndex,
-						content: type === "text" ? placeholder : "",
+						content:
+							type === "shortcut"
+								? /Mac/.test(globalThis.navigator?.platform ?? "")
+									? "Cmd+C"
+									: "Ctrl+C"
+								: type === "text"
+									? placeholder
+									: "",
 						...placement,
 					},
 				]);

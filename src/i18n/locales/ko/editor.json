@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "단축키",
+		"keycapStyle": "키캡 스타일",
+		"keyboard": "키보드",
+		"flat": "평면",
+		"raised": "입체",
+		"deleteShortcut": "단축키 삭제",
 		"settings": "주석 설정",
 		"active": "활성",
 		"text": "텍스트",

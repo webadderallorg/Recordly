@@ -69,6 +69,33 @@ describe("recorded drawings in the cursor sidecar", () => {
 		expect(saved.samples[0].timeMs).toBe(10);
 	});
 
+	it("preserves both marker types and drawings when replacing or clearing cursor positions", async () => {
+		const { writeCursorTelemetry } = await import("./telemetry");
+		const file = videoPath + ".cursor.json";
+		const shortcut = {
+			timeMs: 12,
+			cx: 0.5,
+			cy: 0.5,
+			shortcut: { command: "copy", primary: "Cmd" },
+		};
+		const zoom = { timeMs: 16, cx: 0.4, cy: 0.2, interactionType: "manual-zoom" };
+		await fs.writeFile(
+			file,
+			JSON.stringify({ version: 2, samples: [shortcut, zoom], drawings: [stroke] }),
+		);
+		const pointer = { timeMs: 14, cx: 0.2, cy: 0.5 };
+		await writeCursorTelemetry(videoPath, [pointer]);
+		expect(JSON.parse(await fs.readFile(file, "utf8"))).toMatchObject({
+			samples: [shortcut, pointer, zoom],
+			drawings: [stroke],
+		});
+		await writeCursorTelemetry(videoPath, []);
+		expect(JSON.parse(await fs.readFile(file, "utf8"))).toMatchObject({
+			samples: [shortcut, zoom],
+			drawings: [stroke],
+		});
+	});
+
 	it("still removes the sidecar when there are no samples and no drawings", async () => {
 		const { writeCursorTelemetry } = await import("./telemetry");
 		const sidecar = `${videoPath}.cursor.json`;

@@ -145,6 +145,7 @@ export interface WebcamLayoutCache {
 }
 
 export interface AnnotationSpriteEntry {
+	revealBlur?: import("pixi.js").BlurFilter;
 	annotation: AnnotationRegion;
 	sprite: Sprite;
 	texture: Texture;

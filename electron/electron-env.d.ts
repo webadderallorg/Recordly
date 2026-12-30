@@ -747,6 +747,7 @@ interface Window {
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];
+			shortcutMarkers?: import("../src/shared/recordingShortcuts").ShortcutMarker[];
 			recordingZoomMarkers?: Pick<CursorTelemetryPoint, "timeMs" | "cx" | "cy">[];
 			recordingDrawings?: import("../src/shared/drawingStrokes").DrawingStroke[];
 			message?: string;

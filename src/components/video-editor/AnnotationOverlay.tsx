@@ -12,6 +12,8 @@ import {
 	type SceneTransform,
 } from "./annotations/geometry";
 import { isOpaqueHexColor } from "./annotations/mask";
+import { ShortcutCaps } from "./annotations/ShortcutCaps";
+import { shortcutBlurPx } from "./annotations/shortcuts";
 import { type AnnotationRegion, BASE_PREVIEW_WIDTH, BLUR_ANNOTATION_STRENGTH } from "./types";
 
 interface AnnotationOverlayProps {
@@ -133,6 +135,13 @@ export function AnnotationOverlay({
 
 	const renderContent = () => {
 		switch (annotation.type) {
+			case "shortcut":
+				return (
+					<ShortcutCaps
+						content={annotation.content}
+						shortcutStyle={annotation.shortcutStyle}
+					/>
+				);
 			case "text":
 				return (
 					<div
@@ -376,6 +385,10 @@ export function AnnotationOverlay({
 					pose
 						? {
 								opacity: pose.opacity,
+								filter:
+									annotation.type === "shortcut" && pose.opacity < 1
+										? "blur(" + shortcutBlurPx(pose.opacity, height) + "px)"
+										: undefined,
 								transform:
 									"rotate(" + pose.rotation + "deg) scale(" + pose.scale + ")",
 							}

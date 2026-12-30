@@ -1,3 +1,4 @@
+import { shortcutKeys } from "../../annotations/shortcuts";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
 import type {
 	AnnotationRegion,
@@ -11,7 +12,7 @@ import {
 	getClipSourceEndMs,
 	getClipSourceStartMs,
 } from "../../types";
-import { CAPTION_ROW_ID, CLIP_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
+import { CAPTION_ROW_ID, CLIP_ROW_ID, SHORTCUT_ROW_ID, ZOOM_ROW_ID } from "../core/constants";
 import {
 	getAnnotationTrackIndex,
 	getAnnotationTrackRowId,
@@ -23,6 +24,7 @@ import {
 import type { TimelineRegionSpan, TimelineRenderItem } from "../core/timelineTypes";
 
 export function getAnnotationLabel(region: AnnotationRegion): string {
+	if (region.type === "shortcut") return shortcutKeys(region.content).join(" + ") || "Shortcut";
 	if (region.type === "text") {
 		return region.content.trim() || "Empty text";
 	}
@@ -86,7 +88,10 @@ export function buildTimelineItems(params: {
 
 	const annotations: TimelineRenderItem[] = annotationRegions.map((region) => ({
 		id: region.id,
-		rowId: getAnnotationTrackRowId(region.trackIndex ?? 0),
+		rowId:
+			region.type === "shortcut"
+				? SHORTCUT_ROW_ID
+				: getAnnotationTrackRowId(region.trackIndex ?? 0),
 		span: { start: region.startMs, end: region.endMs },
 		label: getAnnotationLabel(region),
 		annotationType: region.type,
@@ -157,7 +162,10 @@ export function buildAllRegionSpans(params: {
 			id: r.id,
 			start: r.startMs,
 			end: r.endMs,
-			rowId: getAnnotationTrackRowId(r.trackIndex ?? 0),
+			rowId:
+				r.type === "shortcut"
+					? SHORTCUT_ROW_ID
+					: getAnnotationTrackRowId(r.trackIndex ?? 0),
 		})),
 		...(params.captionCues ?? []).map((r) => ({
 			id: r.id,

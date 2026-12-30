@@ -1,3 +1,4 @@
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { normalizeDrawingStrokes } from "@/shared/drawingStrokes";
 import { normalizeAnnotationMotion } from "../annotationMotion";
 import {
@@ -9,6 +10,7 @@ import {
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_FIGURE_DATA,
 } from "../types";
+import { shortcutBounds } from "./shortcuts";
 import { advanceMaskClock, readMaskGroup, readMaskTrack } from "./tracking";
 
 type Input = Partial<AnnotationRegion> & Pick<AnnotationRegion, "id">;
@@ -19,6 +21,26 @@ const dimension = (n: number | undefined, fallback: number) =>
 	Math.min(10000, Math.max(1, finite(n, fallback)));
 const stringValue = (value: unknown) => (typeof value === "string" ? value : undefined);
 const track = (n: number | undefined) => Math.max(0, Math.floor(finite(n, 0)));
+function readMotion(input: Input) {
+	const m = input.motion;
+	if (
+		input.type === "shortcut" &&
+		m &&
+		typeof m === "object" &&
+		"preset" in m &&
+		m.preset === "shortcut"
+	) {
+		const rate = finite(m.playbackRate, 1);
+		return {
+			preset: "shortcut",
+			anchor: "overlay",
+			trigger: "start",
+			offsetMs: Math.max(0, finite(m.offsetMs, 0)),
+			playbackRate: rate > 0 && rate <= 1e6 ? rate : 1,
+		} as const;
+	}
+	return normalizeAnnotationMotion(m);
+}
 const strength = (n: number | undefined) =>
 	Math.min(100, Math.max(1, finite(n, BLUR_ANNOTATION_STRENGTH)));
 
@@ -26,12 +48,17 @@ const strength = (n: number | undefined) =>
 // drafts separately so a large image isn't written twice per history snapshot.
 export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 	const type =
+		input.type === "shortcut" ||
 		input.type === "image" ||
 		input.type === "figure" ||
 		input.type === "blur" ||
 		input.type === "drawing"
 			? input.type
 			: "text";
+	const defaults =
+		type === "shortcut"
+			? shortcutBounds
+			: { position: DEFAULT_ANNOTATION_POSITION, size: DEFAULT_ANNOTATION_SIZE };
 	const start = Math.round(finite(input.startMs, 0));
 	const end = Math.round(finite(input.endMs, start + 1000));
 	const startMs = Math.max(0, Math.min(start, end));
@@ -63,21 +90,31 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 							: 1,
 				}
 			: {}),
+		...(type === "shortcut"
+			? {
+					shortcutStyle:
+						input.shortcutStyle === "raised" || input.shortcutStyle === "flat"
+							? input.shortcutStyle
+							: ("keyboard" as const),
+				}
+			: {}),
 		content:
-			type === "text"
-				? (stringValue(input.content) ?? text ?? "")
-				: type === "image"
-					? (stringValue(input.content) ?? image ?? "")
-					: "",
+			type === "shortcut"
+				? (stringValue(input.content) ?? "").slice(0, 80)
+				: type === "text"
+					? (stringValue(input.content) ?? text ?? "")
+					: type === "image"
+						? (stringValue(input.content) ?? image ?? "")
+						: "",
 		...(type !== "text" && text !== undefined ? { textContent: text } : {}),
 		...(type !== "image" && image !== undefined ? { imageContent: image } : {}),
 		position: {
-			x: finite(input.position?.x, DEFAULT_ANNOTATION_POSITION.x),
-			y: finite(input.position?.y, DEFAULT_ANNOTATION_POSITION.y),
+			x: finite(input.position?.x, defaults.position.x),
+			y: finite(input.position?.y, defaults.position.y),
 		},
 		size: {
-			width: dimension(input.size?.width, DEFAULT_ANNOTATION_SIZE.width),
-			height: dimension(input.size?.height, DEFAULT_ANNOTATION_SIZE.height),
+			width: dimension(input.size?.width, defaults.size.width),
+			height: dimension(input.size?.height, defaults.size.height),
 		},
 		style,
 		trackIndex: track(input.trackIndex),
@@ -90,9 +127,7 @@ export function createAnnotation(input: Input, index = 0): AnnotationRegion {
 			: {}),
 		...(typeof input.blurColor === "string" ? { blurColor: input.blurColor } : {}),
 		...(input.blurMode === "pixelate" ? { blurMode: "pixelate" } : {}),
-		...(type !== "blur" && input.motion
-			? { motion: normalizeAnnotationMotion(input.motion) }
-			: {}),
+		...(type !== "blur" && input.motion ? { motion: readMotion(input) } : {}),
 	};
 }
 
@@ -119,6 +154,7 @@ export function nextAnnotationLayer(regions: readonly AnnotationRegion[]) {
 }
 
 export type AnnotationEdit =
+	| { op: "shortcutStyle"; style: ShortcutStyle }
 	| { op: "type"; type: AnnotationType; placeholder: string }
 	| { op: "span"; start: number; end: number; trackIndex?: number }
 	| { op: "content"; content: string; target?: "text" | "image" }
@@ -133,7 +169,10 @@ export type AnnotationEdit =
 
 function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion {
 	switch (edit.op) {
+		case "shortcutStyle":
+			return r.type === "shortcut" ? { ...r, shortcutStyle: edit.style } : r;
 		case "type": {
+			if (r.type === "shortcut" || edit.type === "shortcut") return r;
 			if (r.type === edit.type || r.maskGroup) return r;
 			const textContent = r.type === "text" ? r.content : r.textContent;
 			const imageContent = r.type === "image" ? r.content : r.imageContent;
@@ -151,6 +190,7 @@ function editRegion(r: AnnotationRegion, edit: AnnotationEdit): AnnotationRegion
 			});
 		}
 		case "content": {
+			if (r.type === "shortcut") return { ...r, content: edit.content.slice(0, 80) };
 			const target = edit.target ?? r.type;
 			if (target !== "text" && target !== "image") return r;
 			if (target !== r.type)

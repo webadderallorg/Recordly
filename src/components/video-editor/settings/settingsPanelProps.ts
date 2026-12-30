@@ -13,6 +13,7 @@ import type {
 	EditorEffectSection,
 	FigureData,
 	Padding,
+	ShortcutStyle,
 	WebcamOverlaySettings,
 	ZoomDepth,
 	ZoomMode,
@@ -148,6 +149,7 @@ export interface SettingsPanelProps {
 	selectedAnnotationId?: string | null;
 	annotationRegions?: AnnotationRegion[];
 	onAnnotationContentChange?: (id: string, content: string, target?: "text" | "image") => void;
+	onShortcutStyleChange?: (id: string, style: ShortcutStyle) => void;
 	onAnnotationTypeChange?: (id: string, type: AnnotationType) => void;
 	onAnnotationStyleChange?: (id: string, style: Partial<AnnotationRegion["style"]>) => void;
 	onAnnotationFigureDataChange?: (id: string, figureData: FigureData) => void;

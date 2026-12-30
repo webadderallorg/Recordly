@@ -149,13 +149,27 @@ export function PlaybackAnnotations({
 				containerHeight={
 					annotationRecordingRect.height || overlayRef.current?.clientHeight || 600
 				}
-				recordingRect={{
-					x: annotationRecordingRect.x,
-					y: annotationRecordingRect.y,
-					width: annotationRecordingRect.width || overlayRef.current?.clientWidth || 800,
-					height:
-						annotationRecordingRect.height || overlayRef.current?.clientHeight || 600,
-				}}
+				recordingRect={
+					annotation.type === "shortcut" && overlayRef.current
+						? {
+								x: 0,
+								y: 0,
+								width: overlayRef.current.clientWidth,
+								height: overlayRef.current.clientHeight,
+							}
+						: {
+								x: annotationRecordingRect.x,
+								y: annotationRecordingRect.y,
+								width:
+									annotationRecordingRect.width ||
+									overlayRef.current?.clientWidth ||
+									800,
+								height:
+									annotationRecordingRect.height ||
+									overlayRef.current?.clientHeight ||
+									600,
+							}
+				}
 				sceneTransform={annotationFrame.transform}
 				onPositionChange={(id, position) => {
 					const bounds = authoredBounds(

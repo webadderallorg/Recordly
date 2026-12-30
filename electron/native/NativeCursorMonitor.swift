@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 // AppKit supplies cursor images, but this command-line helper must never become
 // a foreground app. Otherwise LaunchServices gives it the parent Electron app's
@@ -408,6 +409,49 @@ if CommandLine.arguments.contains("--export-images") {
 	exit(0)
 }
 
+// Resolve a closed set of commands locally. Never request Unicode text or emit physical key codes.
+// Never request Input Monitoring. Keep the existing mouse-only tap without access.
+let showCommands = CommandLine.arguments.contains("--shortcut-commands") && CGPreflightListenEventAccess()
+// Start with the actual lock state. A key release or another modifier can
+// produce a flagsChanged event without changing Caps Lock.
+var capsLockOn = showCommands && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift)
+let editingCommands = [
+	"c": "copy", "v": "paste", "x": "cut", "z": "undo", "y": "redoY", "a": "selectAll",
+	"s": "save", "f": "find", "t": "newTab", "w": "closeTab", "p": "print", "b": "bold",
+	"i": "italic", "u": "underline", "o": "open", "r": "refresh",
+]
+let shiftedCommands = ["z": "redo", "p": "palette", "s": "saveAs", "t": "reopenTab"]
+
+// Resolve the Command layer of the keyboard layout (including Dvorak-QWERTY).
+// Never inspect the event's text, clipboard or input-method composition.
+func editingCommand(_ code: Int64, shifted: Bool) -> String? {
+	guard let key = UInt16(exactly: code),
+		let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+		let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+	else { return nil }
+	return withExtendedLifetime(source) {
+		let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+		guard let bytes = CFDataGetBytePtr(data) else { return nil }
+		let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+		var deadKey: UInt32 = 0
+		var length = 0
+		var letter: UniChar = 0
+		let status = UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), UInt32(cmdKey >> 8),
+			UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+			&deadKey, 1, &length, &letter)
+		guard status == noErr, length == 1, letter < 128 else { return nil }
+		let allowed = shifted ? shiftedCommands : editingCommands
+		return allowed[String(UnicodeScalar(UInt8(letter))).lowercased()]
+	}
+}
+
+// Navigation events can carry secondaryFn even for a plain arrow press.
+let navigationCommands: [Int64: String] = [
+ 53: "Escape", 36: "Return", 76: "Enter", 48: "Tab",
+ 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",
+ 115: "Home", 119: "End", 116: "PageUp", 121: "PageDown",
+]
+
 func mouseInteractionCallback(
 	proxy: CGEventTapProxy,
 	type: CGEventType,
@@ -417,6 +461,34 @@ func mouseInteractionCallback(
 	let action: String
 	let button: Int
 	switch type {
+	case .flagsChanged:
+		guard showCommands else { return Unmanaged.passUnretained(event) }
+		let enabled = event.flags.contains(.maskAlphaShift)
+		if enabled != capsLockOn {
+			capsLockOn = enabled
+			print(enabled ? "COMMAND:CapsLockOn" : "COMMAND:CapsLockOff")
+			fflush(stdout)
+		}
+		return Unmanaged.passUnretained(event)
+	case .keyDown:
+		guard showCommands,
+			event.flags.intersection([.maskControl, .maskAlternate]).isEmpty,
+			event.getIntegerValueField(.keyboardEventAutorepeat) == 0
+		else { return Unmanaged.passUnretained(event) }
+		let code = event.getIntegerValueField(.keyboardEventKeycode)
+		let command: String?
+		if event.flags.contains(.maskCommand) {
+			guard !event.flags.contains(.maskSecondaryFn) else { return Unmanaged.passUnretained(event) }
+			command = editingCommand(code, shifted: event.flags.contains(.maskShift))
+		} else {
+			guard !event.flags.contains(.maskShift) else { return Unmanaged.passUnretained(event) }
+			command = navigationCommands[code]
+		}
+		if let command {
+			print("COMMAND:\(command)")
+			fflush(stdout)
+		}
+		return Unmanaged.passUnretained(event)
 	case .leftMouseDown:
 		action = "mousedown"
 		button = 1
@@ -450,7 +522,7 @@ func mouseInteractionCallback(
 	return Unmanaged.passUnretained(event)
 }
 
-let mouseEventTypes: [CGEventType] = [
+var mouseEventTypes: [CGEventType] = [
 	.leftMouseDown,
 	.leftMouseUp,
 	.rightMouseDown,
@@ -458,6 +530,7 @@ let mouseEventTypes: [CGEventType] = [
 	.otherMouseDown,
 	.otherMouseUp,
 ]
+if showCommands { mouseEventTypes.append(contentsOf: [.keyDown, .flagsChanged]) }
 let mouseEventMask = mouseEventTypes.reduce(CGEventMask(0)) { mask, type in
 	mask | (CGEventMask(1) << type.rawValue)
 }
