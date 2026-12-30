@@ -269,20 +269,29 @@ function LaunchWindowContent() {
 		dragX11Window,
 	});
 
-	const useRecordingShape = dragX11Window && (recording || restarting || finalizing);
+	// While idle, an open menu uses the whole window. Each change of state reports a new shape.
+	let x11ShapeState: "recording" | "idle" | null = null;
+	if (dragX11Window) {
+		if (recording || restarting || finalizing) x11ShapeState = "recording";
+		else if (openId === null) x11ShapeState = "idle";
+	}
 	useEffect(() => {
 		let lastReportKey: string | null = null;
 		let pendingFrame: number | null = null;
 		const reportInteractiveBounds = () => {
 			const interactiveBounds = getHudInteractiveBounds(document);
-			const recordingShape = useRecordingShape
-				? interactiveBounds.concat(
-						Array.from(document.querySelectorAll('[role="tooltip"]'), (element) => {
-							const { left, top, right, bottom } = element.getBoundingClientRect();
-							return { left, top, right, bottom };
-						}),
-					)
-				: undefined;
+			// The launch animation paints outside the bar.
+			const launching = hudBarRef.current?.dataset.skydive !== undefined;
+			const recordingShape =
+				x11ShapeState && !launching
+					? interactiveBounds.concat(
+							Array.from(document.querySelectorAll('[role="tooltip"]'), (element) => {
+								const { left, top, right, bottom } =
+									element.getBoundingClientRect();
+								return { left, top, right, bottom };
+							}),
+						)
+					: undefined;
 			const screenBounds = interactiveBounds.map((rect) => ({
 				left: window.screenX + rect.left,
 				top: window.screenY + rect.top,
@@ -324,7 +333,7 @@ function LaunchWindowContent() {
 			window.removeEventListener("resize", scheduleInteractiveBoundsReport);
 			window.electronAPI?.hudOverlaySetInteractiveBounds?.(null);
 		};
-	}, [useRecordingShape, recordingWebcamPreviewContainerRef]);
+	}, [x11ShapeState, recordingWebcamPreviewContainerRef]);
 
 	const { handleHudMouseEnter, handleHudMouseLeave, beginInteractiveHudAction } =
 		useLaunchHudInteractionState({

@@ -84,6 +84,43 @@ for (const webcam of [false, true]) {
 		}
 	});
 }
+test("idle X11 HUD reports its bar as the window shape, except while a menu is open", async ({
+	page,
+}) => {
+	await installDesktopBridge(page);
+	await installDesktopBridgeOverrides(page, () => {
+		window.electronAPI.getPlatform = async () => "linux";
+		window.electronAPI.getHudOverlayMousePassthroughSupported = async () => ({
+			success: true,
+			supported: false,
+			dragX11Window: true,
+		});
+		// The bar waits for this event before its launch animation, then gives up.
+		window.electronAPI.onHudOverlayShown = () => () => undefined;
+		window.electronAPI.hudOverlaySetInteractiveBounds = (_bounds, shape) => {
+			if (shape && document.querySelector("[data-skydive]"))
+				document.documentElement.dataset.clippedLaunch = "true";
+			document.documentElement.dataset.x11Shape = JSON.stringify(shape ?? null);
+		};
+	});
+	await openHud(page);
+	await expect(page.locator("[data-skydive]")).toHaveCount(1);
+	const barShape = await page.locator("[data-recording-state]").evaluate((bar) => {
+		const { left, top, right, bottom } = bar.getBoundingClientRect();
+		return JSON.stringify([{ left, top, right, bottom }]);
+	});
+	const html = page.locator("html");
+	await expect(html).toHaveAttribute("data-x11-shape", barShape);
+	await expect(html).not.toHaveAttribute("data-clipped-launch");
+
+	await page.getByRole("button", { name: "Audio settings", exact: true }).click();
+	await expect(html).toHaveAttribute("data-x11-shape", "null");
+
+	await page.keyboard.press("Escape");
+	await page.mouse.move(20, 20);
+	await expect(html).toHaveAttribute("data-x11-shape", barShape);
+});
+
 for (const ending of ["start failure", "discard"] as const) {
 	test(`${ending} does not request Home or editor foreground`, async ({ page }) => {
 		await installDesktopBridge(page);

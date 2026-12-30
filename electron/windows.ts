@@ -19,6 +19,7 @@ import {
 	type HudOverlayRegion,
 	type HudOverlayWorkArea,
 	isHudPositionOnDisplays,
+	NON_PASSTHROUGH_HUD_COMPACT_HEIGHT_DIP,
 	resizeHudOverlayFallbackBounds,
 	shouldExpandHudOverlayFallback,
 	X11_HUD_FULL_SHAPE,
@@ -461,10 +462,14 @@ function isHudOverlayResizable() {
 }
 
 function applyX11HudRecordingShape(win: BrowserWindow, regions?: HudOverlayRegion[]) {
-	const shape =
-		hudOverlayRecordingActive && Array.isArray(regions)
-			? getX11HudRecordingShape(regions, win.getContentBounds())
-			: [];
+	const bounds = win.getContentBounds();
+	// Regions reported before an expanded window shrinks describe the old size. The
+	// resize brings new ones, but on a very short screen the window never resizes.
+	const canClip =
+		hudOverlayRecordingActive ||
+		!hudOverlayFallbackExpanded ||
+		bounds.height <= NON_PASSTHROUGH_HUD_COMPACT_HEIGHT_DIP;
+	const shape = canClip && Array.isArray(regions) ? getX11HudRecordingShape(regions, bounds) : [];
 	const key = shape.length ? JSON.stringify(shape) : "";
 	if (key === x11HudRecordingShapeKey) return;
 	// X11 keeps an empty shape, which leaves a frozen HUD that ignores clicks.
@@ -1013,10 +1018,6 @@ export function reassertHudOverlayMousePassthrough(): void {
 export function setHudOverlayRecordingActive(recording: boolean): void {
 	hudCaptureStarting = false;
 	hudOverlayRecordingActive = Boolean(recording);
-	if (!recording && x11HudRecordingShapeKey) {
-		const win = getHudOverlayWindow();
-		if (win) applyX11HudRecordingShape(win);
-	}
 	notifyEditorMode();
 	hudOverlayFallbackExpanded = false;
 	applyHudOverlayBounds();
