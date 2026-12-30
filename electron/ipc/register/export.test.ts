@@ -519,6 +519,11 @@ describe("export save dialog names", () => {
 
 			await fs.writeFile(tempPath, "tall video");
 			registerOwnedExportPath(tempPath);
+			for (const fileName of ["", ".", "..", "nested/.."]) {
+				const rejected = await handler(event, { tempPath, fileName, besidePath: first });
+				expect(rejected).toMatchObject({ success: false });
+				await expect(fs.readFile(tempPath, "utf8")).resolves.toBe("tall video");
+			}
 			// Windows cannot replace a destination while its reservation is open.
 			const destination = path.join(chosen, "Demo-9x16 1.mp4");
 			const { open, rename } = fs;

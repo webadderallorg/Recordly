@@ -1312,10 +1312,12 @@ export function registerExportHandlers() {
 						? path.resolve(payload.besidePath)
 						: null;
 				if (besidePath && savedExportPaths.has(besidePath)) {
-					const requestedPath = path.join(
-						path.dirname(besidePath),
-						path.basename(fileName),
-					);
+					const name = path.basename(fileName);
+					if (!name || name === "." || name === "..") {
+						operation.finish("blocked");
+						return { success: false, error: "Invalid batch export file name" };
+					}
+					const requestedPath = path.join(path.dirname(besidePath), name);
 					destinationKind = exportDestinationKind(requestedPath);
 					operation.step("write-output-file");
 					const destinationPath = await saveStreamedExport(
