@@ -560,6 +560,28 @@ describe("source preview seek completion", () => {
 describe("imported audio preview speed", () => {
 	it.each([
 		{ name: "stays at 1x under a 2x clip", matchClipSpeed: undefined, rate: 1, offset: 3 },
+		{
+			name: "does not restart a trimmed track at its exact end",
+			matchClipSpeed: true,
+			duration: 6.5,
+			rate: null,
+			offset: 6,
+		},
+		{
+			name: "does not play beyond the imported file on a fast clip",
+			matchClipSpeed: true,
+			duration: 5,
+			rate: null,
+			offset: 6,
+		},
+		{
+			name: "seeks back into the final 100 ms of an ended track before resuming",
+			matchClipSpeed: true,
+			duration: 6.6,
+			ended: true,
+			rate: 2,
+			offset: 6,
+		},
 		{ name: "follows a 2x clip when matched", matchClipSpeed: true, rate: 2, offset: 6 },
 		{
 			name: "falls back to the maximum rate when behind",
@@ -585,12 +607,22 @@ describe("imported audio preview speed", () => {
 			speed: 20,
 			drift: 0,
 		},
-	])("$name", ({ matchClipSpeed, rate, offset, speed = 2, drift = 0 }) => {
+	])("$name", (example) => {
+		const {
+			matchClipSpeed,
+			rate,
+			offset,
+			speed = 2,
+			drift = 0,
+			duration = 80,
+			ended = false,
+		} = example;
 		let playbackRate = 1;
 		const audio = {
 			src: "",
 			dataset: {},
-			duration: 80,
+			duration,
+			ended,
 			currentTime: drift ? offset + 0.5 - drift : 0,
 			get playbackRate() {
 				return playbackRate;
@@ -606,6 +638,7 @@ describe("imported audio preview speed", () => {
 			pause: vi.fn(),
 			play: vi.fn().mockResolvedValue(undefined),
 		};
+		if (ended) audio.currentTime = duration;
 		vi.stubGlobal("Audio", function () {
 			return audio;
 		});

@@ -388,7 +388,13 @@ export function useAudioPreviewSync({
 				enablePitchPreservingPlayback(audio);
 				const audioOffset =
 					(position.audioOffsetMs + (track.sourceRef.sourceStartMs ?? 0)) / 1000;
-				syncPreviewAudioTime(audio, audioOffset, 0.2);
+				// A fast clip can exhaust the file before the region ends. Calling play()
+				// on an ended element restarts it, even after a seek just past EOF.
+				if (Number.isFinite(audio.duration) && audioOffset >= audio.duration) {
+					if (!audio.paused) audio.pause();
+					continue;
+				}
+				syncPreviewAudioTime(audio, audioOffset, audio.ended ? 0 : 0.2);
 				const syncedPlaybackRate = getMediaSyncPlaybackRate({
 					basePlaybackRate: position.speed,
 					currentTime: audio.currentTime,
