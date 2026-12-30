@@ -132,46 +132,58 @@ export function createAudioOutputLevelMonitorManager(
 		outputBuffer = "";
 	};
 
-	const stop = async (): Promise<{ success: boolean }> => {
-		const current = monitorProcess;
-		if (!current) return { success: true };
-		// Discard pending readings and detach before the intentional close. The
-		// serialized queue still waits for this process before launching another.
-		clearProcess(current);
-
-		return new Promise((resolve) => {
-			let settled = false;
-			const forceStop = () => {
-				if (settled) return;
-				try {
-					current.kill();
-				} catch {
-					// The process may already have exited.
-				}
-				finish();
-			};
-			const timer = setTimeout(forceStop, 1000);
-			const finish = () => {
-				if (settled) return;
-				settled = true;
-				clearTimeout(timer);
-				resolve({ success: true });
-			};
-
-			// A broken pipe can emit asynchronously, even after the child closes.
-			current.stdin.once("error", forceStop);
-			current.once("close", () => finish());
-			current.once("error", () => finish());
-			try {
-				current.stdin.write("stop\n");
-			} catch {
-				forceStop();
-			}
+	// A kill request does not confirm exit. Bound the wait, but keep a failed
+	// shutdown visible to subsequent starts until the child actually closes.
+	let closing: Promise<boolean> | undefined;
+	function shutdown(child: MonitorChildProcess, immediate: boolean) {
+		clearProcess(child);
+		let finish!: (closed: boolean) => void;
+		closing = new Promise<boolean>((resolve) => {
+			finish = resolve;
 		});
+		let timer: ReturnType<typeof setTimeout>;
+		let forcedOrClosed = false;
+		const forceStop = () => {
+			if (forcedOrClosed) return;
+			forcedOrClosed = true;
+			clearTimeout(timer);
+			timer = setTimeout(() => finish(false), 1000);
+			try {
+				child.kill();
+			} catch {
+				// Only close can confirm that the helper is gone.
+			}
+		};
+		child.once("close", () => {
+			forcedOrClosed = true;
+			clearTimeout(timer);
+			closing = undefined;
+			finish(true);
+		});
+		if (immediate) {
+			forceStop();
+			return;
+		}
+		timer = setTimeout(forceStop, 1000);
+		// A broken pipe can emit asynchronously, even after the child closes.
+		child.stdin.once("error", forceStop);
+		try {
+			child.stdin.write("stop\n");
+		} catch {
+			forceStop();
+		}
+	}
+
+	const stop = async (): Promise<{ success: boolean }> => {
+		if (monitorProcess) shutdown(monitorProcess, false);
+		return { success: closing ? await closing : true };
 	};
 
 	const start = async (): Promise<{ success: boolean; error?: string }> => {
 		if (monitorProcess) return { success: true };
+		if (closing && !(await closing)) {
+			return { success: false, error: "Previous audio output monitor is still closing" };
+		}
 
 		if (!isWindows()) {
 			return { success: false, error: "System audio level monitoring is Windows-only" };
@@ -205,12 +217,7 @@ export function createAudioOutputLevelMonitorManager(
 		const ready = new Promise<{ success: boolean; error?: string }>((resolve) => {
 			const timer = setTimeout(() => {
 				finishStartup?.("Audio output monitor timed out before its first reading");
-				clearProcess(child);
-				try {
-					child.kill();
-				} catch {
-					// The process may have exited during the timeout.
-				}
+				shutdown(child, true);
 			}, 3000);
 			finishStartup = (error) => {
 				clearTimeout(timer);

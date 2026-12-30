@@ -127,6 +127,66 @@ describe("audio output level monitor lifecycle", () => {
 		expect(child.killed).toBe(true);
 	});
 
+	it.each([
+		"startup timeout",
+		"forced stop",
+	])("waits for close before restarting after a %s", async (scenario) => {
+		vi.useFakeTimers();
+		const first = new FakeMonitorProcess(scenario === "forced stop");
+		const second = new FakeMonitorProcess();
+		const kill = vi.spyOn(first, "kill").mockReturnValue(true);
+		const spawn = vi.fn(() => second).mockReturnValueOnce(first);
+		const broadcast = vi.fn();
+		const manager = createAudioOutputLevelMonitorManager({
+			isWindows: () => true,
+			getHelperPath: () => "helper.exe",
+			access: async () => undefined,
+			spawn,
+			broadcast,
+		});
+		const startup = manager.start();
+		const stop = manager.stop();
+		const restart = manager.start();
+		await vi.advanceTimersByTimeAsync(scenario === "forced stop" ? 1000 : 3000);
+		expect(kill).toHaveBeenCalledOnce();
+		first.stdout.write("AUDIO_LEVEL\told\t0.3\t0.5\n");
+		await vi.advanceTimersByTimeAsync(100);
+		expect(broadcast).not.toHaveBeenCalled();
+		expect(spawn).toHaveBeenCalledOnce();
+		first.emit("close", null);
+		await expect(startup).resolves.toMatchObject({ success: scenario === "forced stop" });
+		await expect(stop).resolves.toEqual({ success: true });
+		await expect(restart).resolves.toEqual({ success: true });
+		expect(spawn).toHaveBeenCalledTimes(2);
+		second.emit("close", 0);
+	});
+
+	it("bounds failed termination but blocks new helpers until a late close", async () => {
+		vi.useFakeTimers();
+		const first = new FakeMonitorProcess(false);
+		const second = new FakeMonitorProcess();
+		vi.spyOn(first, "kill").mockReturnValue(false);
+		const spawn = vi.fn(() => second).mockReturnValueOnce(first);
+		const manager = createAudioOutputLevelMonitorManager({
+			isWindows: () => true,
+			getHelperPath: () => "helper.exe",
+			access: async () => undefined,
+			spawn,
+		});
+		const startup = manager.start();
+		const stop = manager.stop();
+		const restart = manager.start();
+		await vi.advanceTimersByTimeAsync(4000);
+		await expect(startup).resolves.toMatchObject({ success: false });
+		await expect(stop).resolves.toEqual({ success: false });
+		await expect(restart).resolves.toMatchObject({ success: false });
+		expect(spawn).toHaveBeenCalledOnce();
+		first.emit("close", null);
+		await expect(manager.start()).resolves.toEqual({ success: true });
+		expect(spawn).toHaveBeenCalledTimes(2);
+		second.emit("close", 0);
+	});
+
 	it("restarts after a stop queued during an in-flight launch", async () => {
 		const first = new FakeMonitorProcess();
 		const second = new FakeMonitorProcess();
