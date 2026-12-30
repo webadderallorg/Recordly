@@ -16,6 +16,7 @@ export function resolvePreviewUpload({
 	lastPrivacyKey,
 	crop,
 	lastCrop,
+	requestPausedFrameRefresh,
 }: {
 	decoded: boolean;
 	layoutPending: boolean;
@@ -26,8 +27,14 @@ export function resolvePreviewUpload({
 	lastPrivacyKey: string | null;
 	crop: CropRegion;
 	lastCrop: CropRegion | null;
+	requestPausedFrameRefresh: () => void;
 }) {
-	if (decoded && !layoutPending && (!portrait || composedTimeMs === timeMs)) return "upload";
+	if (decoded && !layoutPending) {
+		if (!portrait || composedTimeMs === timeMs) return "upload";
+		// Playback can stop between the final time update and the next tick.
+		// A paused privacy edit then needs an exact camera composition too.
+		requestPausedFrameRefresh();
+	}
 	if (privacyKey !== lastPrivacyKey) return "hide";
 	if (
 		privacyKey !== "[]" &&

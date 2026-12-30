@@ -194,6 +194,7 @@ describe("PreviewFrameTexture", () => {
 
 it("retains a paused frame until the destination pan is ready, unless privacy changes", () => {
 	const seek = {
+		requestPausedFrameRefresh: vi.fn(),
 		decoded: true,
 		layoutPending: false,
 		portrait: true,
@@ -210,4 +211,27 @@ it("retains a paused frame until the destination pan is ready, unless privacy ch
 	const ready = { ...seek, composedTimeMs: seek.timeMs };
 	expect(resolvePreviewUpload(ready)).toBe("upload");
 	expect(resolvePreviewUpload({ ...ready, layoutPending: true })).toBe("retain");
+});
+
+it("requests a paused composition when a privacy edit invalidates the last portrait frame", () => {
+	const requestPausedFrameRefresh = vi.fn();
+	const edit = {
+		decoded: true,
+		layoutPending: false,
+		portrait: true,
+		composedTimeMs: 980,
+		timeMs: 1000,
+		privacyKey: "[updated mask]",
+		lastPrivacyKey: "[original mask]",
+		crop: cropRegion,
+		lastCrop: cropRegion,
+		requestPausedFrameRefresh,
+	};
+	expect(resolvePreviewUpload(edit)).toBe("hide");
+	expect(requestPausedFrameRefresh).toHaveBeenCalledOnce();
+	expect(resolvePreviewUpload({ ...edit, composedTimeMs: edit.timeMs })).toBe("upload");
+	expect(resolvePreviewUpload({ ...edit, decoded: false })).toBe("hide");
+	expect(resolvePreviewUpload({ ...edit, layoutPending: true })).toBe("hide");
+	expect(resolvePreviewUpload({ ...edit, portrait: false })).toBe("upload");
+	expect(requestPausedFrameRefresh).toHaveBeenCalledOnce();
 });

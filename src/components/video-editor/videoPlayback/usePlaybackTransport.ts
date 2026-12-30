@@ -12,6 +12,7 @@ export type usePlaybackTransportInput = Pick<
 	ReturnType<typeof usePlaybackState> & PlaybackProps,
 	| "previewRenderLoopRef"
 	| "requestPreviewRender"
+	| "requestPausedFrameRefresh"
 	| "regenerateFrame"
 	| "videoRef"
 	| "lastRenderedContentTimeRef"
@@ -57,6 +58,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 	const {
 		previewRenderLoopRef,
 		requestPreviewRender,
+		requestPausedFrameRefresh,
 		regenerateFrame,
 		videoRef,
 		lastRenderedContentTimeRef,
@@ -271,6 +273,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 				lastPrivacyKey: lastFramePrivacyKey,
 				crop,
 				lastCrop: lastFrameCrop,
+				requestPausedFrameRefresh,
 			});
 			if (action !== "upload") {
 				if (action === "hide") videoSprite.visible = false;
@@ -443,6 +446,7 @@ export function usePlaybackTransport(input: usePlaybackTransportInput) {
 		autoPlay,
 		previewRenderLoopRef,
 		requestPreviewRender,
+		requestPausedFrameRefresh,
 		regenerateFrame,
 		pixiReady,
 		basicPreview,
