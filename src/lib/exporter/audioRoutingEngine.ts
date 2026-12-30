@@ -18,6 +18,7 @@ export interface ResolvedAudioTrack {
 	timelineBinding: {
 		startMs: number;
 		endMs: number;
+		matchClipSpeed?: boolean;
 	};
 }
 
@@ -79,6 +80,7 @@ export function buildResolvedAudioPlan(input: {
 		timelineBinding: {
 			startMs: Math.max(0, region.startMs),
 			endMs: Math.max(0, region.endMs),
+			matchClipSpeed: Boolean(region.matchClipSpeed),
 		},
 	}));
 

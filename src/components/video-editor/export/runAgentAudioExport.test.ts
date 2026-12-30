@@ -27,7 +27,15 @@ const start: AgentAudioExport = {
 	outputPath: "/Downloads/demo.wav",
 };
 const regions = [
-	{ id: "one", audioPath: "a.wav", volume: 0.7, startMs: 500, endMs: 900, sourceStartMs: 200 },
+	{
+		id: "one",
+		audioPath: "a.wav",
+		volume: 0.7,
+		startMs: 500,
+		endMs: 900,
+		sourceStartMs: 200,
+		matchClipSpeed: true,
+	},
 	{ id: "two", audioPath: "b.wav", volume: 0.5, startMs: 1200, endMs: 1800, trackIndex: 0 },
 	{ id: "three", audioPath: "c.wav", volume: 0.4, startMs: 200, endMs: 2400, trackIndex: 1 },
 ];
@@ -41,7 +49,7 @@ function context() {
 		},
 		timeline: {
 			audioRegions: regions,
-			clipRegions: [{ id: "clip", endMs: 3500 }],
+			clipRegions: [{ id: "clip", startMs: 0, endMs: 3500, speed: 2 }],
 			trimRegions: [],
 			defaultSourceAudioTrackSettings: { mic: { volume: 0.4 } },
 			sourceAudioTrackSettingsByClip: { clip: { mic: { volume: 0 } } },
@@ -104,9 +112,20 @@ it.each([
 		expect.objectContaining({
 			mainBufferEntry: null,
 			companionEntries: [],
-			usesClipTimeline: true,
+
 			outputDurationMs: 3500,
-			regionEntries: selected.map((region) => ({ region, buffer: {} })),
+			regionEntries: selected.map((region) => ({
+				region,
+				buffer: {},
+				segments: [
+					{
+						timelineStartMs: region.startMs,
+						timelineEndMs: region.endMs,
+						audioOffsetMs: 0,
+						speed: region.id === "one" ? 2 : 1,
+					},
+				],
+			})),
 		}),
 	);
 });

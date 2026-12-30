@@ -1,3 +1,4 @@
+import type { AudioRegionPlaybackSegment } from "@/components/video-editor/audio/audioRegionTiming";
 import { SOURCE_AUDIO_NORMALIZE_GAIN } from "@/components/video-editor/audio/audioTypes";
 import type {
 	AudioRegion,
@@ -137,7 +138,6 @@ export interface TimelineSlice {
 }
 
 export interface PreparedOfflineRender {
-	usesClipTimeline?: boolean;
 	mainBufferEntry: { buffer: AudioBuffer; gain: number } | null;
 	companionEntries: Array<{
 		buffer: AudioBuffer;
@@ -145,7 +145,11 @@ export interface PreparedOfflineRender {
 		gain: number;
 		trackId?: SourceTrackId;
 	}>;
-	regionEntries: Array<{ buffer: AudioBuffer; region: AudioRegion }>;
+	regionEntries: Array<{
+		buffer: AudioBuffer;
+		region: AudioRegion;
+		segments: AudioRegionPlaybackSegment[];
+	}>;
 	mutedSourceOutputRangesSec: Array<{ startSec: number; endSec: number }>;
 	slices: TimelineSlice[];
 	outputDurationMs: number;

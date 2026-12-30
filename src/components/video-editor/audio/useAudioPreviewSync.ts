@@ -11,8 +11,12 @@ import {
 	getMediaSyncPlaybackRate,
 	resolvePreviewMediaDuration,
 } from "@/lib/mediaTiming";
-import type { AudioRegion } from "../types";
+import type { AudioRegion, ClipRegion } from "../types";
 import { supportsPreviewPlaybackRate } from "../videoPlayback/playbackRate";
+import {
+	buildAudioRegionPlaybackSegments,
+	getAudioRegionPlaybackPosition,
+} from "./audioRegionTiming";
 import {
 	getAudioResourceVersionKey,
 	getVersionedAudioResourceUrl,
@@ -24,6 +28,7 @@ const SOURCE_AUDIO_PREVIEW_PAUSED_SEEK_DRIFT_SECONDS = 0.01;
 
 interface UseAudioPreviewSyncParams {
 	audioRegions: AudioRegion[];
+	clipRegions: ClipRegion[];
 	previewVolume: number;
 	isPlaying: boolean;
 	currentTime: number;
@@ -39,8 +44,21 @@ interface UseAudioPreviewSyncParams {
 	onSourceFallbackLoadError: (error: unknown) => void;
 }
 
+// Drift correction can push a supported clip rate past the runtime's limits.
+function trySetPreviewRate(audio: HTMLAudioElement, rate: number): boolean {
+	if (Math.abs(audio.playbackRate - rate) <= 0.001) return true;
+	try {
+		audio.playbackRate = rate;
+		return true;
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "NotSupportedError") return false;
+		throw error;
+	}
+}
+
 export function useAudioPreviewSync({
 	audioRegions,
+	clipRegions,
 	previewVolume,
 	isPlaying,
 	currentTime,
@@ -71,6 +89,16 @@ export function useAudioPreviewSync({
 	const resolvedSourceTracks = useMemo(
 		() => resolvedPlan.tracks.filter((track) => track.kind !== "user"),
 		[resolvedPlan],
+	);
+	const userTrackSegmentsById = useMemo(
+		() =>
+			new Map(
+				resolvedUserTracks.map((track) => [
+					track.id,
+					buildAudioRegionPlaybackSegments(track.timelineBinding, clipRegions),
+				]),
+			),
+		[clipRegions, resolvedUserTracks],
 	);
 
 	const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
@@ -350,22 +378,34 @@ export function useAudioPreviewSync({
 			const audio = audioElementsRef.current.get(track.id);
 			if (!audio) continue;
 
-			const startMs = track.timelineBinding.startMs;
-			const endMs = track.timelineBinding.endMs;
-			const isInRegion = currentTimeMs >= startMs && currentTimeMs < endMs;
+			// Imported audio runs on the timeline clock (1x) unless it opts into clip speed.
+			const position = getAudioRegionPlaybackPosition(
+				userTrackSegmentsById.get(track.id) ?? [],
+				currentTimeMs,
+			);
 
-			if (isPlaying && isInRegion) {
+			if (isPlaying && position && supportsPreviewPlaybackRate(position.speed)) {
 				enablePitchPreservingPlayback(audio);
 				const audioOffset =
-					(currentTimeMs - startMs + (track.sourceRef.sourceStartMs ?? 0)) / 1000;
-				syncPreviewAudioTime(audio, audioOffset, 0.2);
+					(position.audioOffsetMs + (track.sourceRef.sourceStartMs ?? 0)) / 1000;
+				// A fast clip can exhaust the file before the region ends. Calling play()
+				// on an ended element restarts it, even after a seek just past EOF.
+				if (Number.isFinite(audio.duration) && audioOffset >= audio.duration) {
+					if (!audio.paused) audio.pause();
+					continue;
+				}
+				syncPreviewAudioTime(audio, audioOffset, audio.ended ? 0 : 0.2);
 				const syncedPlaybackRate = getMediaSyncPlaybackRate({
-					basePlaybackRate: 1,
+					basePlaybackRate: position.speed,
 					currentTime: audio.currentTime,
 					targetTime: audioOffset,
 				});
-				if (Math.abs(audio.playbackRate - syncedPlaybackRate) > 0.001) {
-					audio.playbackRate = syncedPlaybackRate;
+				if (
+					!trySetPreviewRate(audio, syncedPlaybackRate) &&
+					!trySetPreviewRate(audio, position.speed)
+				) {
+					if (!audio.paused) audio.pause();
+					continue;
 				}
 				if (audio.paused) {
 					audio.play().catch(() => undefined);
@@ -374,7 +414,7 @@ export function useAudioPreviewSync({
 				audio.pause();
 			}
 		}
-	}, [isPlaying, resolvedUserTracks, timelineTime]);
+	}, [isPlaying, resolvedUserTracks, timelineTime, userTrackSegmentsById]);
 
 	useEffect(() => {
 		if (resolvedSourceTracks.length === 0) {

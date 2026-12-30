@@ -1,10 +1,17 @@
 import { useTimelineContext } from "dnd-timeline";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
+import {
+	type AudioRegionPlaybackSegment,
+	createWaveformSourceReader,
+} from "../../../audio/audioRegionTiming";
+import { type ClipPresentation, createDisplayTimeReader } from "../../core/clipPresentation";
 import type { AudioPeaksData } from "../../core/timelineTypes";
 
 interface AudioWaveformProps {
 	peaks: AudioPeaksData;
+	clips?: ClipPresentation[];
+	segments?: AudioRegionPlaybackSegment[];
 	segmentStartMs: number;
 	segmentEndMs: number;
 	timelineStartMs: number;
@@ -22,6 +29,8 @@ interface AudioWaveformProps {
  */
 function AudioWaveformComponent({
 	peaks,
+	clips,
+	segments,
 	segmentStartMs,
 	segmentEndMs,
 	timelineStartMs,
@@ -90,21 +99,28 @@ function AudioWaveformComponent({
 			const sourceDurationMs = segmentEndMs - segmentStartMs;
 			if (visibleEnd <= visibleStart || sourceDurationMs <= 0) return;
 			const sourcePerTimelineMs = sourceDurationMs / (timelineEndMs - timelineStartMs);
-			const visibleSourceStart =
-				segmentStartMs + (visibleStart - timelineStartMs) * sourcePerTimelineMs;
-			const sourceMsPerPixel = ((visibleEnd - visibleStart) * sourcePerTimelineMs) / width;
+			const readTime = createDisplayTimeReader(clips ?? []);
+			const readSource = segments?.length
+				? createWaveformSourceReader(segments, segmentStartMs)
+				: (time: number) => segmentStartMs + (time - timelineStartMs) * sourcePerTimelineMs;
+			const sourceAt = segments?.length
+				? (time: number) => readSource(readTime(time))
+				: readSource;
+			const timelineMsPerPixel = (visibleEnd - visibleStart) / width;
 			const peaksPerMs = peakData.length / durationMs;
-			const samplePixelRange = sourceMsPerPixel * peaksPerMs > 1;
+			let pixelEnd = sourceAt(visibleStart);
 
 			const midY = height / 2;
 			ctx.beginPath();
 
 			for (let px = 0; px < width; px++) {
-				const t = visibleSourceStart + px * sourceMsPerPixel;
+				const t = pixelEnd;
+				pixelEnd = sourceAt(visibleStart + (px + 1) * timelineMsPerPixel);
+				const sourceMsPerPixel = pixelEnd - t;
 				if (t >= durationMs || t + sourceMsPerPixel <= 0) continue;
 
 				let amplitude = 0;
-				if (samplePixelRange) {
+				if (sourceMsPerPixel * peaksPerMs > 1) {
 					// Keep short peaks visible when several buckets share a pixel.
 					const first = Math.max(0, Math.floor(t * peaksPerMs));
 					const end = Math.min(
@@ -144,6 +160,8 @@ function AudioWaveformComponent({
 		range.start,
 		range.end,
 		resizeKey,
+		clips,
+		segments,
 		segmentStartMs,
 		strokeColor,
 		segmentEndMs,

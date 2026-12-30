@@ -141,6 +141,7 @@ it.each([
 		harness.effects = [];
 		// biome-ignore lint/correctness/useHookAtTopLevel: the mocked React harness explicitly simulates successive renders.
 		useAudioPreviewSync({
+			clipRegions: [],
 			audioRegions: [],
 			previewVolume: 1,
 			isPlaying: true,
@@ -182,6 +183,7 @@ describe("imported preview audio loading", () => {
 			harness.index = 0;
 			harness.effects = [];
 			useAudioPreviewSync({
+				clipRegions: [],
 				audioRegions: [{ id: "imported", startMs: 0, endMs: 10000, audioPath, volume: 1 }],
 				previewVolume,
 				isPlaying: false,
@@ -378,6 +380,7 @@ describe("source preview playback ownership", () => {
 		// Execute mocked effects explicitly so the asynchronous load can finish between syncs.
 		useAudioPreviewSync({
 			audioRegions: [],
+			clipRegions: [],
 			previewVolume: 1,
 			isPlaying: playing,
 			currentTime: time,
@@ -452,6 +455,7 @@ describe("source preview seek completion", () => {
 			harness.index = 0;
 			harness.effects = [];
 			useAudioPreviewSync({
+				clipRegions: [],
 				audioRegions: [],
 				previewVolume: 1,
 				isPlaying: playing,
@@ -550,5 +554,128 @@ describe("source preview seek completion", () => {
 		audio.finishSeek();
 		await Promise.resolve();
 		expect(audio.play).not.toHaveBeenCalled();
+	});
+});
+
+describe("imported audio preview speed", () => {
+	it.each([
+		{ name: "stays at 1x under a 2x clip", matchClipSpeed: undefined, rate: 1, offset: 3 },
+		{
+			name: "does not restart a trimmed track at its exact end",
+			matchClipSpeed: true,
+			duration: 6.5,
+			rate: null,
+			offset: 6,
+		},
+		{
+			name: "does not play beyond the imported file on a fast clip",
+			matchClipSpeed: true,
+			duration: 5,
+			rate: null,
+			offset: 6,
+		},
+		{
+			name: "seeks back into the final 100 ms of an ended track before resuming",
+			matchClipSpeed: true,
+			duration: 6.6,
+			ended: true,
+			rate: 2,
+			offset: 6,
+		},
+		{ name: "follows a 2x clip when matched", matchClipSpeed: true, rate: 2, offset: 6 },
+		{
+			name: "falls back to the maximum rate when behind",
+			matchClipSpeed: true,
+			rate: 16,
+			offset: 48,
+			speed: 16,
+			drift: 0.1,
+		},
+		{
+			name: "falls back to the minimum rate when ahead",
+			matchClipSpeed: true,
+			rate: 0.25,
+			offset: 0.75,
+			speed: 0.25,
+			drift: -0.1,
+		},
+		{
+			name: "skips unsupported clip rates",
+			matchClipSpeed: true,
+			rate: null,
+			offset: 60,
+			speed: 20,
+			drift: 0,
+		},
+	])("$name", (example) => {
+		const {
+			matchClipSpeed,
+			rate,
+			offset,
+			speed = 2,
+			drift = 0,
+			duration = 80,
+			ended = false,
+		} = example;
+		let playbackRate = 1;
+		const audio = {
+			src: "",
+			dataset: {},
+			duration,
+			ended,
+			currentTime: drift ? offset + 0.5 - drift : 0,
+			get playbackRate() {
+				return playbackRate;
+			},
+			set playbackRate(value: number) {
+				if (value > 16 || value < 0.25)
+					throw new DOMException("Unsupported", "NotSupportedError");
+				playbackRate = value;
+			},
+			paused: true,
+			volume: 1,
+			load: vi.fn(),
+			pause: vi.fn(),
+			play: vi.fn().mockResolvedValue(undefined),
+		};
+		if (ended) audio.currentTime = duration;
+		vi.stubGlobal("Audio", function () {
+			return audio;
+		});
+		useAudioPreviewSync({
+			audioRegions: [
+				{
+					id: "music",
+					sourceStartMs: 500,
+					startMs: 0,
+					endMs: 10_000,
+					audioPath: "/music.mp3",
+					volume: 1,
+					matchClipSpeed,
+				},
+			],
+			clipRegions: [{ id: "clip-1", startMs: 0, endMs: 5000, sourceStartMs: 0, speed }],
+			previewVolume: 1,
+			isPlaying: true,
+			currentTime: 6,
+			timelineTime: 3,
+			previewSeekVersion: 0,
+			duration: 10,
+			sourcePlaybackRate: speed,
+			previewSourceAudioFallbackPaths: [],
+			sourceAudioFallbackStartDelayMsByPath: {},
+			sourceAudioResourceVersion: 0,
+			isCurrentClipMuted: false,
+			getSourceTrackPreviewGain: () => 1,
+			onSourceFallbackLoadError: vi.fn(),
+		});
+		for (const effect of harness.effects) effect();
+		if (rate === null) {
+			expect(audio.play).not.toHaveBeenCalled();
+			return;
+		}
+		expect(audio.currentTime).toBeCloseTo(offset + 0.5 - drift);
+		expect(audio.playbackRate).toBe(rate);
+		expect(audio.play).toHaveBeenCalledOnce();
 	});
 });

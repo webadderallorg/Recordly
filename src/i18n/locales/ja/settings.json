@@ -453,6 +453,7 @@
 		"volumeTitle": "音声",
 		"volume": "音量",
 		"normalize": "音量を均一化",
+		"matchClipSpeed": "クリップの速度に合わせる",
 		"sourceTracksTitle": "クリップの元の音声",
 		"systemLabel": "元のシステム音声",
 		"micLabel": "元のマイク音声",

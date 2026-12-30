@@ -15,6 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { cn } from "@/lib/utils";
+import type { AudioRegionPlaybackSegment } from "../audio/audioRegionTiming";
 import { formatClipSpeedLabel } from "../clipSpeedChange";
 import type { AnnotationType } from "../types";
 import { AnnotationLabel } from "./AnnotationLabel";
@@ -57,6 +58,7 @@ interface ItemProps {
 	speedValue?: number;
 	waveformPeaks?: AudioPeaksData | null;
 	waveformSegmentSpan?: Span;
+	waveformSegments?: AudioRegionPlaybackSegment[];
 	waveformGain?: number;
 	waveformNormalize?: boolean;
 	muted?: boolean;
@@ -106,6 +108,7 @@ export default function Item({
 	speedValue,
 	waveformPeaks = null,
 	waveformSegmentSpan,
+	waveformSegments,
 	waveformGain = 1,
 	waveformNormalize = false,
 	muted = false,
@@ -141,6 +144,16 @@ export default function Item({
 	const displaySpan = clipPresentation?.length
 		? getRegionDisplaySpan(visibleSpan, clipPresentation)
 		: (suppliedDisplaySpan ?? visibleSpan);
+	// Drag previews can move the waveform ahead of the committed item.
+	const waveformDisplaySpan = waveformSegments?.length
+		? getRegionDisplaySpan(
+				{
+					start: waveformSegments[0].timelineStartMs,
+					end: waveformSegments[waveformSegments.length - 1].timelineEndMs,
+				},
+				clipPresentation ?? [],
+			)
+		: displaySpan;
 	const nodeRef = useRef<HTMLDivElement | null>(null);
 	const dragOriginRef = useRef<{
 		span: Span;
@@ -584,8 +597,10 @@ export default function Item({
 							peaks={audioPeaks}
 							segmentStartMs={waveformSegmentSpan?.start ?? span.start}
 							segmentEndMs={waveformSegmentSpan?.end ?? span.end}
-							timelineStartMs={displaySpan.start}
-							timelineEndMs={displaySpan.end}
+							segments={waveformSegments}
+							timelineStartMs={waveformDisplaySpan.start}
+							timelineEndMs={waveformDisplaySpan.end}
+							clips={clipPresentation}
 							gain={waveformGain}
 							normalize={waveformNormalize}
 							className={glassStyles.audioWaveform}

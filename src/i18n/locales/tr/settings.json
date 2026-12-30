@@ -453,6 +453,7 @@
 		"volumeTitle": "Ses",
 		"volume": "Ses Düzeyi",
 		"normalize": "Normalize Et",
+		"matchClipSpeed": "Klip hızına uydur",
 		"sourceTracksTitle": "Klip Kaynak Sesi",
 		"systemLabel": "Kaynak Sistem",
 		"micLabel": "Kaynak Mikrofon",

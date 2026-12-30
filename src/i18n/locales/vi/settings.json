@@ -453,6 +453,7 @@
 		"volumeTitle": "Âm thanh",
 		"volume": "Âm lượng",
 		"normalize": "Chuẩn hóa",
+		"matchClipSpeed": "Khớp với tốc độ đoạn video",
 		"sourceTracksTitle": "Âm thanh nguồn của đoạn video",
 		"systemLabel": "Âm thanh hệ thống nguồn",
 		"micLabel": "Micrô nguồn",

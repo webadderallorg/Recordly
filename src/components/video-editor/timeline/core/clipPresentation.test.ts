@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	createDisplayTimeReader,
 	getClipDisplaySpan,
 	getEmbeddedCaptionSpan,
 	getPlayheadDisplayTime,
@@ -129,4 +130,14 @@ it("snaps to other block edges and preserves drag duration", () => {
 		start: 1550,
 		end: 1850,
 	});
+});
+
+it("maps a scrolled waveform through both sides of a visual gutter", () => {
+	const read = createDisplayTimeReader([
+		{ span: { start: 1000, end: 2000 }, displaySpan: { start: 1020, end: 2000 } },
+		{ span: { start: 0, end: 1000 }, displaySpan: { start: 0, end: 980 } },
+	]);
+	expect([490, 980, 990, 1000, 1010, 1020, 1510, 2000].map(read)).toEqual([
+		500, 1000, 1000, 1000, 1000, 1000, 1500, 2000,
+	]);
 });

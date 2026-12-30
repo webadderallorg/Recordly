@@ -1,4 +1,5 @@
 import { shortcutKeys } from "../../annotations/shortcuts";
+import { getAudioWaveformTiming } from "../../audio/audioRegionTiming";
 import { formatClipSpeedLabel } from "../../clipSpeedChange";
 import type {
 	AnnotationRegion,
@@ -98,15 +99,12 @@ export function buildTimelineItems(params: {
 	}));
 
 	const audios: TimelineRenderItem[] = audioRegions.map((region) => {
-		const sourceStartMs = region.sourceStartMs ?? 0;
 		return {
 			id: region.id,
 			rowId: getAudioTrackRowId(region.trackIndex ?? 0),
 			span: { start: region.startMs, end: region.endMs },
-			sourceSpan: {
-				start: sourceStartMs,
-				end: sourceStartMs + region.endMs - region.startMs,
-			},
+			...getAudioWaveformTiming(region, clipRegions),
+			audioSpeedSpans: region.matchClipSpeed ? clipRegions : undefined,
 			label: getAudioLabel(region),
 			audioPath: region.audioPath,
 			audioGain: region.volume,
@@ -151,7 +149,7 @@ export function buildAllRegionSpans(params: {
 		start: r.startMs,
 		end: r.endMs,
 		rowId: getAudioTrackRowId(r.trackIndex ?? 0),
-		minResizeStartMs: getAudioRegionEarliestStartMs(r),
+		minResizeStartMs: getAudioRegionEarliestStartMs(r, clipRegions),
 	}));
 	return [
 		...zooms,

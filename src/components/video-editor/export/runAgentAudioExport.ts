@@ -1,6 +1,7 @@
 import { AudioProcessor } from "@/lib/exporter/audioEncoder";
+import { buildAudioRegionPlaybackSegments } from "../audio/audioRegionTiming";
 import type { AgentAudioExport } from "../hooks/agentExport";
-import { type AudioRegion, getTimelineDurationMs } from "../types";
+import { type AudioRegion, type ClipRegion, getTimelineDurationMs } from "../types";
 import { streamExportBlobToTempFile } from "./exportPersistence";
 import type { ExportRunnerInput } from "./exportRunnerSupport";
 
@@ -14,14 +15,18 @@ type Input = Pick<
 // A solo render must never decode the recording or companion audio. Feed only
 // the selected overlays into the same chunked renderer as a full timeline mix.
 class TimelineAudioProcessor extends AudioProcessor {
-	async solo(regions: AudioRegion[], durationMs: number) {
+	async solo(regions: AudioRegion[], durationMs: number, clips: ClipRegion[]) {
 		if (!regions.length) throw new Error("No matching imported audio on the timeline.");
 		const regionEntries = [];
 		for (const region of regions) {
 			if (this.cancelled) throw new Error("Export cancelled");
 			const buffer = await this.decodeAudioFromUrl(region.audioPath);
 			if (!buffer) throw new Error("Could not decode the selected audio.");
-			regionEntries.push({ buffer, region });
+			regionEntries.push({
+				buffer,
+				region,
+				segments: buildAudioRegionPlaybackSegments(region, clips),
+			});
 			this.onProgress?.((0.2 * regionEntries.length) / regions.length);
 		}
 		return this.renderToWavBlobChunked({
@@ -29,7 +34,7 @@ class TimelineAudioProcessor extends AudioProcessor {
 			companionEntries: [],
 			regionEntries,
 			slices: [],
-			usesClipTimeline: true,
+
 			mutedSourceOutputRangesSec: [],
 			outputDurationMs: durationMs,
 			numChannels: 2,
@@ -80,7 +85,7 @@ export async function runAgentAudioExport(
 				(end, region) => Math.max(end, region.endMs),
 				getTimelineDurationMs(clipRegions, 0),
 			);
-			wav = await processor.solo(selected, durationMs);
+			wav = await processor.solo(selected, durationMs, clipRegions);
 		} else {
 			wav = await processor.renderEditedAudioTrack(
 				videoPath,

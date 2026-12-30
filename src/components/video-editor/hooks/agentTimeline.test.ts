@@ -25,6 +25,7 @@ function fixture() {
 				endMs: 1600,
 				sourceStartMs: 50,
 				audioPath: "/private/recording.wav",
+				matchClipSpeed: true,
 				volume: 0.6,
 			},
 		],

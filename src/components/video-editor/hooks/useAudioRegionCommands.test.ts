@@ -40,3 +40,18 @@ describe("getAudioSpanUpdate", () => {
 		expect(getAudioSpanUpdate(trimmed, { start: 1000, end: 4000 }).sourceStartMs).toBe(500);
 	});
 });
+
+it("trims and restores matched source time across fast footage, a gap and slow footage", () => {
+	const clips = [
+		{ id: "fast", startMs: 1000, endMs: 2000, speed: 2 },
+		{ id: "slow", startMs: 2500, endMs: 4500, speed: 0.5 },
+	];
+	const matched = { ...region, matchClipSpeed: true };
+	const trim = (start: number) => getAudioSpanUpdate(matched, { start, end: 6000 }, clips);
+	expect(trim(2000).sourceStartMs).toBe(2000);
+	expect(trim(3500).sourceStartMs).toBe(3000);
+	const trimmed = { ...matched, ...trim(3500) };
+	expect(getAudioSpanUpdate(trimmed, { start: 1500, end: 6000 }, clips)).toEqual(trim(1500));
+	expect(getAudioSpanUpdate(trimmed, { start: 0, end: 6000 }, clips)).toEqual(trim(1000));
+	expect(getAudioSpanUpdate(region, { start: 3500, end: 6000 }, clips).sourceStartMs).toBe(2500);
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AudioRegion, SourceAudioTrackSettings } from "@/components/video-editor/types";
+import type { SourceAudioTrackSettings } from "@/components/video-editor/types";
 import { OfflineAudioProcessor } from "./offlineAudioProcessor";
 
 const buffer = { duration: 12, numberOfChannels: 2 } as AudioBuffer;
@@ -390,19 +390,52 @@ describe("clip audio timeline", () => {
 		processor.schedule(ctx, buffer, prepared.slices, 0);
 		expect(starts.map((start) => start.mock.calls[0][0])).toEqual([0, 2]);
 	});
-	it("keeps independently placed music at 1x across the video gap", () => {
+	it("keeps independently placed music at 1x across the video gap", async () => {
 		const processor = new TestAudioProcessor();
-		const { starts, ctx } = context();
-		processor.scheduleOverlay(
-			ctx,
-			buffer,
-			{ startMs: 500, endMs: 3500, volume: 1 } as AudioRegion,
+		const prepared = await processor.prepare(
+			"file:///tmp/source.mp4",
 			[],
-			0,
-			4,
-			true,
+			[],
+			[{ id: "music", audioPath: "/music.mp3", startMs: 500, endMs: 3500, volume: 1 }],
+			[],
+			undefined,
+			undefined,
+			clips,
 		);
+		const { starts, ctx } = context();
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 0, 4);
 		expect(starts[0]).toHaveBeenCalledWith(0.5, 0, 3);
+	});
+	it("stretches matched music across chunks and keeps the gap at 1x", async () => {
+		const processor = new TestAudioProcessor();
+		const prepared = await processor.prepare(
+			"file:///tmp/source.mp4",
+			[],
+			[],
+			[
+				{
+					id: "music",
+					audioPath: "/music.mp3",
+					startMs: 500,
+					endMs: 3500,
+					volume: 1,
+					matchClipSpeed: true,
+				},
+			],
+			[],
+			undefined,
+			undefined,
+			clips,
+		);
+		const { starts, ctx } = context();
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 0, 2.5);
+		processor.scheduleOverlay(ctx, prepared.regionEntries[0], 2.5, 1.5);
+		expect(starts.map((start) => start.mock.calls[0])).toEqual([[0.5], [1, 1.5, 1], [2], [0]]);
+		expect(processor.stretches.map(([, ...args]) => args.slice(0, 4))).toEqual([
+			[3, 0, 1.5, 0.5],
+			[3, 2.5, 1.5, 0.5],
+			[3, 4, 3, 1],
+		]);
 	});
 	it("schedules a clip correctly when its audio straddles an offline chunk boundary", async () => {
 		const processor = new TestAudioProcessor();
@@ -436,4 +469,54 @@ describe("clip audio timeline", () => {
 		expect(prepared.slices).toEqual([]);
 		expect(prepared.outputDurationMs).toBe(12000);
 	});
+});
+
+it.each([8000, 48000])("keeps the end of a slow matched overlay audible at %i Hz", (sampleRate) => {
+	class RealStretchProcessor extends OfflineAudioProcessor {
+		stretch = this.stretchAudioBuffer.bind(this);
+	}
+	function createBuffer(_channels: number, length: number, rate: number) {
+		const samples = new Float32Array(length);
+		return {
+			sampleRate: rate,
+			numberOfChannels: 1,
+			length,
+			getChannelData: () => samples,
+		} as unknown as AudioBuffer;
+	}
+	const input = createBuffer(1, 2 * sampleRate, sampleRate);
+	input.getChannelData(0).fill(0.5, Math.floor(1.95 * sampleRate));
+	const result = new RealStretchProcessor().stretch(input, 0.25, 0, 2, 8, {
+		createBuffer,
+	} as unknown as BaseAudioContext);
+	expect(result.length).toBe(8 * sampleRate);
+	const tail = result.getChannelData(0).slice(-sampleRate / 10);
+	expect(Math.min(...tail)).toBeGreaterThan(0.45);
+});
+
+it("uses exact timeline boundaries for matched music despite rounded clip source times", async () => {
+	const processor = new TestAudioProcessor();
+	const prepared = await processor.prepare(
+		"file:///tmp/source.mp4",
+		[],
+		[],
+		[
+			{
+				id: "music",
+				audioPath: "/music.mp3",
+				startMs: 0,
+				endMs: 4000,
+				volume: 1,
+				matchClipSpeed: true,
+			},
+		],
+		[],
+		undefined,
+		undefined,
+		[{ id: "slow", startMs: 0, endMs: 3002, sourceStartMs: 0, speed: 0.25 }],
+	);
+	expect(prepared.regionEntries[0].segments).toEqual([
+		{ timelineStartMs: 0, timelineEndMs: 3002, audioOffsetMs: 0, speed: 0.25 },
+		{ timelineStartMs: 3002, timelineEndMs: 4000, audioOffsetMs: 750.5, speed: 1 },
+	]);
 });

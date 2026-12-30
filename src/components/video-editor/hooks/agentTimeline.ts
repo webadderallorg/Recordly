@@ -391,6 +391,7 @@ export function planStep(t: Draft, editing: TimelineInput["editing"], e: Planned
 				? (old.trackIndex ?? 0)
 				: t.audioRegions.reduce((max, a) => Math.max(max, (a.trackIndex ?? 0) + 1), 0);
 			const region = {
+				...old,
 				id,
 				trackIndex,
 				audioPath,

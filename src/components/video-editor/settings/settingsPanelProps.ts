@@ -54,6 +54,8 @@ export interface SettingsPanelProps {
 	selectedAudioNormalize?: boolean | null;
 	onAudioVolumeChange?: (volume: number) => void;
 	onAudioNormalizeChange?: (normalize: boolean) => void;
+	selectedAudioMatchClipSpeed?: boolean | null;
+	onAudioMatchClipSpeedChange?: (matchClipSpeed: boolean) => void;
 	onAudioDelete?: (id: string) => void;
 	shadowIntensity?: number;
 	onShadowChange?: (intensity: number) => void;

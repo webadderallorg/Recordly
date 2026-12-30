@@ -50,6 +50,23 @@ export function getPlayheadDisplayTime(
 	return mapSpanTime(time, clip.span, clip.displaySpan);
 }
 
+/** Canvas pixels advance left to right. Collapse each gutter onto its seam
+ * without scanning every clip for every pixel. */
+export function createDisplayTimeReader(clips: ClipPresentation[]) {
+	const ordered = clips.slice().sort((a, b) => a.span.start - b.span.start);
+	let index = 0;
+	return (time: number) => {
+		while (index < ordered.length && time > ordered[index].displaySpan.end) index++;
+		const clip = ordered[index];
+		if (clip && time >= clip.displaySpan.start)
+			return mapSpanTime(time, clip.displaySpan, clip.span);
+		const left = ordered[index - 1];
+		if (left && time <= left.span.end) return left.span.end;
+		if (clip && time >= clip.span.start) return clip.span.start;
+		return time;
+	};
+}
+
 /** Scrubbing a shared gutter selects the cut, which has no media duration. */
 export function getTimeAtClipSeam(time: number, clips: ClipPresentation[]): number {
 	for (const left of clips) {
