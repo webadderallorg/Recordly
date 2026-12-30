@@ -174,10 +174,18 @@ export function registerSettingsHandlers() {
 					typeof parsed.microphoneDeviceId === "string"
 						? parsed.microphoneDeviceId
 						: undefined,
+				microphoneDeviceLabel:
+					typeof parsed.microphoneDeviceLabel === "string"
+						? parsed.microphoneDeviceLabel
+						: undefined,
 				systemAudioEnabled: parsed.systemAudioEnabled === true,
 				webcamEnabled: parsed.webcamEnabled === true,
 				webcamDeviceId:
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
+				webcamDeviceLabel:
+					typeof parsed.webcamDeviceLabel === "string"
+						? parsed.webcamDeviceLabel
+						: undefined,
 				// Shown by default; only an explicit "hide" is remembered as hidden.
 				floatingWebcamPreviewVisible: parsed.floatingWebcamPreviewVisible !== false,
 			};
@@ -186,9 +194,11 @@ export function registerSettingsHandlers() {
 				success: true,
 				microphoneEnabled: false,
 				microphoneDeviceId: undefined,
+				microphoneDeviceLabel: undefined,
 				systemAudioEnabled: false,
 				webcamEnabled: false,
 				webcamDeviceId: undefined,
+				webcamDeviceLabel: undefined,
 				floatingWebcamPreviewVisible: true,
 			};
 		}

@@ -1536,9 +1536,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setRecordingPreferences: (prefs: {
 		microphoneEnabled?: boolean;
 		microphoneDeviceId?: string;
+		microphoneDeviceLabel?: string;
 		systemAudioEnabled?: boolean;
 		webcamEnabled?: boolean;
 		webcamDeviceId?: string;
+		webcamDeviceLabel?: string;
 		floatingWebcamPreviewVisible?: boolean;
 	}) => invokeWithDiagnostics("set-recording-preferences", prefs),
 	getCountdownDelay: () => ipcRenderer.invoke("get-countdown-delay"),

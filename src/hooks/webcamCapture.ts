@@ -33,6 +33,15 @@ export async function acquireWebcamCapture(
 	if (!isCurrent()) throw new DOMException("Camera no longer requested", "AbortError");
 	if (deviceId === "default") deviceId = undefined;
 	let capture = activeWebcams.get(deviceId);
+	if (capture?.stream && deviceId) {
+		// A camera that stood in for this selection must not keep satisfying it,
+		// because the selected camera may have come back since.
+		const openedDeviceId = readWebcamSettings(capture.stream)?.deviceId;
+		if (openedDeviceId && openedDeviceId !== deviceId) {
+			activeWebcams.delete(deviceId);
+			capture = undefined;
+		}
+	}
 	if (!capture && deviceId) {
 		capture = [...activeWebcams.values()].find(
 			(candidate) =>
@@ -84,32 +93,44 @@ async function openWebcam(
 	);
 	try {
 		let stream: MediaStream;
+		// The native mode keeps whatever mode the driver could start, so the
+		// resolution upgrade below would only take that mode away again.
+		let nativeMode = false;
+		// The camera that actually opened, which the resolution upgrade reopens.
+		let openedDeviceId = deviceId;
 		try {
-			stream = await requestWebcamStream(deviceId);
+			stream = await requestWebcamStream(openedDeviceId);
 		} catch (error) {
 			if (!(error instanceof DOMException) || !stillRequested()) throw error;
-			const rejectedMode =
+			// A saved camera that no longer exists, because it was unplugged or
+			// re-enumerated under a new device ID, rejects the deviceId constraint.
+			// Fall back to the default camera instead of losing preview and recording.
+			if (
+				openedDeviceId &&
 				error.name === "OverconstrainedError" &&
-				["frameRate", "width", "height"].includes(
-					(error as OverconstrainedError).constraint,
-				);
-			// Chromium reports a driver startup timeout as AbortError. Other aborts
-			// (for example, closing the preview) should not reopen the camera.
-			const startupTimeout =
-				error.name === "AbortError" && error.message === "Timeout starting video source";
-			if (error.name !== "NotReadableError" && !rejectedMode && !startupTimeout) throw error;
-			// Some drivers advertise a mode they cannot start. Keep the user's camera
-			// selection and leave the working mode alone if the driver can start it.
-			diagnostic.nativeModeRetry(error);
-			stream = await navigator.mediaDevices.getUserMedia({
-				audio: false,
-				video: deviceId ? { deviceId: { exact: deviceId } } : true,
-			});
-			diagnostic.succeeded(stream);
-			return stream;
+				(error as OverconstrainedError).constraint === "deviceId"
+			) {
+				diagnostic.defaultCameraRetry(error);
+				openedDeviceId = undefined;
+				try {
+					stream = await requestWebcamStream(undefined);
+					// Pin the camera that opened, so a default that changes during
+					// the resolution probe cannot swap the camera on a reopen.
+					openedDeviceId = readWebcamSettings(stream)?.deviceId || undefined;
+				} catch (retryError) {
+					if (!(retryError instanceof DOMException) || !stillRequested())
+						throw retryError;
+					stream = await openNativeMode(retryError, undefined, diagnostic);
+					nativeMode = true;
+				}
+			} else {
+				stream = await openNativeMode(error, openedDeviceId, diagnostic);
+				nativeMode = true;
+			}
 		}
-		const track = stream.getVideoTracks?.()[0];
-		const attempt = stillRequested() ? await requestMaximumResolution(track) : undefined;
+		const track = nativeMode ? undefined : stream.getVideoTracks?.()[0];
+		const attempt =
+			!nativeMode && stillRequested() ? await requestMaximumResolution(track) : undefined;
 		if (attempt) {
 			// A timed-out upgrade can still finish later, so discard that stream.
 			const needsReopen = attempt.timedOut || !stream.active || track?.readyState === "ended";
@@ -122,7 +143,7 @@ async function openWebcam(
 				stream.getTracks().forEach((track) => track.stop());
 				if (!stillRequested())
 					throw new DOMException("Camera no longer requested", "AbortError");
-				stream = await requestWebcamStream(deviceId);
+				stream = await requestWebcamStream(openedDeviceId);
 			}
 		}
 		diagnostic.succeeded(stream);
@@ -131,6 +152,28 @@ async function openWebcam(
 		diagnostic.failed(error);
 		throw error;
 	}
+}
+
+async function openNativeMode(
+	error: DOMException,
+	deviceId: string | undefined,
+	diagnostic: ReturnType<typeof beginWebcamStartup>,
+) {
+	const rejectedMode =
+		error.name === "OverconstrainedError" &&
+		["frameRate", "width", "height"].includes((error as OverconstrainedError).constraint);
+	// Chromium reports a driver startup timeout as AbortError. Other aborts
+	// (for example, closing the preview) should not reopen the camera.
+	const startupTimeout =
+		error.name === "AbortError" && error.message === "Timeout starting video source";
+	if (error.name !== "NotReadableError" && !rejectedMode && !startupTimeout) throw error;
+	// Some drivers advertise a mode they cannot start. Keep the camera selection
+	// and leave the working mode alone if the driver can start it.
+	diagnostic.nativeModeRetry(error);
+	return navigator.mediaDevices.getUserMedia({
+		audio: false,
+		video: deviceId ? { deviceId: { exact: deviceId } } : true,
+	});
 }
 
 function requestWebcamStream(deviceId?: string) {

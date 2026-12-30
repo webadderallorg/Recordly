@@ -6,13 +6,33 @@ import { parseJsonWithByteOrderMark } from "../utils";
 export interface RecordingPreferencesPatch {
 	microphoneEnabled?: boolean;
 	microphoneDeviceId?: string;
+	microphoneDeviceLabel?: string;
 	systemAudioEnabled?: boolean;
 	webcamEnabled?: boolean;
 	webcamDeviceId?: string;
+	webcamDeviceLabel?: string;
 	floatingWebcamPreviewVisible?: boolean;
 }
 
 type RecordingSettingsPatch = RecordingPreferencesPatch & { recordingsDir?: string };
+
+const deviceLabelKeys = {
+	microphoneDeviceId: "microphoneDeviceLabel",
+	webcamDeviceId: "webcamDeviceLabel",
+} as const;
+
+/**
+ * A label identifies the device it was saved with. A patch that selects a
+ * device without one therefore drops the stored label, so an older device's
+ * label can never be read as if it described the current selection.
+ */
+export function withCurrentDeviceLabels(patch: RecordingSettingsPatch): RecordingSettingsPatch {
+	const result: Record<string, unknown> = { ...patch };
+	for (const [deviceIdKey, labelKey] of Object.entries(deviceLabelKeys)) {
+		if (deviceIdKey in patch && !(labelKey in patch)) result[labelKey] = undefined;
+	}
+	return result as RecordingSettingsPatch;
+}
 
 export function createRecordingPreferencesStore(filePath: string) {
 	let operationQueue: Promise<void> = Promise.resolve();
@@ -35,13 +55,14 @@ export function createRecordingPreferencesStore(filePath: string) {
 			return readFile();
 		},
 		async update(patch: RecordingSettingsPatch): Promise<void> {
+			const changes = withCurrentDeviceLabels(patch);
 			const operation = operationQueue.then(async () => {
 				const existing = await readFile();
 				const temporary = `${filePath}.${randomUUID()}.tmp`;
 				try {
 					await fs.writeFile(
 						temporary,
-						JSON.stringify({ ...existing, ...patch }, null, 2),
+						JSON.stringify({ ...existing, ...changes }, null, 2),
 						{
 							encoding: "utf-8",
 							flag: "wx",

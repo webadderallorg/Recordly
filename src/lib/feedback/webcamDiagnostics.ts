@@ -35,6 +35,7 @@ type WebcamStartup = {
 	settings?: { width?: number; height?: number; frameRate?: number };
 	resolutionAttempt?: ResolutionAttempt;
 	nativeModeRetryAfter?: string;
+	defaultCameraRetryAfter?: string;
 	errorName?: string;
 	failedConstraint?: string;
 	osPermission?: string;
@@ -67,6 +68,10 @@ export function beginWebcamStartup(
 	return {
 		nativeModeRetry(error: unknown) {
 			event.nativeModeRetryAfter = startupErrorName(error);
+		},
+		defaultCameraRetry(error: unknown) {
+			event.defaultCameraRetryAfter = startupErrorName(error);
+			event.selectedCameraVisible = false;
 		},
 		resolutionAttempt(
 			target: Pick<ResolutionAttempt, "width" | "height">,
