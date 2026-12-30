@@ -1,9 +1,12 @@
 import { expect, it, vi } from "vitest";
+import { createAnnotation } from "@/components/video-editor/annotations/model";
+import { shortcutPlacement } from "@/components/video-editor/annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	DEFAULT_ANNOTATION_STYLE,
 	DEFAULT_AUTO_CAPTION_SETTINGS,
 } from "@/components/video-editor/types";
+import * as renderer from "./annotationRenderer";
 import { buildMetalLayers } from "./metalLayers";
 import type { VideoExporterConfig } from "./modernVideoExporterConfig";
 
@@ -103,4 +106,63 @@ it("keeps a translucent mask on the shared renderer instead of dropping its tint
 			vi.fn(),
 		),
 	).rejects.toThrow(/tint/);
+});
+
+it("pins shortcut textures to the output frame and shrinks them with zoom", async () => {
+	const stub = vi
+		.spyOn(renderer, "renderAnnotationToCanvas")
+		.mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as HTMLCanvasElement);
+	try {
+		const shortcut = createAnnotation({ id: "keys", type: "shortcut", content: "Cmd+C" });
+		const result = await buildMetalLayers(
+			{ ...config, annotationRegions: [shortcut] },
+			mask,
+			[
+				{ timeMs: 0, scale: 1, x: 0, y: 0 },
+				{ timeMs: 100, scale: 2, x: -900, y: -200 },
+			],
+			undefined,
+			2,
+			vi.fn(),
+		);
+		const commands = result!.commands;
+		expect(Array.from(commands.slice(4, 8))).toEqual([500, 390, 240, 50]);
+		expect(Array.from(commands.slice(16, 20))).toEqual([500, 390, 240, 50]);
+		expect(commands[20]).toBeCloseTo(Math.sqrt(2));
+	} finally {
+		stub.mockRestore();
+	}
+});
+
+it("blurs only the shortcut reveal and lands the Metal press on its frame", async () => {
+	const stub = vi
+		.spyOn(renderer, "renderAnnotationToCanvas")
+		.mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as HTMLCanvasElement);
+	try {
+		const { startMs, placement } = shortcutPlacement(150, 0);
+		const shortcut = createAnnotation({
+			id: "key",
+			type: "shortcut",
+			content: "Escape",
+			startMs,
+			...placement,
+		});
+		const result = await buildMetalLayers(
+			{ ...config, frameRate: 1000 / 30, annotationRegions: [shortcut] },
+			mask,
+			undefined,
+			undefined,
+			6,
+			vi.fn(),
+		);
+		const commands = result!.commands;
+		expect(commands[12 + 3]).toBeCloseTo(0.5);
+		expect(commands[12 + 10]).toBeGreaterThan(0);
+		expect(commands[60 + 3]).toBe(1);
+		expect(commands[60 + 10]).toBe(0);
+		expect(commands[60 + 8]).toBeGreaterThan(commands[36 + 8]);
+		expect(stub).toHaveBeenCalledOnce();
+	} finally {
+		stub.mockRestore();
+	}
 });

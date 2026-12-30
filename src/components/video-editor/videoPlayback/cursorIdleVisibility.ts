@@ -126,6 +126,11 @@ export function getCursorIdleIntervals(
 	return intervals;
 }
 
+export function cursorFadeProgress(value: number) {
+	const progress = Math.min(1, Math.max(0, value));
+	return progress * progress * (3 - 2 * progress);
+}
+
 /** Stateless media-time evaluation keeps preview, seeking and export identical. */
 export function getCursorIdleOpacity(
 	samples: CursorTelemetryPoint[],
@@ -142,16 +147,12 @@ export function getCursorIdleOpacity(
 	}
 	const idle = intervals[lo - 1];
 	if (!idle) return 1;
-	const smoothstep = (value: number) => {
-		const progress = Math.min(1, Math.max(0, value));
-		return progress * progress * (3 - 2 * progress);
-	};
 	const intervalOpacity = (interval: IdleInterval) => {
-		const hidden = smoothstep(
+		const hidden = cursorFadeProgress(
 			(Math.min(timeMs, interval.endMs) - interval.startMs - settings.fadeDelayMs) /
 				settings.fadeDurationMs,
 		);
-		const revealed = smoothstep((timeMs - interval.endMs) / CURSOR_IDLE_FADE_IN_MS);
+		const revealed = cursorFadeProgress((timeMs - interval.endMs) / CURSOR_IDLE_FADE_IN_MS);
 		return 1 - hidden * (1 - revealed);
 	};
 	// Recover from the actual opacity at wake-up, including a partially faded

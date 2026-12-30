@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
 import { SettingsRow } from "@/components/video-editor/SettingsRow";
 import { useI18n } from "@/contexts/I18nContext";
+import { readAppSetting, saveAppSetting } from "@/lib/appSettings";
+import { RECORD_SHORTCUTS_SETTING, shouldRecordShortcuts } from "@/shared/recordingShortcuts";
 
 type Preferences = Awaited<ReturnType<Window["electronAPI"]["getApplicationPreferences"]>>;
 type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferences"]>[0];
@@ -11,6 +13,9 @@ type PreferencePatch = Parameters<Window["electronAPI"]["setApplicationPreferenc
 export function ApplicationSettings() {
 	const { t } = useI18n();
 	const [preferences, setPreferences] = useState<Preferences | null>(null);
+	const [captureCommands, setCaptureCommands] = useState(() =>
+		shouldRecordShortcuts(readAppSetting(RECORD_SHORTCUTS_SETTING)),
+	);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const pending = useRef(false);
@@ -108,6 +113,30 @@ export function ApplicationSettings() {
 						<h2>{t("settings.application.behavior", "App behavior")}</h2>
 					</header>
 					<div className="settings-group">
+						{toggle(
+							t(
+								"settings.application.captureCommands",
+								"Record shortcuts and navigation keys",
+							),
+							captureCommands,
+							false,
+							(enabled) => {
+								if (saveAppSetting(RECORD_SHORTCUTS_SETTING, enabled)) {
+									setCaptureCommands(enabled);
+									setError(null);
+								} else
+									setError(
+										t(
+											"settings.application.updateFailed",
+											"Could not update application preferences. Try again.",
+										),
+									);
+							},
+							t(
+								"settings.application.commandsHint",
+								"Save shortcuts and keys like Esc, Enter, Tab and arrows across apps during recordings. Requires existing access. Typed text is excluded.",
+							),
+						)}
 						{toggle(
 							showLabel,
 							preferences.showInDock,

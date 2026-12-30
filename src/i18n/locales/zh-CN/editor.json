@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "快捷键",
+		"keycapStyle": "键帽样式",
+		"keyboard": "键盘",
+		"flat": "扁平",
+		"raised": "立体",
+		"deleteShortcut": "删除快捷键",
 		"settings": "注释设置",
 		"active": "活动",
 		"text": "文本",

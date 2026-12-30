@@ -410,19 +410,22 @@ export default function Item({
 	const clipSpeedLabel = rawClipSpeedLabel ? `${formatNumber(speedValue ?? 1)}x` : null;
 	const SpeedIcon = (speedValue ?? 1) < 1 ? GiTortoise : (speedValue ?? 1) > 1 ? GiRabbit : Gauge;
 
-	const glassClass = isZoom
-		? glassStyles.glassBlue
-		: isTrim
-			? glassStyles.glassRed
-			: isClip
-				? glassStyles.glassCyan
-				: isSpeed
-					? glassStyles.glassAmber
-					: isAudio
-						? glassStyles.glassDarkGreen
-						: isCaption
-							? glassStyles.glassCaption
-							: glassStyles.glassYellow;
+	const glassClass =
+		isAnnotation && annotationType === "shortcut"
+			? glassStyles.glassShortcut
+			: isZoom
+				? glassStyles.glassBlue
+				: isTrim
+					? glassStyles.glassRed
+					: isClip
+						? glassStyles.glassCyan
+						: isSpeed
+							? glassStyles.glassAmber
+							: isAudio
+								? glassStyles.glassDarkGreen
+								: isCaption
+									? glassStyles.glassCaption
+									: glassStyles.glassYellow;
 
 	const handleSelect = (event: React.PointerEvent) => {
 		if (event.button !== 0 || (event.ctrlKey && navigator.platform.startsWith("Mac"))) return;

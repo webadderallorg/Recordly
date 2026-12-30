@@ -4,6 +4,7 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <codecapi.h>
+#include <d3d10.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -105,10 +106,26 @@ bool MFEncoder::initialize(const std::wstring& outputPath, int width, int height
 
     // Create SinkWriter with MPEG4 container
     ComPtr<IMFAttributes> writerAttrs;
-    hr = MFCreateAttributes(&writerAttrs, 1);
+    hr = MFCreateAttributes(&writerAttrs, 3);
     if (FAILED(hr)) return false;
 
     writerAttrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, softwareEncoder ? FALSE : TRUE);
+
+    // Without a D3D device the sink writer may pick a slow encoder (measured: ~20 ms/frame at
+    // 4K vs ~2 ms on the same GPU's hardware encoder), which cannot sustain 4K60 and makes
+    // capture fall behind real time. Best effort: on failure keep the previous behavior.
+    ComPtr<ID3D10Multithread> deviceMultithread;
+    if (SUCCEEDED(device_->QueryInterface(IID_PPV_ARGS(&deviceMultithread)))) {
+        deviceMultithread->SetMultithreadProtected(TRUE);
+    }
+    UINT resetToken = 0;
+    // Attach the manager only if the writer can fall back to system-memory surfaces.
+    if (FAILED(MFCreateDXGIDeviceManager(&resetToken, &dxgiDeviceManager_)) ||
+        FAILED(dxgiDeviceManager_->ResetDevice(device_, resetToken)) ||
+        FAILED(writerAttrs->SetUINT32(MF_READWRITE_D3D_OPTIONAL, TRUE)) ||
+        FAILED(writerAttrs->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, dxgiDeviceManager_.Get()))) {
+        dxgiDeviceManager_.Reset();
+    }
 
     hr = MFCreateSinkWriterFromURL(outputPath.c_str(), nullptr, writerAttrs.Get(), &sinkWriter_);
     if (FAILED(hr)) {
