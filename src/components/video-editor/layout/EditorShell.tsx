@@ -13,8 +13,6 @@ import type { useI18n } from "@/contexts/I18nContext";
 import { getStartupView } from "@/lib/startupView";
 import { RECORDING_DRAG_TYPE } from "@/types/recordingLibrary";
 import { getProjectShareRevision } from "../cloud/projectShareLinks";
-import { sampleVideoFrame } from "../frameGradient";
-import { FrameSampleContext } from "../frameSampleContext";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
 import { collectLibrarySourceProtection } from "../dashboard/librarySourceProtection";
@@ -22,6 +20,8 @@ import type { useEditorExportController } from "../export/useEditorExportControl
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
+import { sampleVideoFrame } from "../frameGradient";
+import { FrameSampleContext } from "../frameSampleContext";
 import { useAutoApplyZooms } from "../hooks/useAutoApplyZooms";
 import type { useTimelineEditingController } from "../hooks/useTimelineEditingController";
 import { useVideoSourceRecovery } from "../hooks/useVideoSourceRecovery";
@@ -359,8 +359,13 @@ export function EditorShell(props: Props) {
 		</AccountProfileContext.Provider>
 	);
 	const sampleFrame = useCallback(
-		() => sampleVideoFrame(ui.videoPlaybackRef.current?.video ?? null),
-		[ui.videoPlaybackRef],
+		() =>
+			sampleVideoFrame(
+				ui.videoPlaybackRef.current?.video ?? null,
+				ui.currentTime * 1000,
+				timeline.clipRegions,
+			),
+		[ui.videoPlaybackRef, ui.currentTime, timeline.clipRegions],
 	);
 	return (
 		<FrameSampleContext.Provider value={sampleFrame}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCustomGradient, parseCustomGradient } from "./customGradients";
-import { extractFramePalette, randomFrameGradient } from "./frameGradient";
+import { extractFramePalette, randomFrameGradient, sampleVideoFrame } from "./frameGradient";
 
 function frame(parts: Array<[number[], number]>) {
 	const pixels: number[] = [];
@@ -115,4 +115,18 @@ describe("randomFrameGradient", () => {
 		expect(gradient).not.toBeNull();
 		if (gradient) expect(parseCustomGradient(createCustomGradient(gradient))).toEqual(gradient);
 	});
+});
+
+it("does not sample the last decoded frame during timeline gaps or seeks", () => {
+	const video = {
+		readyState: 4,
+		videoWidth: 1280,
+		videoHeight: 720,
+		seeking: false,
+	} as HTMLVideoElement;
+	const clips = [{ id: "clip", startMs: 500, endMs: 1000, sourceStartMs: 0, speed: 1 }];
+	expect(sampleVideoFrame(video, 250, clips)).toBeNull();
+	expect(
+		sampleVideoFrame({ ...video, seeking: true } as HTMLVideoElement, 750, clips),
+	).toBeNull();
 });

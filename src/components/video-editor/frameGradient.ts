@@ -1,5 +1,8 @@
 import { type CustomGradient, MAX_GRADIENT_COLORS } from "./customGradients";
 
+import type { ClipRegion } from "./types";
+import { findPreviewClipAtTimelineTime } from "./videoPlayback/clipPlayback";
+
 const SAMPLE_WIDTH = 48;
 const SAMPLE_HEIGHT = 27;
 const MIN_COLOR_SHARE = 0.03;
@@ -91,8 +94,15 @@ export function randomFrameGradient(
 }
 
 /** Reads the current frame of a video downscaled. Null when no frame is ready or the canvas is tainted. */
-export function sampleVideoFrame(video: HTMLVideoElement | null): Uint8ClampedArray | null {
-	if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+export function sampleVideoFrame(
+	video: HTMLVideoElement | null,
+	timelineMs: number,
+	clips: ClipRegion[],
+): Uint8ClampedArray | null {
+	// A paused gap leaves the previous clip decoded in the hidden video.
+	if (!findPreviewClipAtTimelineTime(timelineMs, clips)) return null;
+	if (!video || video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight)
+		return null;
 	const canvas = document.createElement("canvas");
 	canvas.width = SAMPLE_WIDTH;
 	canvas.height = SAMPLE_HEIGHT;
