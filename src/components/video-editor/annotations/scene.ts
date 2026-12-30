@@ -85,9 +85,22 @@ export function annotationPose(region: AnnotationRegion, frame: SceneTime) {
 	);
 }
 
-export function evaluateScene(regions: readonly AnnotationRegion[], frame: SceneTime) {
+export function evaluateScene(
+	regions: readonly AnnotationRegion[],
+	frame: SceneTime,
+	selectedAnnotationId?: string | null,
+) {
 	return regions
-		.filter((region) => isAnnotationActiveAtTime(region, frame.timeMs))
+		.filter((region) => {
+			// A disabled spotlight only needs handles while selected from the timeline.
+			if (
+				region.type === "spotlight" &&
+				region.disabled &&
+				region.id !== selectedAnnotationId
+			)
+				return false;
+			return isAnnotationActiveAtTime(region, frame.timeMs);
+		})
 		.sort(byLayer)
 		.flatMap((base): Layer[] =>
 			base.type === "blur"

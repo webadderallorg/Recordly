@@ -37,7 +37,7 @@ export function PlaybackAnnotations({
 		annotationFrameStore.subscribe,
 		annotationFrameStore.getSnapshot,
 	);
-	const layers = evaluateScene(annotationRegions ?? [], annotationFrame);
+	const layers = evaluateScene(annotationRegions ?? [], annotationFrame, selectedAnnotationId);
 	const { crop } = annotationFrame;
 	const [pickedArea, setPickedArea] = useState<{ id: string; index: number }>();
 	const selectedLayers = layers.filter(
