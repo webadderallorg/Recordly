@@ -25,6 +25,7 @@ import { createAppLinkRelay, findActivationLink, shouldForwardPlainLaunch } from
 import { initializeInstanceSession, RECORDINGS_DIR, usesPrimaryInstanceSession } from "./appPaths";
 import { readAppSetting, writeAppSetting } from "./appSettingsStore";
 import { createAuthCallbackController } from "./authCallback";
+import { parseCliRenderArgs, runCliRender } from "./cli-render";
 import { showCursor } from "./cursorHider";
 import {
 	desktopPresenceNeedsTray,
@@ -1311,6 +1312,7 @@ function createEditorWindowWrapper(inactive = false, background = false) {
 	});
 	editorWindow.once("closed", closeSave.dispose);
 	editorWindow.on("close", (event) => {
+		if (finishCliRender) return;
 		if (isForceClosing || !editorHasUnsavedChanges) {
 			if (
 				process.platform === "win32" &&
@@ -1361,6 +1363,12 @@ app.on("quit", () => {
 let quitCleanupState: "idle" | "waiting" | "ready" = "idle";
 app.on("will-quit", (event) => {
 	setRecordingZoomShortcutActive(false);
+	// Menu Quit skips window-all-closed. Let the CLI validate its report,
+	// drain streams and set the process exit code before Electron exits.
+	if (finishCliRender) {
+		event.preventDefault();
+		return finishCliRender();
+	}
 	if (quitCleanupState === "ready") return;
 	if (quitCleanupState === "waiting") {
 		event.preventDefault();
@@ -1386,7 +1394,9 @@ app.on("will-quit", (event) => {
 	);
 });
 
+let finishCliRender: (() => void) | undefined;
 app.on("window-all-closed", () => {
+	if (finishCliRender) return finishCliRender();
 	if (IS_SMOKE_EXPORT || process.platform !== "darwin") {
 		app.quit();
 	}
@@ -1435,6 +1445,15 @@ app.whenReady().then(async () => {
 			dialog.showMessageBoxSync({ type: "info", message: nativeT("retrySignInAfterUpdate") });
 		}
 		app.quit();
+		return;
+	}
+
+	try {
+		const cliArgs = parseCliRenderArgs(process.argv);
+		if (cliArgs) finishCliRender = runCliRender(cliArgs);
+	} catch (error) {
+		console.error("[cli-render]", error);
+		app.exit(1);
 		return;
 	}
 
@@ -1612,7 +1631,7 @@ app.whenReady().then(async () => {
 				`[dev-open-recording] Starting editor for ${process.env.RECORDLY_DEV_OPEN_RECORDING_INPUT}`,
 			);
 		}
-		createEditorWindowWrapper();
+		createEditorWindowWrapper(false, Boolean(finishCliRender));
 		return;
 	}
 

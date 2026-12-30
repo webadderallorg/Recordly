@@ -549,6 +549,8 @@
 		"marketingConsent": "透過電子郵件向我傳送 Recordly 的最新消息、促銷與優惠。"
 	},
 	"application": {
+		"captureCommands": "錄製快捷鍵和導覽鍵",
+		"commandsHint": "錄製期間會儲存各個應用程式中使用的快捷鍵，以及 Esc、Enter、Tab 和方向鍵等按鍵。需要事先授予存取權限。不會儲存輸入的文字。",
 		"restart": "請重新啟動 Recordly 以載入應用程式偏好設定。",
 		"updateFailed": "無法更新應用程式偏好設定。請再試一次。",
 		"loading": "正在載入應用程式偏好設定…",

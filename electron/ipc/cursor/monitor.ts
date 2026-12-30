@@ -14,6 +14,7 @@ import {
 } from "../state";
 import type { CursorVisualType } from "../types";
 import { recordCursorMouseDown, recordCursorMouseUp } from "./interaction";
+import { captureShortcut } from "./telemetry";
 
 export function emitCursorStateChanged(cursorType: CursorVisualType) {
 	BrowserWindow.getAllWindows().forEach((window) => {
@@ -23,12 +24,17 @@ export function emitCursorStateChanged(cursorType: CursorVisualType) {
 	});
 }
 
-export function handleCursorMonitorStdout(chunk: Buffer) {
+export function handleCursorMonitorStdout(chunk: Buffer, shortcuts = false) {
 	setNativeCursorMonitorOutputBuffer(nativeCursorMonitorOutputBuffer + chunk.toString());
 	const lines = nativeCursorMonitorOutputBuffer.split(/\r?\n/);
 	setNativeCursorMonitorOutputBuffer(lines.pop() ?? "");
 
 	for (const line of lines) {
+		if (line.startsWith("COMMAND:")) {
+			if (shortcuts)
+				captureShortcut(line.slice(8), process.platform === "win32" ? "Ctrl" : "Cmd");
+			continue;
+		}
 		const interactionMatch = line.match(/^INTERACTION:(mousedown|mouseup)(?::([123]))?$/);
 		if (interactionMatch) {
 			if (interactionMatch[1] === "mouseup") {
@@ -53,7 +59,9 @@ export function handleCursorMonitorStdout(chunk: Buffer) {
 	}
 }
 
+let monitorGeneration = 0;
 export function stopNativeCursorMonitor() {
+	monitorGeneration++;
 	setCurrentCursorVisualType("arrow");
 
 	if (!nativeCursorMonitorProcess) {
@@ -75,8 +83,9 @@ export function stopNativeCursorMonitor() {
 	setNativeCursorMonitorOutputBuffer("");
 }
 
-export async function startNativeCursorMonitor() {
+export async function startNativeCursorMonitor(shortcuts = false) {
 	stopNativeCursorMonitor();
+	const generation = monitorGeneration;
 
 	if (process.platform !== "darwin" && process.platform !== "win32") {
 		setCurrentCursorVisualType("arrow");
@@ -91,6 +100,7 @@ export async function startNativeCursorMonitor() {
 				// Use F_OK on Windows — X_OK is meaningless and can give false positives
 				await fs.access(helperPath, fsConstants.F_OK);
 			} catch {
+				if (generation !== monitorGeneration) return;
 				console.warn("Windows cursor monitor helper missing:", helperPath);
 				setCurrentCursorVisualType("arrow");
 				return;
@@ -99,14 +109,24 @@ export async function startNativeCursorMonitor() {
 			helperPath = await ensureNativeCursorMonitorBinary();
 		}
 
+		if (generation !== monitorGeneration) return;
 		setNativeCursorMonitorOutputBuffer("");
 		setCurrentCursorVisualType("arrow");
 
 		let proc: ReturnType<typeof spawn> | null;
 		try {
-			proc = spawn(helperPath, [], {
-				stdio: ["pipe", "pipe", "pipe"],
-			});
+			proc = spawn(
+				helperPath,
+				shortcuts && process.platform === "darwin" ? ["--shortcut-commands"] : [],
+				{
+					stdio: ["pipe", "pipe", "pipe"],
+					// Older Windows helpers exit on unknown command-line switches.
+					env:
+						process.platform === "win32"
+							? { ...process.env, RECORDLY_CAPTURE_CAPS_LOCK: shortcuts ? "1" : "0" }
+							: process.env,
+				},
+			);
 		} catch (spawnError) {
 			console.warn("Failed to spawn cursor monitor:", spawnError);
 			setNativeCursorMonitorProcess(null);
@@ -131,7 +151,11 @@ export async function startNativeCursorMonitor() {
 			}
 		});
 
-		if (spawned.stdout) spawned.stdout.on("data", handleCursorMonitorStdout);
+		if (spawned.stdout)
+			spawned.stdout.on("data", (chunk) => {
+				if (nativeCursorMonitorProcess === spawned)
+					handleCursorMonitorStdout(chunk, shortcuts);
+			});
 		if (spawned.stderr) {
 			spawned.stderr.on("data", () => {
 				// Drain stderr so helper logging cannot block the process.
@@ -146,6 +170,7 @@ export async function startNativeCursorMonitor() {
 			}
 		});
 	} catch (error) {
+		if (generation !== monitorGeneration) return;
 		console.warn("Failed to start native cursor monitor:", error);
 		setNativeCursorMonitorProcess(null);
 		setNativeCursorMonitorOutputBuffer("");

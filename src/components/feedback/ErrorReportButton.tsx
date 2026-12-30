@@ -46,7 +46,11 @@ function ReportAction({
 			{!compact && " "}
 			<button
 				type="button"
-				className={`${compact ? "inline-flex h-8 items-center whitespace-nowrap" : "inline align-baseline"} cursor-pointer rounded-sm border-0 bg-transparent p-0 text-inherit underline underline-offset-2 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-current aria-disabled:cursor-default aria-disabled:opacity-50`}
+				className={
+					context === "notification"
+						? "button button--outline button--sm h-7 min-h-7 px-2.5 text-xs focus-visible:ring-2 focus-visible:ring-current aria-disabled:cursor-default aria-disabled:opacity-50"
+						: `${compact ? "inline-flex h-8 items-center whitespace-nowrap" : "inline align-baseline"} cursor-pointer rounded-sm border-0 bg-transparent p-0 text-inherit underline underline-offset-2 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-current aria-disabled:cursor-default aria-disabled:opacity-50`
+				}
 				// Keep focus inside the containing dialog while preventing duplicate sends.
 				aria-disabled={state === "sending" || state === "sent"}
 				title={failure || t("reportTitle")}

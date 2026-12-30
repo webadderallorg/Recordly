@@ -1,3 +1,4 @@
+import { shortcutKeysMotion } from "./annotations/shortcuts";
 import {
 	type AnnotationRegion,
 	type ClipRegion,
@@ -27,6 +28,20 @@ export interface AnnotationMotion {
 	keys: MotionKey[];
 	offsetMs?: number;
 	playbackRate?: number;
+}
+// Built-in shortcut motion stores only the clock. Custom animations retain their authored keys.
+export type TimelineMotion =
+	| AnnotationMotion
+	| {
+			preset: "shortcut";
+			anchor: "overlay";
+			trigger: "start";
+			offsetMs?: number;
+			playbackRate?: number;
+	  };
+export function motionDuration(motion: TimelineMotion) {
+	const keys = "preset" in motion ? shortcutKeysMotion : motion.keys;
+	return keys[keys.length - 1].atMs;
 }
 const between = (v: unknown, min: number, max: number) =>
 	typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
@@ -102,7 +117,10 @@ export function resolveAnnotationMotion(
 	clips?: ClipRegion[],
 ) {
 	const base = { ...a.position, opacity: 1, scale: 1, rotation: 0 };
-	const m = a.motion;
+	const m: AnnotationMotion | undefined =
+		a.motion && "preset" in a.motion
+			? { ...a.motion, easing: "smooth", keys: shortcutKeysMotion }
+			: a.motion;
 	if (!m || a.type === "blur") return base;
 	let elapsed = timeMs - a.startMs;
 	const last = m.keys[m.keys.length - 1];

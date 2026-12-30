@@ -1,5 +1,5 @@
 import type { Range, Span } from "dnd-timeline";
-import { CLIP_ROW_ID } from "../core/constants";
+import { CLIP_ROW_ID, SHORTCUT_ROW_ID } from "../core/constants";
 import type { ClipSequenceSpan, TimelineRegionSpan } from "../core/timelineTypes";
 
 export interface DndEngineConfig {
@@ -266,7 +266,7 @@ export function resolveDragEnd(
 	>,
 	resolveTargetRowId?: (id: string, proposedRowId: string) => string,
 ): { span: ClipSequenceSpan; rowId: string } | null {
-	const { allRegionSpans, totalMs, minItemDurationMs, hasOverlap } = config;
+	const { allRegionSpans, totalMs, hasOverlap } = config;
 	const resolvedRowId = resolveTargetRowId?.(activeItemId, proposedRowId) ?? proposedRowId;
 
 	const activeItem = allRegionSpans.find((r) => r.id === activeItemId);
@@ -288,14 +288,17 @@ export function resolveDragEnd(
 			rowId: resolvedRowId,
 		};
 	}
-	const effectiveTotalMs = totalMs;
-
-	let clamped = clampSpanToBounds(dragSpan, { totalMs: effectiveTotalMs, minItemDurationMs });
+	// Cuts and closely spaced presses can leave shortcuts shorter than the resize minimum.
+	const minItemDurationMs =
+		activeItem?.rowId === SHORTCUT_ROW_ID && originalDuration > 0
+			? Math.min(config.minItemDurationMs, originalDuration)
+			: config.minItemDurationMs;
+	let clamped = clampSpanToBounds(dragSpan, { totalMs, minItemDurationMs });
 	if (hasOverlap(clamped, activeItemId, resolvedRowId)) {
 		clamped = clampDraggedSpanToNeighbours(clamped, activeItemId, resolvedRowId, {
 			allRegionSpans,
 			minItemDurationMs,
-			totalMs: effectiveTotalMs,
+			totalMs,
 		});
 		if (hasOverlap(clamped, activeItemId, resolvedRowId)) {
 			return null;

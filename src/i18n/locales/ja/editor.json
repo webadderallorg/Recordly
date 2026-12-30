@@ -113,6 +113,12 @@
 		}
 	},
 	"annotations": {
+		"shortcut": "ショートカット",
+		"keycapStyle": "キーのスタイル",
+		"keyboard": "キーボード",
+		"flat": "フラット",
+		"raised": "立体",
+		"deleteShortcut": "ショートカットを削除",
 		"settings": "注釈の設定",
 		"active": "有効",
 		"text": "テキスト",

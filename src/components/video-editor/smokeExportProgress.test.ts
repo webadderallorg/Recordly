@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ExportProgress } from "@/lib/exporter/types";
 import { createSmokeExportProgressSampler } from "./smokeExportProgress";
 
@@ -116,4 +116,21 @@ describe("createSmokeExportProgressSampler", () => {
 
 		expect(sampler.samples.map((sample) => sample.currentFrame)).toEqual([1, 10]);
 	});
+});
+
+it("does not renew the CLI watchdog for repeated frames or ETA updates", () => {
+	const onAdvance = vi.fn();
+	const sampler = createSmokeExportProgressSampler({
+		enabled: true,
+		startedAtMs: 0,
+		sampleIntervalMs: 0,
+		onAdvance,
+	});
+	sampler.record(progress());
+	sampler.record(progress({ estimatedTimeRemaining: 42 }));
+	expect(onAdvance).toHaveBeenCalledTimes(1);
+	sampler.record(progress({ currentFrame: 2 }));
+	sampler.record(progress({ currentFrame: 2, phase: "finalizing" }));
+	sampler.record(progress({ currentFrame: 2, phase: "finalizing", audioProgress: 0.3 }));
+	expect(onAdvance).toHaveBeenCalledTimes(4);
 });

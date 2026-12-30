@@ -549,6 +549,8 @@
 		"marketingConsent": "Ich möchte die neuesten Updates, Aktionen und Angebote von Recordly per E-Mail erhalten."
 	},
 	"application": {
+		"captureCommands": "Tastenkürzel und Navigationstasten aufzeichnen",
+		"commandsHint": "Speichert während der Aufnahme appübergreifend Tastenkürzel und Tasten wie Esc, Eingabetaste, Tab und Pfeiltasten. Die Berechtigung muss bereits erteilt sein. Eingegebener Text wird nicht gespeichert.",
 		"restart": "Starte Recordly neu, um die Anwendungseinstellungen zu laden.",
 		"updateFailed": "Anwendungseinstellungen konnten nicht aktualisiert werden. Versuche es erneut.",
 		"loading": "Anwendungseinstellungen werden geladen…",
