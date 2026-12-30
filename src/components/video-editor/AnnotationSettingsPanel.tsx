@@ -1,4 +1,4 @@
-import { Card, ToggleButton } from "@heroui/react";
+import { Card, Input, ToggleButton } from "@heroui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceGroup, ChoiceItem } from "@/components/ui/choice-group";
@@ -6,10 +6,12 @@ import { ColorControl, ColorPalette } from "@/components/ui/color-picker";
 import { Info, Trash as Trash2, UploadSimple as Upload } from "@/components/ui/icons";
 import { Slider } from "@/components/ui/slider";
 import { toast } from "@/components/ui/toast";
+import type { ShortcutStyle } from "@/components/video-editor/types";
 import { type CustomFont, getCustomFonts } from "@/lib/customFonts";
 import { useScopedT } from "../../contexts/I18nContext";
 import { getArrowComponent } from "./ArrowSvgs";
 import { isOpaqueHexColor } from "./annotations/mask";
+import { ShortcutCaps } from "./annotations/ShortcutCaps";
 import { annotationTools } from "./annotationTools";
 import { AnnotationTextSettings } from "./settings/AnnotationTextSettings";
 import { useScrollFade } from "./settings/useScrollFade";
@@ -24,6 +26,7 @@ import type {
 interface AnnotationSettingsPanelProps {
 	annotation: AnnotationRegion;
 	onContentChange: (content: string) => void;
+	onShortcutStyleChange?: (style: ShortcutStyle) => void;
 	onTypeChange: (type: AnnotationType) => void;
 	onStyleChange: (style: Partial<AnnotationRegion["style"]>) => void;
 	onFigureDataChange?: (figureData: FigureData) => void;
@@ -50,6 +53,7 @@ export { FONT_SIZES } from "./settings/AnnotationTextSettings";
 export function AnnotationSettingsPanel({
 	annotation,
 	onContentChange,
+	onShortcutStyleChange,
 	onTypeChange,
 	onStyleChange,
 	onFigureDataChange,
@@ -144,35 +148,87 @@ export function AnnotationSettingsPanel({
 				<div className="mb-6">
 					{/* Type Selector */}
 					<div className="space-y-4">
-						{!annotation.maskGroup && (
-							<ChoiceGroup
-								aria-label={te("annotationType", "Annotation type")}
-								value={annotation.type}
-								onValueChange={(value) => onTypeChange(value as AnnotationType)}
-								className="grid grid-cols-2 gap-1.5"
-							>
-								{Object.entries(annotationTools).map(
-									([type, { icon: Icon, label }]) => {
-										const toolName =
-											type === "blur" ? te("mask", "Mask") : t(label);
-										return (
-											<ChoiceItem
-												key={type}
-												value={type}
-												aria-label={toolName}
-												title={toolName}
-												className="min-w-0 min-h-10 gap-2 rounded-xl px-2 text-xs font-medium motion-safe:active:scale-[0.97] motion-safe:transition-transform motion-safe:duration-100"
+						{annotation.type === "shortcut" ? (
+							<>
+								<label className="flex flex-col gap-2 text-sm font-medium">
+									{t("annotations.shortcut", "Shortcut")}
+									<Input
+										value={annotation.content}
+										maxLength={80}
+										placeholder="Ctrl+Shift+P"
+										autoComplete="off"
+										spellCheck={false}
+										onChange={(event) => onContentChange(event.target.value)}
+									/>
+								</label>
+								<ChoiceGroup
+									aria-label={t("annotations.keycapStyle", "Keycap style")}
+									value={annotation.shortcutStyle ?? "keyboard"}
+									onValueChange={(value) =>
+										onShortcutStyleChange?.(
+											value === "raised" || value === "keyboard"
+												? value
+												: "flat",
+										)
+									}
+									className="grid grid-cols-[1.3fr_1fr_1fr] gap-1.5"
+								>
+									{(
+										[
+											["keyboard", t("annotations.keyboard", "Keyboard")],
+											["flat", t("annotations.flat", "Flat")],
+											["raised", t("annotations.raised", "Raised")],
+										] as const
+									).map(([style, label]) => (
+										<ChoiceItem
+											key={style}
+											value={style}
+											textValue={label}
+											className="flex-col gap-1.5 py-2"
+										>
+											<span
+												aria-hidden="true"
+												inert
+												className="pointer-events-none h-8 w-16 max-w-full"
 											>
-												<Icon
-													aria-hidden="true"
-													className="size-4 shrink-0"
-												/>
-												<span className="truncate">{toolName}</span>
-											</ChoiceItem>
-										);
-									},
-								)}
-							</ChoiceGroup>
+												<ShortcutCaps content="Cmd+C" shortcutStyle={style} />
+											</span>
+											{label}
+										</ChoiceItem>
+									))}
+								</ChoiceGroup>
+							</>
+						) : (
+							!annotation.maskGroup && (
+								<ChoiceGroup
+									aria-label={te("annotationType", "Annotation type")}
+									value={annotation.type}
+									onValueChange={(value) => onTypeChange(value as AnnotationType)}
+									className="grid grid-cols-2 gap-1.5"
+								>
+									{Object.entries(annotationTools).map(
+										([type, { icon: Icon, label }]) => {
+											const toolName =
+												type === "blur" ? te("mask", "Mask") : t(label);
+											return (
+												<ChoiceItem
+													key={type}
+													value={type}
+													aria-label={toolName}
+													title={toolName}
+													className="min-w-0 min-h-10 gap-2 rounded-xl px-2 text-xs font-medium motion-safe:active:scale-[0.97] motion-safe:transition-transform motion-safe:duration-100"
+												>
+													<Icon
+														aria-hidden="true"
+														className="size-4 shrink-0"
+													/>
+													<span className="truncate">{toolName}</span>
+												</ChoiceItem>
+											);
+										},
+									)}
+								</ChoiceGroup>
+							)
 						)}
 
 						{/* Text Content */}
@@ -444,9 +500,11 @@ export function AnnotationSettingsPanel({
 					className="w-full gap-2"
 				>
 					<Trash2 className="w-4 h-4" />
-					{annotation.type === "blur"
-						? te("deleteMask", "Delete mask")
-						: t("annotations.deleteAnnotation")}
+					{annotation.type === "shortcut"
+						? t("annotations.deleteShortcut", "Delete shortcut")
+						: annotation.type === "blur"
+							? te("deleteMask", "Delete mask")
+							: t("annotations.deleteAnnotation")}
 				</Button>
 				{annotation.type === "blur" && onClearMasks && (
 					<Button

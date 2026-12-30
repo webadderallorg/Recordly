@@ -12,8 +12,31 @@ const nativeRoot = path.join(projectRoot, "electron", "native");
 const moduleCacheRoot = path.join(os.tmpdir(), "recordly-swift-module-cache");
 const nodeHeaders = path.resolve(path.dirname(process.execPath), "..", "include", "node");
 
+if (process.platform === "linux") {
+	const arch = process.arch === "arm64" ? "linux-arm64" : "linux-x64";
+	const output = path.join(nativeRoot, "bin", arch);
+	await mkdir(output, { recursive: true });
+	const build = spawnSync(
+		"cc",
+		[
+			"-std=c11",
+			"-O2",
+			"-Wall",
+			"-Wextra",
+			path.join(nativeRoot, "X11ShortcutLayout.c"),
+			"-lX11",
+			"-o",
+			path.join(output, "recordly-x11-shortcut-layout"),
+		],
+		{ stdio: "inherit" },
+	);
+	if (build.status !== 0)
+		throw build.error ?? new Error("Failed to build X11 shortcut layout helper");
+	process.exit(0);
+}
+
 if (process.platform !== "darwin") {
-	console.log("[build-native-helpers] Skipping: host platform is not macOS.");
+	console.log("[build-native-helpers] Skipping: no native helpers for this platform.");
 	process.exit(0);
 }
 

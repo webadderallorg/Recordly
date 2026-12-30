@@ -548,6 +548,8 @@
 		"marketingConsent": "Recordly'den en son güncellemeleri, fırsatları ve teklifleri bana e-posta ile gönder."
 	},
 	"application": {
+		"captureCommands": "Kısayolları ve gezinme tuşlarını kaydet",
+		"commandsHint": "Kayıt sırasında tüm uygulamalarda kullanılan kısayolları ve Esc, Enter, Tab ve ok tuşları gibi tuşları kaydeder. Erişim izni önceden verilmiş olmalıdır. Yazılan metin kaydedilmez.",
 		"restart": "Uygulama tercihlerini yüklemek için Recordly'yi yeniden başlatın.",
 		"updateFailed": "Uygulama tercihleri güncellenemedi. Tekrar deneyin.",
 		"loading": "Uygulama tercihleri yükleniyor…",

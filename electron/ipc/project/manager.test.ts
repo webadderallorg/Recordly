@@ -1428,6 +1428,19 @@ describe("local media path policy", () => {
 		expect(result.recovered).toBe(true);
 		expect(result.project).toMatchObject({ editor: { wallpaper: "red" } });
 		expect(await fs.readFile(projectPath, "utf-8")).toBe("damaged");
+
+		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.stubEnv("RECORDLY_SMOKE_EXPORT_PROJECT", projectPath);
+		try {
+			expect((await loadProjectFromPath(projectPath)).recovered).toBe(true);
+			expect(warning).toHaveBeenCalledWith(
+				expect.stringContaining("previous saved version"),
+				projectPath,
+			);
+		} finally {
+			vi.unstubAllEnvs();
+			warning.mockRestore();
+		}
 	});
 
 	it("rejects invalid project payloads before approving media paths", async () => {

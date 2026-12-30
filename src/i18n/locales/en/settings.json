@@ -564,6 +564,8 @@
 		"marketingConsent": "Email me the latest updates, deals and offers from Recordly."
 	},
 	"application": {
+		"captureCommands": "Record shortcuts and navigation keys",
+		"commandsHint": "Save shortcuts and keys like Esc, Enter, Tab and arrows across apps during recordings. Requires existing access. Typed text is excluded.",
 		"restart": "Restart Recordly to load application preferences.",
 		"updateFailed": "Could not update application preferences. Try again.",
 		"loading": "Loading application preferences…",

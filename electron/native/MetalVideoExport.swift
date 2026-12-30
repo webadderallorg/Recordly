@@ -546,7 +546,7 @@ private final class LayerStream {
         }
     }
 
-    func advance(_ index: Int) throws {
+    func advance(_ index: Int, command: MTLCommandBuffer) throws {
         if data.isEmpty { return }
         steps.removeAll(keepingCapacity: true)
         hasSceneMask = false
@@ -584,8 +584,34 @@ private final class LayerStream {
                     let image = try cache[id] ?? loadAtlas(paths[id], device: device)
                 else { throw ExportFailure("Missing Metal layer") }
                 used[id] = image
-                textures.append(image)
-                draws.append(contentsOf: [info, rect, transform])
+                var drawRect = rect
+                // The third transform component carries the reveal radius in source texels.
+                if transform.z > 0.25 {
+                    let sigma = min(transform.z, 128)
+                    let padding = Int(ceil(3 * sigma))
+                    let width = image.width + 2 * padding, height = image.height + 2 * padding
+                    guard width <= 16384, height <= 16384 else {
+                        throw ExportFailure("Shortcut reveal texture exceeds Metal limits")
+                    }
+                    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                        pixelFormat: image.pixelFormat, width: width, height: height, mipmapped: false)
+                    descriptor.usage = [.shaderRead, .shaderWrite]
+                    descriptor.storageMode = .private
+                    guard let blurred = device.makeTexture(descriptor: descriptor) else {
+                        throw ExportFailure("Unable to allocate shortcut reveal texture")
+                    }
+                    // Zero sampling gives the source transparent margins without copying the atlas.
+                    let blur = MPSImageGaussianBlur(device: device, sigma: sigma)
+                    blur.edgeMode = .zero
+                    blur.offset = MPSOffset(x: -padding, y: -padding, z: 0)
+                    blur.encode(commandBuffer: command, sourceTexture: image, destinationTexture: blurred)
+                    drawRect.z += Float(padding)
+                    drawRect.w += Float(padding)
+                    textures.append(blurred)
+                } else {
+                    textures.append(image)
+                }
+                draws.append(contentsOf: [info, drawRect, transform])
             }
         }
         cache = used
@@ -807,7 +833,7 @@ func render(_ plan: ExportPlan) async throws {
                 }
             }
             var source = screen.texture
-            try layers.advance(index)
+            try layers.advance(index, command: command)
             if !layers.masks.isEmpty {
                 let w = source.width, h = source.height
                 if redacted?.width != w || redacted?.height != h {

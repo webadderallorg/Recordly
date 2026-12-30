@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
 import {
+	isCommand,
+	isStandaloneCommand,
+	type ShortcutMarker,
+} from "../../../src/shared/recordingShortcuts";
+import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
 	MAX_CURSOR_SAMPLES,
@@ -34,7 +39,7 @@ import {
 import type { CursorInteractionType, CursorTelemetryPoint, CursorVisualType } from "../types";
 import { getScreen, getTelemetryPathForVideo } from "../utils";
 
-let activeRecordingZoomMarkers: CursorTelemetryPoint[] = [];
+let activeRecordingMarkers: CursorTelemetryPoint[] = [];
 
 export function clamp(value: number, min: number, max: number) {
 	return Math.min(max, Math.max(min, value));
@@ -52,12 +57,29 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 		.filter(
 			(sample: Partial<CursorTelemetryPoint> | null) =>
 				sample?.interactionType === "manual-zoom" ||
+				isCommand(sample?.shortcut?.command) ||
 				typeof sample?.cursorVisible === "boolean" ||
 				pointerCount++ < MAX_CURSOR_SAMPLES,
 		)
 		.filter((sample: unknown) => Boolean(sample && typeof sample === "object"))
 		.map((sample: unknown) => {
 			const point = sample as Partial<CursorTelemetryPoint>;
+			if (
+				point.shortcut &&
+				isCommand(point.shortcut.command) &&
+				(isStandaloneCommand(point.shortcut.command)
+					? point.shortcut.primary === "None"
+					: point.shortcut.primary === "Ctrl" || point.shortcut.primary === "Cmd") &&
+				typeof point.timeMs === "number" &&
+				Number.isFinite(point.timeMs) &&
+				point.timeMs >= 0
+			)
+				return {
+					timeMs: point.timeMs,
+					cx: 0.5,
+					cy: 0.5,
+					shortcut: { command: point.shortcut.command, primary: point.shortcut.primary },
+				} satisfies CursorTelemetryPoint;
 			return {
 				timeMs:
 					typeof point.timeMs === "number" && Number.isFinite(point.timeMs)
@@ -120,7 +142,7 @@ export function stopCursorCapture() {
 
 export function clearActiveCursorTelemetry() {
 	setActiveCursorSamples([]);
-	activeRecordingZoomMarkers = [];
+	activeRecordingMarkers = [];
 }
 
 let lastResumeMs = 0;
@@ -169,7 +191,7 @@ export function pauseCursorCaptureAtBoundary(pausedAtMs: number) {
 	setActiveCursorSamples(
 		activeCursorSamples.filter((sample) => sample.timeMs <= pausedElapsedMs),
 	);
-	activeRecordingZoomMarkers = activeRecordingZoomMarkers.filter(
+	activeRecordingMarkers = activeRecordingMarkers.filter(
 		(marker) => marker.timeMs <= pausedElapsedMs,
 	);
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs(pausedAtMs));
@@ -399,13 +421,31 @@ export function sampleCursorPoint() {
 	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "move");
 }
 
+export function captureShortcut(
+	command: unknown,
+	platformModifier: Exclude<ShortcutMarker["primary"], "None">,
+) {
+	if (
+		!isCursorCaptureActive ||
+		isCursorCapturePaused() ||
+		!isCommand(command) ||
+		activeRecordingMarkers.length >= 10000
+	)
+		return;
+	const timeMs = getCursorCaptureElapsedMs();
+	const primary = isStandaloneCommand(command) ? "None" : platformModifier;
+	const last = activeRecordingMarkers[activeRecordingMarkers.length - 1];
+	if (last?.shortcut?.command === command && timeMs - last.timeMs < 250) return;
+	activeRecordingMarkers.push({ timeMs, cx: 0.5, cy: 0.5, shortcut: { command, primary } });
+}
+
 export function captureRecordingZoomMarker(nowMs = Date.now()) {
 	if (!isCursorCaptureActive || isCursorCapturePaused()) return false;
 	// Manual markers are intentional, even without a usable pointer.
 	const point =
 		getNormalizedCursorPoint() ?? (usingHyprlandPointer() ? { cx: 0.5, cy: 0.5 } : null);
 	if (!point) return false;
-	activeRecordingZoomMarkers.push({
+	activeRecordingMarkers.push({
 		...point,
 		timeMs: getCursorCaptureElapsedMs(nowMs),
 		interactionType: "manual-zoom",
@@ -415,7 +455,7 @@ export function captureRecordingZoomMarker(nowMs = Date.now()) {
 
 export function snapshotBrowserCursor() {
 	releaseHeldCursorButtons(getCursorCaptureElapsedMs());
-	return [...activeCursorSamples, ...activeRecordingZoomMarkers];
+	return [...activeCursorSamples, ...activeRecordingMarkers];
 }
 export async function persistPendingCursorTelemetry(videoPath: string) {
 	const snapshot = pendingCursorSamples;
@@ -444,25 +484,25 @@ export async function persistCursorSnapshot(
 }
 
 export function snapshotCursorTelemetryForPersistence() {
-	if (activeCursorSamples.length === 0 && activeRecordingZoomMarkers.length === 0) {
+	if (activeCursorSamples.length === 0 && activeRecordingMarkers.length === 0) {
 		return;
 	}
 
 	if (pendingCursorSamples.length === 0) {
-		setPendingCursorSamples([...activeCursorSamples, ...activeRecordingZoomMarkers]);
+		setPendingCursorSamples([...activeCursorSamples, ...activeRecordingMarkers]);
 		return;
 	}
 
 	let lastPendingPointerMs = -1;
 	const pendingMarkers = new Set<CursorTelemetryPoint>();
 	for (const sample of pendingCursorSamples) {
-		if (sample.interactionType === "manual-zoom") pendingMarkers.add(sample);
+		if (sample.shortcut || sample.interactionType === "manual-zoom") pendingMarkers.add(sample);
 		else lastPendingPointerMs = sample.timeMs;
 	}
 	setPendingCursorSamples([
 		...pendingCursorSamples,
 		...activeCursorSamples.filter((sample) => sample.timeMs > lastPendingPointerMs),
-		...activeRecordingZoomMarkers.filter((marker) => !pendingMarkers.has(marker)),
+		...activeRecordingMarkers.filter((marker) => !pendingMarkers.has(marker)),
 	]);
 }
 

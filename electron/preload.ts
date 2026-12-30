@@ -1494,6 +1494,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	setHasUnsavedChanges: (hasChanges: boolean) => {
 		ipcRenderer.send("set-has-unsaved-changes", hasChanges);
 	},
+	notifyCliRenderProgress: () => ipcRenderer.send("cli-render-progress"),
 	setExportInProgress: (active: boolean) => {
 		ipcRenderer.send("set-export-in-progress", active);
 	},

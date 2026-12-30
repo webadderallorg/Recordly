@@ -49,6 +49,7 @@ export function SettingsPanel(input: SettingsPanelProps) {
 		selectedAnnotationId,
 		annotationRegions,
 		onAnnotationContentChange,
+		onShortcutStyleChange,
 		onAnnotationTypeChange,
 		onAnnotationStyleChange,
 		onAnnotationFigureDataChange,
@@ -140,6 +141,9 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						content,
 						selectedAnnotation.type === "image" ? "image" : "text",
 					)
+				}
+				onShortcutStyleChange={(style) =>
+					onShortcutStyleChange?.(selectedAnnotation.id, style)
 				}
 				onTypeChange={(type) => onAnnotationTypeChange(selectedAnnotation.id, type)}
 				onStyleChange={(style) => onAnnotationStyleChange(selectedAnnotation.id, style)}

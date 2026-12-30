@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -60,3 +62,56 @@ it.skipIf(process.platform !== "darwin")(
 		vi.unstubAllEnvs();
 	},
 );
+
+it("isolates concurrent CLI renders from each other and the desktop profile, even in dev", async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "recordly-profile-test-"));
+	const existing = path.join(root, "recordly-cli-render");
+	fs.mkdirSync(existing);
+	fs.writeFileSync(path.join(existing, "keep"), "user data");
+	const callbacks: (() => void)[] = [];
+	const argv = process.argv;
+	vi.stubEnv("VITE_DEV_SERVER_URL", "http://localhost:5173");
+	vi.stubEnv("RECORDLY_SMOKE_EXPORT", undefined);
+	process.argv = [...argv, "--render", "project.recordly"];
+	const paths = new Map<string, string>([
+		["temp", root],
+		["userData", existing],
+		["sessionData", existing],
+	]);
+	vi.doMock("electron", () => ({
+		app: {
+			getPath: (key: string) => paths.get(key),
+			setPath: (key: string, value: string) => paths.set(key, value),
+			once: (event: string, cb: () => void) => {
+				if (event === "quit") callbacks.push(cb);
+			},
+		},
+	}));
+	try {
+		const profiles: string[] = [];
+		for (let index = 0; index < 2; index++) {
+			vi.resetModules();
+			const { initializeInstanceSession, USER_DATA_PATH } = await import("./appPaths");
+			expect(initializeInstanceSession()).toBe(false);
+			expect(USER_DATA_PATH).not.toBe(existing);
+			expect(path.dirname(USER_DATA_PATH)).toBe(root);
+			expect(paths.get("sessionData")).toBe(path.join(USER_DATA_PATH, "session"));
+			if (process.platform !== "win32")
+				expect(fs.statSync(USER_DATA_PATH).mode & 0o077).toBe(0);
+			profiles.push(USER_DATA_PATH);
+		}
+		expect(profiles[0]).not.toBe(profiles[1]);
+		callbacks[0]();
+		expect(fs.existsSync(profiles[0])).toBe(false);
+		expect(fs.existsSync(profiles[1])).toBe(true);
+		callbacks[1]();
+		expect(fs.readFileSync(path.join(existing, "keep"), "utf8")).toBe("user data");
+	} finally {
+		process.argv = argv;
+		for (const cb of callbacks) process.off("exit", cb);
+		vi.unstubAllEnvs();
+		vi.doUnmock("electron");
+		vi.resetModules();
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});

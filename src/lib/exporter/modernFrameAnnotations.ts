@@ -1,4 +1,5 @@
-import { Sprite, Texture } from "pixi.js";
+import { BlurFilter, Sprite, Texture } from "pixi.js";
+import { shortcutScale } from "@/components/video-editor/annotations/geometry";
 import {
 	activeMask,
 	annotationPose,
@@ -6,6 +7,7 @@ import {
 	byLayer,
 	isAnnotationActiveAtTime,
 } from "@/components/video-editor/annotations/scene";
+import { shortcutBlurPx } from "@/components/video-editor/annotations/shortcuts";
 import { BASE_PREVIEW_WIDTH } from "@/components/video-editor/types";
 import {
 	type AnnotationRenderAssets,
@@ -16,6 +18,13 @@ import type { FrameRenderContext } from "./modernFrameRenderer";
 import type { AnnotationSpriteEntry, ExportCompositeCanvasState } from "./modernFrameTypes";
 import { configureHighQuality2DContext } from "./modernFrameUtils";
 import { SourceRedactionCanvas } from "./sourceRedaction";
+
+function clearShortcutBlur(entry: AnnotationSpriteEntry) {
+	if (!entry.revealBlur) return;
+	entry.sprite.filters = null;
+	entry.revealBlur.destroy();
+	entry.revealBlur = undefined;
+}
 
 /** Owns annotations resources for one export renderer. */
 export class FrameAnnotations {
@@ -134,6 +143,7 @@ export class FrameAnnotations {
 		}
 
 		for (const entry of this.annotationSprites) {
+			clearShortcutBlur(entry);
 			entry.sprite.destroy({ texture: false, textureSource: false });
 			entry.texture.destroy(true);
 		}
@@ -142,7 +152,9 @@ export class FrameAnnotations {
 
 		const annotations = [...(this.context.config.annotationRegions ?? [])].sort(byLayer);
 		for (const annotation of annotations) {
-			const bounds = this.context.geometry.layoutCache?.maskRect ?? {
+			const bounds = (annotation.type === "shortcut"
+				? undefined
+				: this.context.geometry.layoutCache?.maskRect) ?? {
 				x: 0,
 				y: 0,
 				width: this.context.config.width,
@@ -182,10 +194,40 @@ export class FrameAnnotations {
 			crop: mask?.sourceCrop,
 			clips: this.context.config.clipRegions,
 		};
-		for (const { sprite, annotation } of this.annotationSprites) {
+		for (const entry of this.annotationSprites) {
+			const { sprite, annotation } = entry;
 			sprite.visible = isAnnotationActiveAtTime(annotation, currentTimeMs);
-			if (!sprite.visible || !mask) continue;
+			if (!sprite.visible || !mask) {
+				clearShortcutBlur(entry);
+				continue;
+			}
 			const pose = annotationPose(annotation, frame);
+			if (annotation.type === "shortcut") {
+				// The parent Pixi container already applies the camera transform.
+				const { width, height } = this.context.config;
+				const rect = annotationRect(annotation, { x: 0, y: 0, width, height }, pose);
+				const camera = this.context.motion.animationState;
+				const zoom = camera.appliedScale || 1;
+				const px = rect.width / 2,
+					py = rect.height / 2;
+				sprite.pivot.set(px, py);
+				sprite.position.set(
+					(rect.x + px - camera.x) / zoom,
+					(rect.y + py - camera.y) / zoom,
+				);
+				sprite.scale.set((shortcutScale(zoom) * (pose?.scale ?? 1)) / zoom);
+				sprite.alpha = pose?.opacity ?? 1;
+				const blur = shortcutBlurPx(sprite.alpha, rect.height) * sprite.scale.x * zoom;
+				if (blur > 0) {
+					if (!entry.revealBlur) {
+						entry.revealBlur = new BlurFilter({ quality: 3 });
+						sprite.filters = [entry.revealBlur];
+					}
+					entry.revealBlur.strength = blur;
+				} else clearShortcutBlur(entry);
+				sprite.angle = pose?.rotation ?? 0;
+				continue;
+			}
 			if (!pose) continue;
 			sprite.alpha = pose.opacity;
 			sprite.angle = pose.rotation;

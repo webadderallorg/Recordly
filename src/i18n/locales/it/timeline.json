@@ -1,4 +1,7 @@
 {
+	"addShortcut": "Aggiungi scorciatoia",
+	"importShortcuts": "Aggiungi scorciatoie registrate",
+	"shortcuts": "Scorciatoie",
 	"zoom": {
 		"selectedOne": "1 zoom selezionato",
 		"selectedCount": "{{count}} zoom selezionati",
