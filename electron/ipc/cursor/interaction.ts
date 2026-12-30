@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { commands, type RecordedCommand } from "../../../src/shared/recordingShortcuts";
+import {
+	commands,
+	navigationKeys,
+	type RecordedCommand,
+} from "../../../src/shared/recordingShortcuts";
 import { getHudOverlayInteractiveBounds, getHudOverlayWindow } from "../../windows";
 import { isLikelyLinuxWaylandSession } from "../register/sourceMapping";
 import {
@@ -295,7 +299,13 @@ export function createCommandListener(
 ): import("../types").HookEventListener {
 	const plain = new Map<number, RecordedCommand>();
 	const shifted = new Map<number, RecordedCommand>();
-	for (const name of Object.keys(commands) as RecordedCommand[]) {
+	const standalone = new Map<number, RecordedCommand>();
+	for (const key of navigationKeys) {
+		const code = keys?.[key];
+		if (typeof code === "number") standalone.set(code, key);
+	}
+	if (typeof keys?.NumpadEnter === "number") standalone.set(keys.NumpadEnter, "Enter");
+	for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
 		const chord = commands[name];
 		const code = keys?.[chord.slice(-1)];
 		if (typeof code === "number")
@@ -303,7 +313,6 @@ export function createCommandListener(
 	}
 	return (event) => {
 		if (
-			event.ctrlKey !== true ||
 			event.altKey ||
 			event.metaKey ||
 			!event.keycode ||
@@ -311,6 +320,13 @@ export function createCommandListener(
 			isCursorCapturePaused()
 		)
 			return;
+		if (!event.ctrlKey) {
+			if (!event.shiftKey) {
+				const key = standalone.get(event.keycode);
+				if (key) captureShortcut(key, "Ctrl");
+			}
+			return;
+		}
 		const command = (event.shiftKey ? shifted : plain).get(event.keycode);
 		if (command) captureShortcut(command, "Ctrl");
 	};

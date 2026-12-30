@@ -116,7 +116,7 @@ export function ApplicationSettings() {
 						{toggle(
 							t(
 								"settings.application.captureCommands",
-								"Record shortcut combinations",
+								"Record shortcuts and navigation keys",
 							),
 							captureCommands,
 							false,
@@ -133,7 +133,7 @@ export function ApplicationSettings() {
 							},
 							t(
 								"settings.application.commandsHint",
-								"Save supported shortcuts across apps during recordings where access is already available. Ordinary typing is excluded.",
+								"Save shortcuts and keys like Esc, Enter, Tab and arrows across apps during recordings. Requires existing access. Typed text is excluded.",
 							),
 						)}
 						{toggle(

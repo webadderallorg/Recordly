@@ -26,11 +26,36 @@ export const commands = {
 	refresh: "R",
 	redoY: "Y",
 } as const;
-export type RecordedCommand = keyof typeof commands;
-export type ShortcutMarker = { timeMs: number; command: RecordedCommand; primary: "Cmd" | "Ctrl" };
+// Only these non-printing keys may produce markers without a modifier.
+export const navigationKeys = [
+	"Escape",
+	"Return",
+	"Enter",
+	"Tab",
+	"ArrowLeft",
+	"ArrowRight",
+	"ArrowUp",
+	"ArrowDown",
+	"Home",
+	"End",
+	"PageUp",
+	"PageDown",
+] as const;
+type NavigationKey = (typeof navigationKeys)[number];
+export function isNavigationKey(value: unknown): value is NavigationKey {
+	return navigationKeys.some((key) => key === value);
+}
+export type RecordedCommand = keyof typeof commands | NavigationKey;
+export type ShortcutMarker = {
+	timeMs: number;
+	command: RecordedCommand;
+	primary: "Cmd" | "Ctrl" | "None";
+};
+const allowedCommands = new Set<unknown>([...Object.keys(commands), ...navigationKeys]);
 export function isCommand(value: unknown): value is RecordedCommand {
-	return typeof value === "string" && Object.keys(commands).includes(value);
+	return allowedCommands.has(value);
 }
 export function shortcutLabel(marker: ShortcutMarker) {
+	if (isNavigationKey(marker.command)) return marker.command;
 	return marker.primary + "+" + commands[marker.command];
 }

@@ -213,3 +213,31 @@ it("excludes ordinary typing, Shift, AltGr, single keys and unlisted chords", ()
 		setIsCursorCaptureActive(false);
 	}
 });
+
+it("accepts standalone navigation keys but excludes typing and modified navigation", () => {
+	vi.mocked(captureShortcut).mockClear();
+	const handler = createCommandListener({
+		Escape: 1,
+		Enter: 28,
+		NumpadEnter: 3612,
+		ArrowLeft: 57419,
+		Tab: 15,
+		A: 30,
+		Space: 57,
+	});
+	setIsCursorCaptureActive(true);
+	try {
+		for (const keycode of [1, 28, 3612, 57419, 15, 30, 57, 2, 14]) handler({ keycode });
+		for (const modifier of ["ctrlKey", "altKey", "metaKey", "shiftKey"])
+			handler({ keycode: 15, [modifier]: true });
+		expect(vi.mocked(captureShortcut).mock.calls.map(([key]) => key)).toEqual([
+			"Escape",
+			"Enter",
+			"Enter",
+			"ArrowLeft",
+			"Tab",
+		]);
+	} finally {
+		setIsCursorCaptureActive(false);
+	}
+});

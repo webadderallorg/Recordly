@@ -418,6 +418,13 @@ let editingCommands: [Int64: String] = [
 ]
 let shiftedCommands: [Int64: String] = [6: "redo", 35: "palette", 1: "saveAs", 17: "reopenTab"]
 
+// Navigation events can carry secondaryFn even for a plain arrow press.
+let navigationCommands: [Int64: String] = [
+ 53: "Escape", 36: "Return", 76: "Enter", 48: "Tab",
+ 123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",
+ 115: "Home", 119: "End", 116: "PageUp", 121: "PageDown",
+]
+
 func mouseInteractionCallback(
 	proxy: CGEventTapProxy,
 	type: CGEventType,
@@ -428,11 +435,18 @@ func mouseInteractionCallback(
 	let button: Int
 	switch type {
 	case .keyDown:
-		guard showCommands, event.flags.contains(.maskCommand),
-			event.flags.intersection([.maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty,
+		guard showCommands,
+			event.flags.intersection([.maskControl, .maskAlternate]).isEmpty,
 			event.getIntegerValueField(.keyboardEventAutorepeat) == 0
 		else { return Unmanaged.passUnretained(event) }
-		let allowed = event.flags.contains(.maskShift) ? shiftedCommands : editingCommands
+		let allowed: [Int64: String]
+		if event.flags.contains(.maskCommand) {
+			guard !event.flags.contains(.maskSecondaryFn) else { return Unmanaged.passUnretained(event) }
+			allowed = event.flags.contains(.maskShift) ? shiftedCommands : editingCommands
+		} else {
+			guard !event.flags.contains(.maskShift) else { return Unmanaged.passUnretained(event) }
+			allowed = navigationCommands
+		}
 		if let command = allowed[event.getIntegerValueField(.keyboardEventKeycode)] {
 			print("COMMAND:\(command)")
 			fflush(stdout)

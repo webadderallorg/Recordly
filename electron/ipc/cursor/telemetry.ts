@@ -1,6 +1,10 @@
 import fs from "node:fs/promises";
 import { isCursorVisualType } from "../../../src/shared/cursorVisualTypes";
-import { isCommand, type ShortcutMarker } from "../../../src/shared/recordingShortcuts";
+import {
+	isCommand,
+	isNavigationKey,
+	type ShortcutMarker,
+} from "../../../src/shared/recordingShortcuts";
 import {
 	CURSOR_SAMPLE_INTERVAL_MS,
 	CURSOR_TELEMETRY_VERSION,
@@ -63,7 +67,9 @@ export function normalizeCursorTelemetrySamples(rawSamples: unknown): CursorTele
 			if (
 				point.shortcut &&
 				isCommand(point.shortcut.command) &&
-				(point.shortcut.primary === "Ctrl" || point.shortcut.primary === "Cmd") &&
+				(isNavigationKey(point.shortcut.command)
+					? point.shortcut.primary === "None"
+					: point.shortcut.primary === "Ctrl" || point.shortcut.primary === "Cmd") &&
 				typeof point.timeMs === "number" &&
 				Number.isFinite(point.timeMs) &&
 				point.timeMs >= 0
@@ -415,7 +421,10 @@ export function sampleCursorPoint() {
 	pushCursorSample(point.cx, point.cy, getCursorCaptureElapsedMs(), "move");
 }
 
-export function captureShortcut(command: unknown, primary: ShortcutMarker["primary"]) {
+export function captureShortcut(
+	command: unknown,
+	platformModifier: Exclude<ShortcutMarker["primary"], "None">,
+) {
 	if (
 		!isCursorCaptureActive ||
 		isCursorCapturePaused() ||
@@ -424,6 +433,7 @@ export function captureShortcut(command: unknown, primary: ShortcutMarker["prima
 	)
 		return;
 	const timeMs = getCursorCaptureElapsedMs();
+	const primary = isNavigationKey(command) ? "None" : platformModifier;
 	const last = activeRecordingMarkers[activeRecordingMarkers.length - 1];
 	if (last?.shortcut?.command === command && timeMs - last.timeMs < 250) return;
 	activeRecordingMarkers.push({ timeMs, cx: 0.5, cy: 0.5, shortcut: { command, primary } });

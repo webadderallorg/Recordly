@@ -77,3 +77,17 @@ it("keeps Windows shortcuts portable across hosts", () => {
 	expect(shortcutKeys("ctrl+alt+del")).toEqual(["Ctrl", "Alt", "Delete"]);
 	expect(shortcutKeys("AltGr+Page Down")).toEqual(["AltGr", "PgDn"]);
 });
+
+it("imports navigation as single keycaps without Cmd or Ctrl", () => {
+	const blocks = buildShortcutBlocks(
+		[
+			{ command: "Escape", primary: "None", timeMs: 100 },
+			{ command: "Return", primary: "None", timeMs: 500 },
+			{ command: "ArrowLeft", primary: "None", timeMs: 800 },
+		],
+		[],
+		2000,
+		[],
+	);
+	expect(blocks.map((b) => shortcutKeys(b.content))).toEqual([["Esc"], ["Return"], ["←"]]);
+});

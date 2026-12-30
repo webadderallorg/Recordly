@@ -537,10 +537,18 @@ it("retains only recognized commands during active unpaused recording", () => {
 		captureShortcut("constructor", "Ctrl");
 		captureShortcut("copy", "Cmd");
 		captureShortcut("copy", "Cmd");
+		captureShortcut("Escape", "Cmd");
+		captureShortcut("Enter", "Ctrl");
+		captureShortcut("Space", "Ctrl");
 		pauseCursorCapture(Date.now());
+		captureShortcut("Tab", "Cmd");
 		captureShortcut("print", "Cmd");
 		const items = normalizeCursorTelemetrySamples(snapshotBrowserCursor());
-		expect(items.map((p) => p.shortcut)).toEqual([{ command: "copy", primary: "Cmd" }]);
+		expect(items.map((p) => p.shortcut)).toEqual([
+			{ command: "copy", primary: "Cmd" },
+			{ command: "Escape", primary: "None" },
+			{ command: "Enter", primary: "None" },
+		]);
 	} finally {
 		setIsCursorCaptureActive(false);
 		clearActiveCursorTelemetry();
