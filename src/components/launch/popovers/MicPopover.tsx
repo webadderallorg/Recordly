@@ -1,6 +1,14 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { MicrophoneSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "@/components/ui/icons";
+import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
+import {
+	canNameMicrophone,
+	findMicrophoneName,
+	loadMicrophoneNames,
+	saveMicrophoneName,
+	suggestMicrophoneName,
+} from "@/lib/microphoneNames";
 import styles from "../LaunchWindow.module.css";
 import { useLaunchPopoverCoordinator } from "./LaunchPopoverCoordinator";
 import type { DeviceOption } from "./launchPopoverTypes";
@@ -32,8 +40,53 @@ export function MicPopover({
 	onSelectDevice: (deviceId: string) => void;
 }) {
 	const t = useScopedT("launch");
-	const { isOpen, requestOpen, requestClose } = useLaunchPopoverCoordinator();
+	const { isOpen, openId, requestOpen, requestClose } = useLaunchPopoverCoordinator();
 	const open = isOpen(POPOVER_ID);
+	const [names, setNames] = useState(() => loadMicrophoneNames() ?? []);
+	const canRestoreMenu = useRef(false);
+	useLayoutEffect(() => {
+		canRestoreMenu.current = !disabled && (openId === null || openId === POPOVER_ID);
+		return () => {
+			canRestoreMenu.current = false;
+		};
+	}, [disabled, openId]);
+
+	async function rename(device: DeviceOption, currentName?: string) {
+		try {
+			const value = await window.electronAPI.openMicrophoneNameDialog(
+				device.label,
+				currentName ??
+					suggestMicrophoneName(device, devices, names, window.location.origin) ??
+					"",
+			);
+			// The native child takes focus, closing the HUD popover on blur.
+			if (canRestoreMenu.current) requestOpen(POPOVER_ID);
+			if (value === null) return;
+
+			// The device watcher can be suspended while the popover is closed.
+			// Never apply a pending edit to a replacement with the same label.
+			const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+				(input) => input.kind === "audioinput",
+			);
+			const current = inputs.find((input) => input.deviceId === device.deviceId);
+			if (!current || !canNameMicrophone(current)) {
+				toast.error(
+					t("recording.microphoneNameFailed", "Could not save the microphone name."),
+				);
+				return;
+			}
+			const next = saveMicrophoneName(current, inputs, window.location.origin, value);
+			if (next) {
+				setNames(next);
+				return;
+			}
+			const refreshed = loadMicrophoneNames();
+			if (refreshed) setNames(refreshed);
+		} catch (error) {
+			console.error("Could not rename microphone", error);
+		}
+		toast.error(t("recording.microphoneNameFailed", "Could not save the microphone name."));
+	}
 	const activeSources = [
 		microphoneEnabled ? t("recording.microphone") : null,
 		systemAudioEnabled ? t("recording.systemAudio") : null,
@@ -97,18 +150,25 @@ export function MicPopover({
 					{t("recording.selectMicToEnable")}
 				</div>
 			)}
-			{devices.map((device) => (
-				<MicDeviceRow
-					key={device.deviceId}
-					device={device}
-					selected={
-						microphoneEnabled &&
-						(microphoneDeviceId === device.deviceId ||
-							selectedDeviceId === device.deviceId)
-					}
-					onSelect={() => onSelectDevice(device.deviceId)}
-				/>
-			))}
+			{devices.map((device) => {
+				const name = findMicrophoneName(device, names)?.name;
+				return (
+					<MicDeviceRow
+						key={device.deviceId}
+						device={device}
+						customName={name}
+						onRename={
+							canNameMicrophone(device) ? () => void rename(device, name) : undefined
+						}
+						selected={
+							microphoneEnabled &&
+							(microphoneDeviceId === device.deviceId ||
+								selectedDeviceId === device.deviceId)
+						}
+						onSelect={() => onSelectDevice(device.deviceId)}
+					/>
+				);
+			})}
 			{devices.length === 0 && (
 				<div className="text-center text-xs text-[var(--launch-text-muted)] py-4">
 					{t("recording.noMicrophonesFound")}
