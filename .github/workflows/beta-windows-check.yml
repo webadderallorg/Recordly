@@ -1,0 +1,99 @@
+name: Beta 1 Windows verification
+on:
+  push:
+    branches: [codex/beta1-win-full-f97315f]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Identify desktop and graphics adapter
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion
+      - name: Retrieve Beta 1 Windows ZIP and verify against draft SHA-256
+        id: portable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52885579050 -n windows-x64-release -D bundle
+          if ($LASTEXITCODE) { exit 1 }
+          $zip = 'bundle/Recordly-windows-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne '54e5c2699a0783a8a9b084c04eab6d86d8d3a1fe9337db9348189e4c6261d423') { throw 'Wrong build' }
+          mkdir portable
+          tar -xf $zip -C portable
+      - name: Record a colour-changing window with the packaged Windows area helper
+        if: ${{ !cancelled() && steps.portable.outcome == 'success' }}
+        timeout-minutes: 5
+        run: python scripts/verify-beta-windows.py capture
+      - name: Export a project with the packaged editor and decode the MP4
+        if: ${{ !cancelled() && steps.portable.outcome == 'success' }}
+        timeout-minutes: 6
+        run: python scripts/verify-beta-windows.py export
+      - name: Build and run native capture regression tests
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/build-windows-capture.mjs --build-tests
+          if ($LASTEXITCODE) { exit 1 }
+          ctest --test-dir electron/native/wgc-capture/build -C Release --output-on-failure --no-tests=error
+      - name: Run Windows recording and export logic tests
+        if: ${{ !cancelled() }}
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit 1 }
+          npm test -- electron/ipc/recording/windows electron/ipc/recording/handlers/startWindowsCapture electron/ipc/recording/handlers/stopWindowsCapture electron/ipc/register/export.test.ts electron/cli-render.test.ts src/components/video-editor/smokeExport --maxWorkers=2
+      - name: Check offline Electron recording and region crop independently
+        if: ${{ !cancelled() }}
+        env:
+          RECORDLY_NATIVE_DEMO_TEST: '1'
+        run: |
+          npm rebuild electron ffmpeg-static
+          if ($LASTEXITCODE) { exit 1 }
+          node --test --test-concurrency=1 services/recordly-mcp/demo.native.test.mjs services/recordly-mcp/region.native.test.mjs
+      - name: Build MCP
+        if: ${{ !cancelled() }}
+        run: npm run build:mcp
+      - name: Check managed stdio, permissions, CLI and native controls
+        if: ${{ !cancelled() }}
+        run: >-
+          node --test services/recordly-mcp/managed.test.mjs
+          services/recordly-mcp/authorization.test.mjs services/recordly-mcp/cli.test.mjs
+          services/recordly-mcp/captureNative.test.mjs services/recordly-mcp/demo.test.mjs
+      - name: Check recording, review and timeline logic
+        if: ${{ !cancelled() }}
+        run: >-
+          npm test -- electron/agentCapture.test.ts electron/agentCheckpoints.test.ts
+          electron/agentConnections.test.ts electron/agentTrash.test.ts
+          src/hooks/agentCapture.test.ts src/hooks/agentRegion.test.ts
+          src/components/video-editor/hooks/agentBatch.test.ts
+          src/components/video-editor/hooks/agentPreview.test.ts
+          --maxWorkers=2
+      - name: Check Windows default temporary path
+        if: ${{ !cancelled() }}
+        run: |
+          node -e "const dir=require('node:os').tmpdir(), fs=require('node:fs'); console.log(dir,fs.realpathSync.native(dir))"
+          npm test -- electron/agentTrash.test.ts electron/ipc/register/export.test.ts electron/ipc/preview-proxy/storage.test.ts electron/ipc/register/previewProxy.test.ts --maxWorkers=2
+      - name: Check long temporary path
+        if: ${{ !cancelled() }}
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          npm test -- electron/agentTrash.test.ts electron/ipc/register/export.test.ts electron/ipc/preview-proxy/storage.test.ts --maxWorkers=2
+      - name: Exercise native Electron Trash with a disposable project
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          npm rebuild electron
+          if ($LASTEXITCODE) { exit 1 }
+          node node_modules/esbuild/bin/esbuild test-trash.cjs --bundle --platform=node --external:electron --outfile=check.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node node_modules/electron/cli.js check.cjs
+      - name: Run complete desktop test suite
+        if: ${{ !cancelled() }}
+        run: npm test -- --maxWorkers=2
