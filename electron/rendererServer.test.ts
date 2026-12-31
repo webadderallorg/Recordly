@@ -1,9 +1,14 @@
 import fs from "node:fs/promises";
-import type { Server } from "node:http";
+import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPackagedRendererServer } from "./rendererServer";
+import {
+	closePackagedRendererServer,
+	createPackagedRendererServer,
+	ensurePackagedRendererServer,
+	STABLE_RENDERER_PORT,
+} from "./rendererServer";
 
 describe("packaged renderer assets", () => {
 	let root: string | undefined;
@@ -142,5 +147,95 @@ describe("packaged renderer assets", () => {
 
 		const dirRes = await fetch(`${base}/__recordly_assets/wallpapers`);
 		expect(dirRes.status).toBe(404);
+	});
+});
+
+const STABLE_URL = `http://127.0.0.1:${STABLE_RENDERER_PORT}`;
+
+/** Resolve true if this call bound the stable port, false if something else already holds it. */
+function occupyStablePort(server: Server) {
+	return new Promise<boolean>((resolve, reject) => {
+		server.once("listening", () => resolve(true));
+		server.once("error", (error: NodeJS.ErrnoException) =>
+			error.code === "EADDRINUSE" ? resolve(false) : reject(error),
+		);
+		server.listen(STABLE_RENDERER_PORT, "127.0.0.1");
+	});
+}
+
+async function isStablePortFree() {
+	const probe = createServer();
+	const free = await occupyStablePort(probe);
+	if (free) await new Promise<void>((resolve) => probe.close(() => resolve()));
+	return free;
+}
+
+describe("ensurePackagedRendererServer", () => {
+	let root: string | undefined;
+
+	async function rendererDirs() {
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-renderer-origin-"));
+		const dist = path.join(root, "dist");
+		const assets = path.join(root, "assets");
+		await fs.mkdir(dist);
+		await fs.mkdir(assets);
+		await fs.writeFile(path.join(dist, "index.html"), "<html>Recordly</html>");
+		return { dist, assets };
+	}
+
+	afterEach(async () => {
+		await closePackagedRendererServer();
+		if (root) {
+			await fs.rm(root, { recursive: true, force: true });
+			root = undefined;
+		}
+	});
+
+	it("uses the stable port when it is free", async (context) => {
+		if (!(await isStablePortFree())) context.skip();
+		const { dist, assets } = await rendererDirs();
+
+		expect(await ensurePackagedRendererServer(dist, assets)).toBe(STABLE_URL);
+	});
+
+	it("keeps the same origin across a relaunch, so localStorage survives restarts", async (context) => {
+		if (!(await isStablePortFree())) context.skip();
+		const { dist, assets } = await rendererDirs();
+
+		const firstLaunch = await ensurePackagedRendererServer(dist, assets);
+		expect(await (await fetch(firstLaunch)).text()).toContain("Recordly");
+		await closePackagedRendererServer();
+
+		const secondLaunch = await ensurePackagedRendererServer(dist, assets);
+		expect(new URL(secondLaunch).origin).toBe(new URL(firstLaunch).origin);
+		expect(await (await fetch(secondLaunch)).text()).toContain("Recordly");
+	});
+
+	it("falls back to a random port when the stable one is taken", async () => {
+		const { dist, assets } = await rendererDirs();
+		const blocker = createServer();
+		// If something else already holds the port, the scenario under test is already set up.
+		const blockerListening = await occupyStablePort(blocker);
+		try {
+			const url = await ensurePackagedRendererServer(dist, assets);
+			expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+			expect(url).not.toBe(STABLE_URL);
+		} finally {
+			if (blockerListening)
+				await new Promise<void>((resolve) => blocker.close(() => resolve()));
+		}
+	});
+
+	it("closes a server whose startup is still pending", async () => {
+		const { dist, assets } = await rendererDirs();
+		const pending = ensurePackagedRendererServer(dist, assets);
+		await closePackagedRendererServer();
+		const port = Number(new URL(await pending).port);
+		const stillListening = await new Promise<boolean>((resolve) => {
+			const probe = createServer();
+			probe.once("error", () => resolve(true));
+			probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(false)));
+		});
+		expect(stillListening).toBe(false);
 	});
 });

@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import { isSingleHttpByteRangeHeader, resolveHttpByteRange } from "./httpByteRange";
 
@@ -28,6 +28,15 @@ const MIME_TYPES: Record<string, string> = {
 
 let packagedRendererBaseUrl: string | null = null;
 let packagedRendererServerStartPromise: Promise<string> | null = null;
+let packagedRendererServer: Server | null = null;
+
+/**
+ * localStorage is scoped to the origin, so a random port per launch silently drops
+ * everything the renderer still keeps there (custom fonts, Raw library names and hidden
+ * items, editor presets...). Prefer a fixed port and only fall back to a random one if
+ * it is taken.
+ */
+export const STABLE_RENDERER_PORT = 43823;
 
 function getContentType(filePath: string): string {
 	return MIME_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
@@ -213,11 +222,17 @@ export async function ensurePackagedRendererServer(
 	packagedRendererServerStartPromise = new Promise((resolve, reject) => {
 		const server = createPackagedRendererServer(rootDir, assetRoot);
 
-		server.once("error", (error) => {
+		let triedStablePort = false;
+		server.on("error", (error: NodeJS.ErrnoException) => {
+			if (triedStablePort && error.code === "EADDRINUSE") {
+				triedStablePort = false;
+				server.listen(0, "127.0.0.1");
+				return;
+			}
 			reject(error);
 		});
 
-		server.listen(0, "127.0.0.1", () => {
+		server.once("listening", () => {
 			const address = server.address();
 			if (!address || typeof address === "string") {
 				server.close();
@@ -225,14 +240,30 @@ export async function ensurePackagedRendererServer(
 				return;
 			}
 
+			packagedRendererServer = server;
 			packagedRendererBaseUrl = `http://127.0.0.1:${address.port}`;
 			resolve(packagedRendererBaseUrl);
 		});
+
+		triedStablePort = true;
+		server.listen(STABLE_RENDERER_PORT, "127.0.0.1");
 	});
 
 	try {
 		return await packagedRendererServerStartPromise;
 	} finally {
 		packagedRendererServerStartPromise = null;
+	}
+}
+
+export async function closePackagedRendererServer(): Promise<void> {
+	// Let a pending start finish first, otherwise it would store a server nobody closes.
+	await packagedRendererServerStartPromise?.catch(() => undefined);
+	const server = packagedRendererServer;
+	packagedRendererServer = null;
+	packagedRendererBaseUrl = null;
+	if (server) {
+		server.closeAllConnections();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
 }
