@@ -134,8 +134,11 @@ describe("preview proxy storage isolation", () => {
 		expect(() => previewDirectory(sessionDataDir)).toThrow("No isolated preview directory");
 	});
 
-	it("keeps the profile sibling and ignores appData when userData is outside temp", async () => {
-		const root = await workspace();
+	it("recognises the resolved profile sibling and ignores unrelated appData caches", async () => {
+		// Keep the original spelling (including a Windows short TEMP path)
+		// for Electron's settings, but resolve the destination as export does.
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-storage-"));
+		roots.push(root);
 		const tempDir = path.join(root, "temp");
 		const appDataDir = path.join(root, "appData");
 		const userDataDir = path.join(root, "portable", "data");
@@ -163,8 +166,12 @@ describe("preview proxy storage isolation", () => {
 
 		const { isPreviewCacheFile, previewDirectory } = await import("./storage");
 		const cacheDir = previewDirectory(sessionDataDir);
-		expect(path.dirname(cacheDir)).toBe(path.join(root, "portable"));
-		expect(isPreviewCacheFile(path.join(cacheDir, "clip.mp4"))).toBe(true);
+		await fs.mkdir(cacheDir);
+		const resolvedCache = await fs.realpath(cacheDir);
+		expect(path.dirname(resolvedCache)).toBe(await fs.realpath(path.join(root, "portable")));
+		expect(isPreviewCacheFile(path.join(resolvedCache, "clip.mp4"))).toBe(true);
+		const session = await fs.realpath(sessionDataDir);
+		expect(isPreviewCacheFile(path.join(session, "preview-proxies", "clip.mp4"))).toBe(true);
 		expect(
 			isPreviewCacheFile(
 				path.join(appDataDir, `Recordly-Previews-${"a".repeat(64)}`, "clip.mp4"),

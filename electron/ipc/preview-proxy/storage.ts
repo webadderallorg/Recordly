@@ -9,7 +9,9 @@ const CACHE_NAME = /^Recordly-Previews-[a-f0-9]{64}$/i;
 const CACHE_PROBE_ID = "0".repeat(64);
 function canonical(root: string) {
 	try {
-		return realpathSync(root);
+		// Match fs.promises.realpath used by export destinations. On Windows
+		// realpathSync alone can leave an 8.3 alias such as RUNNER~1 intact.
+		return process.platform === "win32" ? realpathSync.native(root) : realpathSync(root);
 	} catch {
 		return path.resolve(root);
 	}

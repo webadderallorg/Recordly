@@ -77,7 +77,11 @@ it("refuses a sync replacement during the active project check", async () => {
 		mock.currentProjectPath = join(dir, "active.recordly");
 		mock.trashItem.mockClear();
 		mock.beforeResolve.mockImplementation(async (target: string) => {
-			if (target === mock.currentProjectPath) await rename(replacement, file);
+			if (target !== mock.currentProjectPath) return;
+			// Windows refuses a rename over an open file. Move the original
+			// aside first so the sync client can install a different file.
+			await rename(file, join(dir, "previous"));
+			await rename(replacement, file);
 		});
 		await expect(
 			trashAgentProject(dir, {
