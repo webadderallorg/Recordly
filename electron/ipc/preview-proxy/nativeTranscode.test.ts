@@ -63,6 +63,8 @@ function encoder(code: number, data = "fragment") {
 	return child;
 }
 
+// The input protocol is selected at import time, before the Linux backend mock.
+const windowsInput = process.platform === "win32";
 const source = "/media/private -name.webm";
 
 function revoked(): never {
@@ -101,9 +103,9 @@ describe("native preview proxy", () => {
 		expect(spawn.mock.calls[0][0]).toBe("/trusted/ffmpeg");
 		for (const { 1: args } of [probe.mock.calls[0], spawn.mock.calls[0]]) {
 			expect(args).not.toContain(source);
-			expect(args).toContain(process.platform === "win32" ? "fd:" : "/dev/fd/0");
+			expect(args).toContain(windowsInput ? "fd:" : "/dev/fd/0");
 			expect(args[args.indexOf("-protocol_whitelist") + 1]).toBe(
-				process.platform === "win32" ? "fd" : "file",
+				windowsInput ? "fd" : "file",
 			);
 			expect(args[args.indexOf("-format_whitelist") + 1]).toBe("mov,matroska,webm");
 		}

@@ -152,6 +152,8 @@ async function writeIOSJournal(
 			await file.close();
 		}
 		await fs.rename(temporary, storage.journalPath);
+		// Windows cannot fsync a directory handle. The journal file was synced above.
+		if (process.platform === "win32") return;
 		const directory = await fs.open(storage.directory, "r");
 		try {
 			await directory.sync();

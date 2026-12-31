@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { IpcMainInvokeEvent } from "electron";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
@@ -279,7 +280,9 @@ function recording(sessionId: string, stopReason = "stopped"): CommittedIOSRecor
 }
 function createWindow() {
 	const webContents = Object.assign(new EventEmitter(), {
-		mainFrame: { url: "file:///recordly/dist/index.html?windowType=hud-overlay" },
+		mainFrame: {
+			url: `${pathToFileURL("/recordly/dist/index.html").href}?windowType=hud-overlay`,
+		},
 		send: vi.fn(),
 		isDestroyed: () => false,
 	});

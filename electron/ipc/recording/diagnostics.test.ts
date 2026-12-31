@@ -63,6 +63,8 @@ describe("getCompanionAudioFallbackPaths", () => {
 	});
 
 	afterEach(async () => {
+		const { drainAppProcessDiagnostics } = await import("../register/exportDiagnostics");
+		await drainAppProcessDiagnostics();
 		vi.resetModules();
 		vi.doUnmock("electron");
 		vi.doUnmock("node:child_process");

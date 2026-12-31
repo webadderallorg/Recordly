@@ -47,14 +47,14 @@ jobs:
         run: |
           npm ci --ignore-scripts
           if ($LASTEXITCODE) { exit 1 }
+          npm rebuild electron ffmpeg-static
+          if ($LASTEXITCODE) { exit 1 }
           npm test -- electron/ipc/recording/windows electron/ipc/recording/handlers/startWindowsCapture electron/ipc/recording/handlers/stopWindowsCapture electron/ipc/register/export.test.ts electron/cli-render.test.ts src/components/video-editor/smokeExport --maxWorkers=2
       - name: Check offline Electron recording and region crop independently
         if: ${{ !cancelled() }}
         env:
           RECORDLY_NATIVE_DEMO_TEST: '1'
         run: |
-          npm rebuild electron ffmpeg-static
-          if ($LASTEXITCODE) { exit 1 }
           node --test --test-concurrency=1 services/recordly-mcp/demo.native.test.mjs services/recordly-mcp/region.native.test.mjs
       - name: Build MCP
         if: ${{ !cancelled() }}
@@ -89,8 +89,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 4
         run: |
-          npm rebuild electron
-          if ($LASTEXITCODE) { exit 1 }
           node node_modules/esbuild/bin/esbuild test-trash.cjs --bundle --platform=node --external:electron --outfile=check.cjs
           if ($LASTEXITCODE) { exit 1 }
           node node_modules/electron/cli.js check.cjs

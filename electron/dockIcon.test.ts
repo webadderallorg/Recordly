@@ -1,3 +1,4 @@
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +42,7 @@ describe("getDockIconInWindow", () => {
 			width: 30,
 			height: 42,
 		});
-		expect(mocks.execFile.mock.calls[0][1]).toEqual(["/A.app"]);
+		expect(mocks.execFile.mock.calls[0][1]).toEqual([path.resolve("/A.app")]);
 	});
 
 	it("does not ask for Accessibility or run without it", async () => {

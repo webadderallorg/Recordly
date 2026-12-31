@@ -49,15 +49,15 @@ it("skips directories occupying a project name when link reports EISDIR", async 
 	expect((await fs.stat(existing)).isDirectory()).toBe(true);
 });
 
-it("reports failed exclusive copies and removes the staging file", async () => {
+it.each(["ENOSPC", "EPERM"])("reports %s on exclusive copy and removes staging", async (code) => {
 	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "recordly-new-"));
 	dirs.push(dir);
 	vi.spyOn(fs, "link").mockRejectedValue(
 		Object.assign(new Error("Unsupported"), { code: "ENOTSUP" }),
 	);
 	vi.spyOn(fs, "copyFile").mockRejectedValue(
-		Object.assign(new Error("Full"), { code: "ENOSPC" }),
+		Object.assign(new Error("Copy failed"), { code }),
 	);
-	await expect(createUntitledProject(dir, "new")).rejects.toMatchObject({ code: "ENOSPC" });
+	await expect(createUntitledProject(dir, "new")).rejects.toMatchObject({ code });
 	expect(await fs.readdir(dir)).toEqual([]);
 });

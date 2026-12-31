@@ -26,7 +26,11 @@ export async function createUntitledProject(directory: string, contents: string)
 			} catch (error) {
 				const { code } = error as NodeJS.ErrnoException;
 				if (code === "EEXIST") continue;
-				if (code === "EISDIR" && (await fs.lstat(target)).isDirectory()) continue;
+				// Windows reports EPERM for an exclusive copy onto a directory.
+				if (code === "EISDIR" || code === "EPERM") {
+					const occupied = await fs.lstat(target).catch(() => null);
+					if (occupied?.isDirectory()) continue;
+				}
 				throw error;
 			}
 		}

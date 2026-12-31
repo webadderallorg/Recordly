@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
 	createEvdevPointerDecoder,
@@ -61,7 +62,7 @@ describe("Hyprland IPC", () => {
 				HYPRLAND_INSTANCE_SIGNATURE: "abc",
 				XDG_RUNTIME_DIR: "/run/user/1000",
 			}),
-		).toBe("/run/user/1000/hypr/abc/.socket.sock");
+		).toBe(path.join("/run/user/1000", "hypr", "abc", ".socket.sock"));
 		expect(getHyprlandSocketPath({ XDG_RUNTIME_DIR: "/run/user/1000" })).toBeNull();
 		expect(
 			getHyprlandSocketPath({ HYPRLAND_INSTANCE_SIGNATURE: "../x", XDG_RUNTIME_DIR: "/run" }),
