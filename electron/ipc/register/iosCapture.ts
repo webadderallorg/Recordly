@@ -126,7 +126,13 @@ export function registerIOSCaptureHandlers(input: {
 	onRecordingStateChange?: (recording: boolean, sourceName: string) => void;
 }) {
 	if (activeController) throw new Error("iOS capture handlers already registered");
-	const enabled = isIOSCaptureEnabled(process.platform, app.isPackaged, process.env);
+	const enabled = isIOSCaptureEnabled(
+		process.platform,
+		app.isPackaged,
+		process.env,
+		app.getVersion(),
+		process.platform === "darwin" ? process.getSystemVersion?.() ?? "" : "",
+	);
 	const root = async () => fs.realpath(await getRecordingsDir());
 	const createHelper = async () =>
 		new IOSHelperProcess({ binaryPath: await ensureIOSDeviceCaptureHelperBinary() });

@@ -1,6 +1,6 @@
 # iPhone and iPad USB capture
 
-Recordly contains a development-preview capture path for recording the screen stream that macOS receives from a connected iPhone or iPad. The feature remains disabled by default in release packaged builds while physical-device and release gates are incomplete. An isolated local test build enables it for development validation.
+Recordly 2.1.0 Beta 1 enables experimental iPhone and iPad USB capture on macOS 14 or later. Connect an unlocked device with a USB data cable, approve the Trust prompt if shown and choose **Use as source**. Make a short test recording and check playback and audio before a longer take. The physical-device and signed-install checks below remain incomplete. Other packaged versions keep the feature disabled.
 
 ## Development preview
 

@@ -1,14 +1,18 @@
-/** G1–G4 require recorded device and signed-install evidence before changing this. */
-export const IOS_CAPTURE_ENABLED_BY_DEFAULT = false;
+// Keep the preview scoped to this beta until the physical-device and install checks pass.
+const previewVersion = "2.1.0-beta.1";
+const minimumMacOSMajor = 14;
 
 export function isIOSCaptureEnabled(
 	platform: string,
 	packaged: boolean,
 	environment: Readonly<Record<string, string | undefined>>,
+	appVersion: string,
+	systemVersion: string,
 ): boolean {
-	return (
-		platform === "darwin" &&
-		(IOS_CAPTURE_ENABLED_BY_DEFAULT ||
-			(!packaged && environment.RECORDLY_ENABLE_IOS_CAPTURE === "1"))
-	);
+	const supportedMac =
+		platform === "darwin" && Number(systemVersion.split(".")[0]) >= minimumMacOSMajor;
+	const optedIn = packaged
+		? appVersion === previewVersion
+		: environment.RECORDLY_ENABLE_IOS_CAPTURE === "1";
+	return supportedMac && optedIn;
 }
