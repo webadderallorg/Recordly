@@ -112,6 +112,7 @@ beforeEach(() => {
 		innerHeight: 800,
 	});
 	vi.stubGlobal("window", host);
+	vi.stubGlobal("Node", class Node {});
 	regions = [{ dataset: {}, getBoundingClientRect: () => bar }];
 	vi.stubGlobal("document", {
 		querySelectorAll: () => regions,
@@ -156,12 +157,21 @@ describe("HUD forwarded mouse movement", () => {
 	});
 
 	it("cancels a pending close timer when a popover reopens", () => {
-		mount();
+		mount(null, "win32");
 		cleanup.forEach((fn) => fn?.());
-		mount("microphone");
+		mount("microphone", "win32");
 		vi.runOnlyPendingTimers();
 		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
 		expect(ignoreMouse).not.toHaveBeenCalledWith(true);
+	});
+	it("does not pin the macOS work area when a popover opens away from the HUD", () => {
+		mount(null, "darwin");
+		cleanup.forEach((fn) => fn?.());
+		ignoreMouse.mockClear();
+		mount("microphone", "darwin");
+		vi.runOnlyPendingTimers();
+		expect(ignoreMouse).toHaveBeenCalledWith(true);
+		expect(ignoreMouse).not.toHaveBeenCalledWith(false);
 	});
 	it("does not write native mouse state after unmounting with a close timer pending", () => {
 		mount();
@@ -181,10 +191,45 @@ describe("HUD forwarded mouse movement", () => {
 		move(800, 730);
 		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
 	});
-	it("keeps an open popover dismissible even outside its visible panel", () => {
-		mount("microphone");
+	it("keeps an open popover dismissible even outside its visible panel on Windows", () => {
+		mount("microphone", "win32");
 		move(100, 730);
 		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
+	});
+	it("releases the macOS window when the pointer leaves the bar while a picker is open", () => {
+		const { actions } = mount("microphone", "darwin");
+		actions.handleHudMouseEnter();
+		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
+		actions.handleHudMouseLeave({
+			relatedTarget: null,
+			currentTarget: { contains: () => false },
+		} as unknown as Parameters<typeof actions.handleHudMouseLeave>[0]);
+		vi.runOnlyPendingTimers();
+		expect(ignoreMouse).toHaveBeenLastCalledWith(true);
+	});
+	it("keeps Windows interactive when the pointer leaves the bar while a picker is open", () => {
+		const { actions } = mount("microphone", "win32");
+		actions.handleHudMouseEnter();
+		ignoreMouse.mockClear();
+		actions.handleHudMouseLeave({
+			relatedTarget: null,
+			currentTarget: { contains: () => false },
+		} as unknown as Parameters<typeof actions.handleHudMouseLeave>[0]);
+		vi.runOnlyPendingTimers();
+		expect(ignoreMouse).not.toHaveBeenCalled();
+	});
+	it("returns macOS clicks outside an open microphone picker to the desktop", () => {
+		const picker = { left: 300, top: 480, right: 600, bottom: 690 };
+		regions.push({ dataset: {}, getBoundingClientRect: () => picker });
+		mount("microphone", "darwin");
+		move(500, 730);
+		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
+		move(100, 100);
+		expect(ignoreMouse).toHaveBeenLastCalledWith(true);
+		move(320, 500);
+		expect(ignoreMouse).toHaveBeenLastCalledWith(false);
+		move(20, 20);
+		expect(ignoreMouse).toHaveBeenLastCalledWith(true);
 	});
 	it("keeps whole popup cards interactive and excludes space between camera and bar", () => {
 		regions.push({ dataset: {}, getBoundingClientRect: () => camera });
