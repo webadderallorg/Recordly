@@ -16,6 +16,26 @@ import {
 	microphoneStartupMessage,
 } from "./recordingMicrophoneFallback";
 
+/**
+ * Keeps the summed recording mix below full scale. The compressor reacts within a
+ * few milliseconds, so short peaks that a hard clip would distort are pulled back
+ * instead of reaching the encoder.
+ */
+export function createRecorderMixLimiter(context: Pick<AudioContext, "createDynamicsCompressor">) {
+	const limiter = context.createDynamicsCompressor();
+	limiter.threshold.value = MIX_LIMITER_THRESHOLD_DB;
+	limiter.knee.value = 0;
+	limiter.ratio.value = MIX_LIMITER_RATIO;
+	limiter.attack.value = MIX_LIMITER_ATTACK_SECONDS;
+	limiter.release.value = MIX_LIMITER_RELEASE_SECONDS;
+	return limiter;
+}
+
+const MIX_LIMITER_THRESHOLD_DB = -3;
+const MIX_LIMITER_RATIO = 20;
+const MIX_LIMITER_ATTACK_SECONDS = 0.003;
+const MIX_LIMITER_RELEASE_SECONDS = 0.1;
+
 type DesktopCaptureMediaDevices = {
 	getUserMedia: (constraints: unknown) => Promise<MediaStream>;
 	getDisplayMedia: (constraints: unknown) => Promise<MediaStream>;
@@ -196,10 +216,15 @@ export async function acquireRecorderBrowserStream(
 			const micSource = context.createMediaStreamSource(new MediaStream([micAudioTrack]));
 			const micGain = context.createGain();
 			micGain.gain.value = MIC_GAIN_BOOST;
+			const mix = context.createGain();
+			const limiter = createRecorderMixLimiter(context);
 			const destination = context.createMediaStreamDestination();
 
-			systemSource.connect(destination);
-			micSource.connect(micGain).connect(destination);
+			// Sum first, then limit: boosted mic peaks plus system audio can exceed
+			// full scale, and the encoder clips that into audible crackle.
+			systemSource.connect(mix);
+			micSource.connect(micGain).connect(mix);
+			mix.connect(limiter).connect(destination);
 
 			const mixedTrack = destination.stream.getAudioTracks()[0];
 			if (mixedTrack) {
