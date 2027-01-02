@@ -31,10 +31,9 @@ public:
     uint32_t timestampErrorCount() const { return timestampErrorCount_.load(); }
     uint32_t gapFillCount() const { return gapFillCount_.load(); }
     uint64_t insertedSilenceFrames() const { return insertedSilenceFrames_.load(); }
-    uint32_t compactedDiscontinuityCount() const { return compactedDiscontinuityCount_.load(); }
-    uint64_t compactedDiscontinuityFrames() const { return compactedDiscontinuityFrames_.load(); }
-    uint32_t compactedSilentDiscontinuityCount() const { return compactedSilentDiscontinuityCount_.load(); }
-    uint64_t compactedSilentDiscontinuityFrames() const { return compactedSilentDiscontinuityFrames_.load(); }
+    // True when the device stopped delivering audio mid-recording (unplugged, or
+    // invalidated by a Bluetooth profile change). The file keeps the PCM up to that point.
+    bool captureLost() const { return captureLost_.load(); }
 
 private:
     bool initializeCommon();
@@ -68,9 +67,6 @@ private:
     std::atomic<uint32_t> timestampErrorCount_{0};
     std::atomic<uint32_t> gapFillCount_{0};
     std::atomic<uint64_t> insertedSilenceFrames_{0};
-    std::atomic<uint32_t> compactedDiscontinuityCount_{0};
-    std::atomic<uint64_t> compactedDiscontinuityFrames_{0};
-    std::atomic<uint32_t> compactedSilentDiscontinuityCount_{0};
-    std::atomic<uint64_t> compactedSilentDiscontinuityFrames_{0};
+    std::atomic<bool> captureLost_{false};
     std::atomic<uint32_t> fadeInFramesRemaining_{0};
 };

@@ -1,6 +1,7 @@
 #include "wasapi_loopback.h"
 #include "audio_sample_placement.h"
 #include <functiondiscoverykeys_devpkey.h>
+#include <avrt.h>
 #include <iostream>
 #include <cstring>
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cwctype>
 
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "avrt.lib")
 
 namespace {
 constexpr uint64_t kSilenceWriteChunkFrames = 4096;
@@ -173,7 +175,12 @@ bool WasapiCapture::initializeMic(
         IID_IMMDeviceEnumerator_, reinterpret_cast<void**>(&enumerator_));
     if (FAILED(hr)) return false;
 
-    if (!deviceId.empty() && deviceId != "default") {
+    if (deviceId == "communications") {
+        // Chromium's communications entry is not an endpoint ID. Resolve it directly
+        // so it does not fall through to a name match that never succeeds.
+        hr = enumerator_->GetDefaultAudioEndpoint(eCapture, eCommunications, &device_);
+        if (FAILED(hr)) device_ = nullptr;
+    } else if (!deviceId.empty() && deviceId != "default") {
         const std::wstring requestedId = utf8ToWide(deviceId);
         hr = enumerator_->GetDevice(requestedId.c_str(), &device_);
         if (FAILED(hr)) device_ = nullptr;
@@ -241,10 +248,7 @@ bool WasapiCapture::start() {
     timestampErrorCount_ = 0;
     gapFillCount_ = 0;
     insertedSilenceFrames_ = 0;
-    compactedDiscontinuityCount_ = 0;
-    compactedDiscontinuityFrames_ = 0;
-    compactedSilentDiscontinuityCount_ = 0;
-    compactedSilentDiscontinuityFrames_ = 0;
+    captureLost_ = false;
     fadeInFramesRemaining_ = 0;
     writeWavHeader(outputFile_, 0);
 
@@ -432,6 +436,10 @@ void WasapiCapture::captureThread() {
     // the main thread.  Windows 11 enforces per-thread COM init more strictly
     // than Windows 10, causing silent audio capture failures without this.
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // Pro Audio scheduling keeps the packet reader from being starved while the
+    // video encoder is busy; starved reads overrun and surface as clicks.
+    DWORD mmcssTaskIndex = 0;
+    HANDLE mmcssHandle = AvSetMmThreadCharacteristicsW(L"Pro Audio", &mmcssTaskIndex);
 
     WORD channels = static_cast<WORD>(mixFormat_->nChannels);
     const bool isFloat = isFloatFormat(mixFormat_);
@@ -459,6 +467,7 @@ void WasapiCapture::captureThread() {
         HRESULT hr = captureClient_->GetNextPacketSize(&packetLength);
         if (FAILED(hr)) {
             std::cerr << "WASAPI: GetNextPacketSize failed hr=0x" << std::hex << hr << std::dec << std::endl;
+            captureLost_ = true;
             break;
         }
 
@@ -477,6 +486,7 @@ void WasapiCapture::captureThread() {
                 &qpcPosition);
             if (FAILED(hr)) {
                 std::cerr << "WASAPI: GetBuffer failed hr=0x" << std::hex << hr << std::dec << std::endl;
+                captureLost_ = true;
                 break;
             }
 
@@ -589,10 +599,12 @@ void WasapiCapture::captureThread() {
             hr = captureClient_->GetNextPacketSize(&packetLength);
             if (FAILED(hr)) {
                 std::cerr << "WASAPI: GetNextPacketSize failed hr=0x" << std::hex << hr << std::dec << std::endl;
+                captureLost_ = true;
                 break;
             }
         }
     }
 
+    if (mmcssHandle) AvRevertMmThreadCharacteristics(mmcssHandle);
     CoUninitialize();
 }

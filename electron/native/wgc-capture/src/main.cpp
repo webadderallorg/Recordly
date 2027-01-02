@@ -268,10 +268,9 @@ static void writeCompanionAudioTimingMetadata(
     metadataFile << ",\"channels\":" << capture.channelCount();
     metadataFile << ",\"gapFillCount\":" << capture.gapFillCount();
     metadataFile << ",\"insertedSilenceFrames\":" << capture.insertedSilenceFrames();
-    metadataFile << ",\"compactedDiscontinuityCount\":" << capture.compactedDiscontinuityCount();
-    metadataFile << ",\"compactedDiscontinuityFrames\":" << capture.compactedDiscontinuityFrames();
-    metadataFile << ",\"compactedSilentDiscontinuityCount\":" << capture.compactedSilentDiscontinuityCount();
-    metadataFile << ",\"compactedSilentDiscontinuityFrames\":" << capture.compactedSilentDiscontinuityFrames();
+    if (capture.captureLost()) {
+        metadataFile << ",\"captureLost\":true";
+    }
     const uint32_t discontinuityCount = capture.dataDiscontinuityCount();
     if (discontinuityCount > 0) {
         metadataFile << ",\"dataDiscontinuityCount\":" << discontinuityCount;
@@ -523,6 +522,17 @@ int wmain(int argc, wchar_t* argv[]) {
         return 1;
     }
 
+    // Audio that starts before the first video frame has its start delay clamped to 0,
+    // which plays it late. Hold audio start until that frame arrives, with a cap so a
+    // static window cannot block recording.
+    {
+        const auto audioGateDeadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+        while (firstVideoTimestampHns.load() < 0 && !session.hasFatalError() &&
+               std::chrono::steady_clock::now() < audioGateDeadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
     if (audioInitialized) {
         audioActive = loopback.start();
     }
@@ -687,18 +697,14 @@ int wmain(int argc, wchar_t* argv[]) {
             loopback.dataDiscontinuityCount() > 0 ||
             loopback.timestampErrorCount() > 0 ||
             loopback.gapFillCount() > 0 ||
-            loopback.compactedDiscontinuityCount() > 0 ||
-            loopback.compactedSilentDiscontinuityCount() > 0
+            loopback.captureLost()
         ) {
             std::cerr << "WARNING: System audio timing metadata includes discontinuities="
                       << loopback.dataDiscontinuityCount()
                       << " timestampErrors=" << loopback.timestampErrorCount()
                       << " gapFills=" << loopback.gapFillCount()
                       << " insertedSilenceFrames=" << loopback.insertedSilenceFrames()
-                      << " compactedDiscontinuities=" << loopback.compactedDiscontinuityCount()
-                      << " compactedDiscontinuityFrames=" << loopback.compactedDiscontinuityFrames()
-                      << " compactedSilentDiscontinuities=" << loopback.compactedSilentDiscontinuityCount()
-                      << " compactedSilentDiscontinuityFrames=" << loopback.compactedSilentDiscontinuityFrames()
+                      << " captureLost=" << (loopback.captureLost() ? "true" : "false")
                       << std::endl;
         }
         std::cout << "Audio path: " << config.audioOutputPath << std::endl;
@@ -708,18 +714,14 @@ int wmain(int argc, wchar_t* argv[]) {
             micCapture.dataDiscontinuityCount() > 0 ||
             micCapture.timestampErrorCount() > 0 ||
             micCapture.gapFillCount() > 0 ||
-            micCapture.compactedDiscontinuityCount() > 0 ||
-            micCapture.compactedSilentDiscontinuityCount() > 0
+            micCapture.captureLost()
         ) {
             std::cerr << "WARNING: Microphone timing metadata includes discontinuities="
                       << micCapture.dataDiscontinuityCount()
                       << " timestampErrors=" << micCapture.timestampErrorCount()
                       << " gapFills=" << micCapture.gapFillCount()
                       << " insertedSilenceFrames=" << micCapture.insertedSilenceFrames()
-                      << " compactedDiscontinuities=" << micCapture.compactedDiscontinuityCount()
-                      << " compactedDiscontinuityFrames=" << micCapture.compactedDiscontinuityFrames()
-                      << " compactedSilentDiscontinuities=" << micCapture.compactedSilentDiscontinuityCount()
-                      << " compactedSilentDiscontinuityFrames=" << micCapture.compactedSilentDiscontinuityFrames()
+                      << " captureLost=" << (micCapture.captureLost() ? "true" : "false")
                       << std::endl;
         }
         std::cout << "Mic path: " << config.micOutputPath << std::endl;
